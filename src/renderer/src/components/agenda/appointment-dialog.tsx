@@ -10,11 +10,11 @@ import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { StudentPicker } from './student-picker'
+import { DatePicker } from '@/components/date-picker'
 
 const NONE = 'none'
 const DURATIONS = [30, 45, 60, 90, 120]
@@ -235,7 +235,7 @@ export function AppointmentDialog({
           )}
 
           <Field label="Fecha" htmlFor="ap-date" className="col-span-2">
-            <Input id="ap-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker id="ap-date" value={date} onChange={setDate} />
           </Field>
           <Field label="Hora" className="col-span-2">
             <Select value={start} onValueChange={setStart}>

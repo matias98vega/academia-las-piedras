@@ -10,6 +10,7 @@ import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
+import { DatePicker } from '@/components/date-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -176,7 +177,7 @@ export function LessonFormPage() {
         <CardHeader>
           <CardTitle>Datos de la clase</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-6 gap-4">
+        <CardContent className="grid grid-cols-7 gap-4">
           <Field label="Categoría" error={categoryError}>
             <Select
               value={categoryId}
@@ -206,8 +207,8 @@ export function LessonFormPage() {
           <Field label="N° de clase" htmlFor="num" error={numberError}>
             <NumberInput id="num" value={number} onValueChange={(v) => setNumber(v.slice(0, 3))} />
           </Field>
-          <Field label="Fecha" htmlFor="date" error={dateError}>
-            <Input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Field label="Fecha" htmlFor="date" error={dateError} className="col-span-2">
+            <DatePicker id="date" value={date} onChange={setDate} aria-invalid={!!dateError} />
           </Field>
           <Field label="Tipo">
             <Select value={typeId} onValueChange={setTypeId}>

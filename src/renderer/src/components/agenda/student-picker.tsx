@@ -83,7 +83,7 @@ export function StudentPicker({
         role="combobox"
         aria-expanded={open}
       />
-      {open && results.length > 0 && (
+      {open && query.trim() !== '' && results.length > 0 && (
         <div className="absolute top-full right-0 left-0 z-50 mt-1 animate-fade overflow-hidden rounded-md border bg-popover p-1 shadow-md" role="listbox">
           {results.map((s, i) => (
             <button
