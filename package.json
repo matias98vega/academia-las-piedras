@@ -15,8 +15,8 @@
     "test": "vitest run",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish always",
-    "publicar:parche": "npm version patch -m \"Versión %s\" && git push --follow-tags",
-    "publicar:menor": "npm version minor -m \"Versión %s\" && git push --follow-tags"
+    "publicar:parche": "npm version patch --no-git-tag-version && git commit -am \"Versión $npm_package_version\" && git push",
+    "publicar:menor": "npm version minor --no-git-tag-version && git commit -am \"Versión $npm_package_version\" && git push"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

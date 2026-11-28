@@ -60,7 +60,7 @@ npm run publicar:parche   # 0.1.0 → 0.1.1 (arreglos)
 npm run publicar:menor    # 0.1.0 → 0.2.0 (funciones nuevas)
 ```
 
-Eso sube la versión, crea la etiqueta y la empuja a GitHub. La acción **Publicar versión** arma el instalador en Windows y crea la Release. La app instalada la detecta y muestra el botón **Actualizar**.
+Eso sube el número de versión en `package.json` y lo empuja a GitHub. La acción **Publicar versión** ve que esa versión todavía no tiene Release, arma el instalador en Windows y la publica. La app instalada la detecta y muestra el botón **Actualizar**.
 
 ## Cómo extender
 
