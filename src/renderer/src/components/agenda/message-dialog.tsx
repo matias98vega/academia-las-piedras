@@ -63,7 +63,8 @@ export function MessageDialog({
     onSent()
   }
 
-  const title = kind === 'appointment' ? 'Confirmación del turno' : 'Recordatorio'
+  const isExam = appointment?.kind === 'exam'
+  const title = kind === 'appointment' ? (isExam ? 'Confirmación de la prueba' : 'Confirmación de la clase') : 'Recordatorio'
   return (
     <Dialog open={!!appointment} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-x-hidden sm:max-w-2xl">
@@ -89,15 +90,17 @@ export function MessageDialog({
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={markSent}>
             <CheckIcon /> Marcar como enviado
           </Button>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              await api.copyText(text)
-              toast.success('Texto copiado')
-            }}
-          >
-            <CopyIcon /> Copiar
-          </Button>
+          {settings.showCopyButton && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                await api.copyText(text)
+                toast.success('Texto copiado')
+              }}
+            >
+              <CopyIcon /> Copiar
+            </Button>
+          )}
           <Button onClick={send} disabled={busy || !text}>
             <MessageCircleIcon /> Abrir chat de WhatsApp
           </Button>

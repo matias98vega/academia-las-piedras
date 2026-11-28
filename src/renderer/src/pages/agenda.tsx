@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon } from 'lucide-react'
+import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment } from '@shared/types'
 import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, toMinutes, weekdayIndex } from '@shared/agenda'
 import { todayIso } from '@shared/format'
@@ -35,13 +36,16 @@ function AppointmentBlock({ a, top, onClick }: { a: Appointment; top: number; on
       style={{ top, height }}
       className={cn(
         'absolute inset-x-1 flex animate-fade flex-col overflow-hidden rounded-md border px-2 py-1 text-left text-xs shadow-xs transition-[transform,box-shadow] hover:z-10 hover:shadow-md',
-        a.status === 'done'
-          ? 'border-success/30 bg-success/10'
-          : 'border-sky-200 bg-sky-50 hover:bg-sky-100 dark:border-sky-400/25 dark:bg-sky-400/10 dark:hover:bg-sky-400/15'
+        a.kind === 'exam'
+          ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 dark:border-amber-400/30 dark:bg-amber-400/10 dark:hover:bg-amber-400/15'
+          : a.status === 'done'
+            ? 'border-success/30 bg-success/10'
+            : 'border-sky-200 bg-sky-50 hover:bg-sky-100 dark:border-sky-400/25 dark:bg-sky-400/10 dark:hover:bg-sky-400/15'
       )}
     >
       <span className={cn('flex items-center gap-1 font-medium', compact && 'truncate')}>
         {a.status === 'done' && <CheckIcon className="size-3 shrink-0 text-success" />}
+        {a.kind === 'exam' && <ClipboardCheckIcon className="size-3 shrink-0 text-amber-700 dark:text-amber-300" />}
         <span className="truncate">{a.studentName}</span>
         {a.status === 'scheduled' && !a.confirmationSentAt && (
           <span className="ml-auto size-2 shrink-0 rounded-full bg-brand-orange" title="Sin confirmar" aria-label="Sin confirmar" />
@@ -52,7 +56,11 @@ function AppointmentBlock({ a, top, onClick }: { a: Appointment; top: number; on
           <span className="text-muted-foreground">
             {a.start} a {endTime(a.start, a.duration)}
           </span>
-          <span className="truncate text-muted-foreground">{[a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}</span>
+          <span className={cn('truncate', a.kind === 'exam' ? 'font-medium text-amber-800 dark:text-amber-200' : 'text-muted-foreground')}>
+            {a.kind === 'exam'
+              ? `Prueba: ${a.examMode ? EXAM_MODE_LABELS[a.examMode].toLowerCase() : 'práctica'}`
+              : [a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}
+          </span>
         </>
       )}
     </button>
@@ -184,7 +192,10 @@ function Reminders({ date, today, onSend, version }: { date: string; today: stri
           {list.map((a) => (
             <div key={a.id} className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
               <span className="w-11 text-muted-foreground">{a.start}</span>
-              <span className="flex-1 truncate">{a.studentName}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                {a.kind === 'exam' && <ClipboardCheckIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300" aria-label="Prueba" />}
+                <span className="truncate">{a.studentName}</span>
+              </span>
               {a.reminderSentAt ? (
                 <Badge variant="success">
                   <CheckIcon /> Enviado
@@ -236,9 +247,14 @@ export function AgendaPage() {
         title="Agenda"
         description="Elegí un día para ver los horarios de cada instructor. Tocá un espacio libre para agendar."
         actions={
-          <Button onClick={() => dialogs.newAppointment({ date: selected })}>
-            <PlusIcon /> Agendar clase
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => dialogs.newAppointment({ date: selected, kind: 'exam' })}>
+              <ClipboardCheckIcon /> Agendar prueba
+            </Button>
+            <Button onClick={() => dialogs.newAppointment({ date: selected })}>
+              <PlusIcon /> Agendar clase
+            </Button>
+          </>
         }
       />
       <div className="flex items-start gap-6">
@@ -261,6 +277,11 @@ export function AgendaPage() {
               <span className="text-xs text-muted-foreground">
                 {day?.open ? `Abierto de ${day.start} a ${day.end}` : 'La academia figura cerrada este día'} · {appointments.length}{' '}
                 {appointments.length === 1 ? 'clase agendada' : 'clases agendadas'}
+                {appointments.some((a) => a.kind === 'exam') && (
+                  <span className="ml-2 inline-flex items-center gap-1">
+                    · <span className="size-2 rounded-sm border border-amber-400 bg-amber-100 dark:bg-amber-400/30" /> prueba
+                  </span>
+                )}
                 {appointments.some((a) => a.status === 'scheduled' && !a.confirmationSentAt) && (
                   <span className="ml-2 inline-flex items-center gap-1">
                     · <span className="size-2 rounded-full bg-brand-orange" /> sin confirmar

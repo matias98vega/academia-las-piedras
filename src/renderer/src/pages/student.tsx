@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { CalendarPlusIcon, ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { CalendarPlusIcon, ClipboardCheckIcon, ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
 import { formatCi, formatDate, formatPhone, formatScore, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
@@ -353,6 +353,9 @@ export function StudentPage() {
                 <DropdownMenuItem onSelect={() => setAdding(true)}>
                   <PlusIcon /> Sumar clases o nuevo curso
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => agenda.newAppointment({ kind: 'exam', studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
+                  <ClipboardCheckIcon /> Agendar prueba
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem destructive onSelect={() => setDeletingStudent(true)}>
                   <Trash2Icon /> Eliminar alumno
@@ -433,10 +436,13 @@ export function StudentPage() {
 
       <Card className="gap-2">
         <CardHeader>
-          <CardTitle>Próximas clases agendadas</CardTitle>
-          <CardAction>
+          <CardTitle>Próximas clases y pruebas</CardTitle>
+          <CardAction className="flex gap-1">
+            <Button variant="ghost" size="sm" onClick={() => agenda.newAppointment({ kind: 'exam', studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
+              <ClipboardCheckIcon /> Agendar prueba
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => agenda.newAppointment({ studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
-              <CalendarPlusIcon /> Agendar
+              <CalendarPlusIcon /> Agendar clase
             </Button>
           </CardAction>
         </CardHeader>
@@ -452,7 +458,14 @@ export function StudentPage() {
               <span className="w-28 shrink-0 text-muted-foreground">
                 {a.start} a {endTime(a.start, a.duration)}
               </span>
-              <span className="flex-1 text-muted-foreground">{[a.instructorName, a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}</span>
+              <span className="flex-1 text-muted-foreground">
+                {a.kind === 'exam' && (
+                  <Badge className="mr-2 border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
+                    Prueba {a.examMode === 'theory_practice' ? 'teórica y práctica' : 'práctica'}
+                  </Badge>
+                )}
+                {[a.instructorName, a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}
+              </span>
               {a.confirmationSentAt ? <Badge variant="success">Confirmado</Badge> : <Badge variant="warning">Sin confirmar</Badge>}
               <StatusBadge a={a} />
             </button>

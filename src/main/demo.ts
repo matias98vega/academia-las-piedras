@@ -130,6 +130,23 @@ export function loadDemoData(repo: Repo, today: string): void {
     [4512337, d2, '09:00', 60, 1, 0, 'A', true],
     [5203118, d3, '11:00', 60, 0, 0, 'A', false]
   ]
+  // pruebas: Bruno ya terminó moto (solo práctico) y Martín rinde por primera vez
+  const exams: [number, string, string, number, number, string, 'theory_practice' | 'practice'][] = [
+    [6011442, d1, '11:00', 60, 1, 'G1', 'practice'],
+    [5203118, d2, '08:00', 90, 0, 'A', 'theory_practice']
+  ]
+  for (const [body, date, start, duration, i, catName, examMode] of exams) {
+    const id = ci(body)
+    if (existing.has(id)) continue
+    const cid = cat(catName)
+    const vehicle = vehicles.find((v) => !v.categoryIds?.length || (cid !== null && v.categoryIds.includes(cid)))
+    try {
+      const a = repo.appointmentSave({ kind: 'exam', examMode, studentCi: id, date, start, duration, categoryId: cid, instructorId: ins(i), vehicleId: vehicle?.id ?? null, classTypeId: null, notes: 'Presentarse 15 minutos antes, con la cédula' })
+      repo.appointmentMarkSent(a.id, 'appointment')
+    } catch {
+      /* se saltea si choca */
+    }
+  }
   for (const [body, date, start, duration, i, v, catName, confirmed] of plan) {
     const id = ci(body)
     if (existing.has(id)) continue

@@ -127,6 +127,12 @@ function GeneralSection() {
               </SelectContent>
             </Select>
           </Field>
+          <Field label="Botón “Copiar texto”" hint="Para pegar el mensaje a mano en otro lado. Normalmente no hace falta.">
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={form.showCopyButton} onCheckedChange={(v) => set('showCopyButton', v)} />
+              {form.showCopyButton ? 'Se muestra' : 'Oculto'}
+            </label>
+          </Field>
           <Field label="Código de país" htmlFor="cc" hint="Se agrega a los celulares que no lo tienen (Uruguay: 598)">
             <NumberInput id="cc" value={form.countryCode} onValueChange={(v) => set('countryCode', v.slice(0, 3))} />
           </Field>

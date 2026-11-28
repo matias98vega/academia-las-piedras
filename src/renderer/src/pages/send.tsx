@@ -186,9 +186,11 @@ export function SendPage() {
               <p className="text-center text-xs text-muted-foreground">
                 Abre {settings.whatsappTarget === 'desktop' ? 'la app de WhatsApp' : 'WhatsApp Web'} con el mensaje ya escrito.
               </p>
-              <Button variant="outline" onClick={copy} disabled={!text}>
-                <CopyIcon /> Copiar texto
-              </Button>
+              {settings.showCopyButton && (
+                <Button variant="outline" onClick={copy} disabled={!text}>
+                  <CopyIcon /> Copiar texto
+                </Button>
+              )}
               <Button variant="ghost" className="text-muted-foreground" onClick={markSent}>
                 <CheckIcon /> Marcar como enviado
               </Button>

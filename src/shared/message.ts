@@ -156,6 +156,7 @@ export const APPOINTMENT_VARIABLES: { key: string; description: string }[] = [
   { key: 'instructor', description: 'Nombre del instructor' },
   { key: 'vehiculo', description: 'Vehículo asignado' },
   { key: 'tipo', description: 'Tipo de clase' },
+  { key: 'actividad', description: '"clase de manejo", "prueba práctica" o "prueba teórica y práctica"' },
   { key: 'categoria', description: 'Categoría (ej.: A, G1)' },
   { key: 'notas', description: 'Notas del turno' },
   { key: 'academia', description: 'Nombre de la academia' }
@@ -172,7 +173,29 @@ export const DEFAULT_APPOINTMENT_TEMPLATE = `Hola {nombre} 👋 Te confirmamos t
 Si no podés venir, avisanos con tiempo así reprogramamos 🙏
 [[{academia}]]`
 
-export const DEFAULT_REMINDER_TEMPLATE = `Hola {nombre} 👋 Te recordamos que {cuando} tenés clase de manejo 🚗
+const REMINDER_V1 = `Hola {nombre} 👋 Te recordamos que {cuando} tenés clase de manejo 🚗
+
+🕐 {hora} a {hora_fin}
+👤 Instructor: {instructor}
+[[🚙 Vehículo: {vehiculo}]]
+
+¡Te esperamos! 💪
+[[{academia}]]`
+
+export const LEGACY_REMINDER_TEMPLATES = [REMINDER_V1]
+
+export const DEFAULT_EXAM_TEMPLATE = `Hola {nombre} 👋 Te confirmamos tu {actividad} 📝
+
+📅 {dia}
+🕐 {hora}
+[[👤 Te acompaña: {instructor}]]
+[[🚙 Vehículo: {vehiculo}]]
+[[📌 {notas}]]
+
+¡Mucha suerte! 🍀 Cualquier duda, escribinos.
+[[{academia}]]`
+
+export const DEFAULT_REMINDER_TEMPLATE = `Hola {nombre} 👋 Te recordamos que {cuando} tenés {actividad} 🚗
 
 🕐 {hora} a {hora_fin}
 👤 Instructor: {instructor}
@@ -183,8 +206,9 @@ export const DEFAULT_REMINDER_TEMPLATE = `Hola {nombre} 👋 Te recordamos que {
 
 export const TEMPLATE_KINDS: Record<TemplateKind, { label: string; description: string; variables: { key: string; description: string }[] }> = {
   lesson: { label: 'Resumen de clase', description: 'Se manda después de cada clase, con las notas.', variables: TEMPLATE_VARIABLES },
-  appointment: { label: 'Confirmación de turno', description: 'Se manda al agendar una clase.', variables: APPOINTMENT_VARIABLES },
-  reminder: { label: 'Recordatorio', description: 'Se manda el día anterior a la clase.', variables: APPOINTMENT_VARIABLES }
+  appointment: { label: 'Confirmación de clase', description: 'Se manda al agendar una clase.', variables: APPOINTMENT_VARIABLES },
+  exam: { label: 'Confirmación de prueba', description: 'Se manda al agendar una prueba (teórico y práctico, o solo práctico).', variables: APPOINTMENT_VARIABLES },
+  reminder: { label: 'Recordatorio', description: 'Se manda el día anterior a la clase o a la prueba.', variables: APPOINTMENT_VARIABLES }
 }
 
 function durationLabel(min: number): string {
@@ -193,7 +217,12 @@ function durationLabel(min: number): string {
   return `${min} minutos`
 }
 
-export function buildAppointmentContext(a: Pick<Appointment, 'date' | 'start' | 'duration' | 'instructorName' | 'vehicleName' | 'classTypeName' | 'categoryName' | 'notes'> & { firstName: string; lastName: string }, academy: string, today: string): Record<string, string> {
+export function activityLabel(a: Pick<Appointment, 'kind' | 'examMode'>): string {
+  if (a.kind !== 'exam') return 'clase de manejo'
+  return a.examMode === 'theory_practice' ? 'prueba teórica y práctica' : 'prueba práctica'
+}
+
+export function buildAppointmentContext(a: Pick<Appointment, 'date' | 'start' | 'duration' | 'instructorName' | 'vehicleName' | 'classTypeName' | 'categoryName' | 'notes'> & Partial<Pick<Appointment, 'kind' | 'examMode'>> & { firstName: string; lastName: string }, academy: string, today: string): Record<string, string> {
   return {
     nombre: a.firstName,
     apellido: a.lastName,
@@ -206,6 +235,7 @@ export function buildAppointmentContext(a: Pick<Appointment, 'date' | 'start' | 
     instructor: a.instructorName ?? '',
     vehiculo: a.vehicleName ?? '',
     tipo: a.classTypeName ?? '',
+    actividad: activityLabel({ kind: a.kind ?? 'class', examMode: a.examMode ?? null }),
     categoria: a.categoryName ?? '',
     notas: a.notes.trim(),
     academia: academy.trim()

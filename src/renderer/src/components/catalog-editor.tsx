@@ -13,9 +13,10 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
   const [name, setName] = React.useState(item.name)
   React.useEffect(() => setName(item.name), [item.name])
 
+  const { catalogs } = useApp()
   async function save(patch: Partial<CatalogItem>) {
     try {
-      await api.catalogSave(kind, { id: item.id, name: patch.name ?? item.name, active: patch.active ?? item.active })
+      await api.catalogSave(kind, { id: item.id, name: patch.name ?? item.name, active: patch.active ?? item.active, categoryIds: patch.categoryIds })
       onChanged()
     } catch (e) {
       toast.error(errorMessage(e))
@@ -33,8 +34,14 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
     }
   }
 
+  const toggleCategory = (id: number) => {
+    const current = item.categoryIds ?? []
+    void save({ categoryIds: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] })
+  }
+
   return (
-    <div className={cn('flex items-center gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
+    <div className={cn('flex flex-col gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
+    <div className="flex items-center gap-2">
       <div className="flex flex-col">
         <Button variant="ghost" size="icon" className="size-5" disabled={first} onClick={() => onMove(-1)} aria-label="Subir">
           <ArrowUpIcon className="size-3.5" />
@@ -57,6 +64,32 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
       <Button variant="ghost" size="icon" onClick={remove} aria-label={`Eliminar ${item.name}`}>
         <Trash2Icon />
       </Button>
+    </div>
+    {kind === 'vehicles' && (
+      <div className="flex flex-wrap items-center gap-1.5 pl-7 text-xs text-muted-foreground">
+        Se usa para:
+        {catalogs.categories
+          .filter((c) => c.active)
+          .map((c) => {
+            const on = (item.categoryIds ?? []).includes(c.id)
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => toggleCategory(c.id)}
+                aria-pressed={on}
+                className={cn(
+                  'rounded-md border px-2 py-0.5 font-medium transition-colors',
+                  on ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent hover:text-accent-foreground'
+                )}
+              >
+                {c.name}
+              </button>
+            )
+          })}
+        {!(item.categoryIds ?? []).length && <span>(todas las categorías)</span>}
+      </div>
+    )}
     </div>
   )
 }

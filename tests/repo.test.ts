@@ -195,3 +195,27 @@ describe('datos de prueba', () => {
     expect(repo.appointmentsList({ from: '2000-01-01', to: '2999-12-31' })).toHaveLength(0)
   })
 })
+
+describe('pruebas y vehículos', () => {
+  it('agenda una prueba, usa su plantilla y el recordatorio la menciona', () => {
+    addStudent()
+    const a = repo.appointmentSave({ kind: 'exam', examMode: 'theory_practice', studentCi: '45123370', date: '2026-12-01', start: '09:00', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: null, notes: 'En la Intendencia' })
+    expect(a.kind).toBe('exam')
+    const conf = repo.appointmentMessage(a.id, 'appointment', undefined, '2026-11-28')
+    expect(conf).toContain('Te confirmamos tu prueba teórica y práctica 📝')
+    expect(conf).toContain('📌 En la Intendencia')
+    expect(repo.appointmentMessage(a.id, 'reminder', undefined, '2026-11-30')).toContain('mañana tenés prueba teórica y práctica')
+    // una prueba también ocupa al instructor
+    expect(() => repo.appointmentSave({ studentCi: '45123370', date: '2026-12-01', start: '09:30', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 2, classTypeId: 1, notes: '' })).toThrow()
+  })
+
+  it('los vehículos de fábrica quedan asociados a sus categorías', () => {
+    const cats = Object.fromEntries(repo.catalogList('categories').map((c) => [c.name, c.id]))
+    const v = Object.fromEntries(repo.catalogList('vehicles').map((x) => [x.name, x.categoryIds]))
+    expect(v['Auto']).toEqual([cats['A'], cats['B']])
+    expect(v['Moto']).toEqual([cats['G1'], cats['G2'], cats['G3']])
+    const saved = repo.catalogSave('vehicles', { name: 'Auto 2', categoryIds: [cats['A']] })
+    expect(saved.categoryIds).toEqual([cats['A']])
+    expect(repo.templatesList('reminder')[0].body).toContain('{actividad}')
+  })
+})

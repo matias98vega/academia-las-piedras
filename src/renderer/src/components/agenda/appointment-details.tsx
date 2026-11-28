@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XCircleIcon } from 'lucide-react'
 import type { Appointment } from '@shared/types'
+import { EXAM_MODE_LABELS } from '@shared/types'
 import { endTime, longDayLabel } from '@shared/agenda'
 import { formatCi, formatPhone, formatDate, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
@@ -84,12 +85,15 @@ export function AppointmentDetails({
   return (
     <>
       <Dialog open={!!a} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg">
           {a && (
             <>
               <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
+                <DialogTitle className="flex flex-wrap items-center gap-2">
                   {a.studentName} <StatusBadge a={a} />
+                  {a.kind === 'exam' && (
+                    <Badge className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">Prueba</Badge>
+                  )}
                 </DialogTitle>
                 <DialogDescription>
                   {longDayLabel(a.date)} · {a.start} a {endTime(a.start, a.duration)}
@@ -99,9 +103,10 @@ export function AppointmentDetails({
                 <Row label="Cédula">{formatCi(a.studentCi)}</Row>
                 <Row label="Celular">{a.studentPhone ? formatPhone(a.studentPhone, settings.countryCode) : <span className="text-warning">Sin celular</span>}</Row>
                 <Row label="Categoría">{a.categoryName ?? '—'}</Row>
-                <Row label="Instructor">{a.instructorName ?? 'Sin asignar'}</Row>
+                {a.kind === 'exam' && <Row label="Prueba">{a.examMode ? EXAM_MODE_LABELS[a.examMode] : '—'}</Row>}
+                <Row label={a.kind === 'exam' ? 'Lo acompaña' : 'Instructor'}>{a.instructorName ?? 'Sin asignar'}</Row>
                 <Row label="Vehículo">{a.vehicleName ?? 'Sin vehículo'}</Row>
-                <Row label="Tipo">{a.classTypeName ?? '—'}</Row>
+                {a.kind !== 'exam' && <Row label="Tipo">{a.classTypeName ?? '—'}</Row>}
                 {a.notes && <Row label="Notas">{a.notes}</Row>}
                 <Row label="Confirmación">{sentLabel(a.confirmationSentAt)}</Row>
                 <Row label="Recordatorio">{sentLabel(a.reminderSentAt)}</Row>
@@ -114,7 +119,7 @@ export function AppointmentDetails({
                   <Button variant="outline" disabled={!a.studentPhone} onClick={() => onMessage(a, 'reminder')}>
                     <BellIcon /> Recordatorio
                   </Button>
-                  {isPastOrToday && (
+                  {isPastOrToday && a.kind !== 'exam' && (
                     <Button
                       variant="outline"
                       className="col-span-2"
@@ -130,8 +135,8 @@ export function AppointmentDetails({
                   Ver el resumen de la clase
                 </Button>
               )}
-              <DialogFooter className="sm:justify-between">
-                <div className="flex gap-1">
+              <DialogFooter className="flex-wrap gap-y-2 sm:justify-between">
+                <div className="flex flex-wrap gap-1">
                   <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
                     <Trash2Icon /> Eliminar
                   </Button>

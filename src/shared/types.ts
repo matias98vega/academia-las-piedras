@@ -17,6 +17,8 @@ export interface CatalogItem {
   name: string
   active: boolean
   sort: number
+  /** Solo vehículos: categorías para las que se usa (vacío = todas). */
+  categoryIds?: number[]
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -43,6 +45,7 @@ export interface Settings {
   workingHours: WorkDay[]
   defaultDuration: number // minutos
   agendaStep: number // minutos entre horarios posibles
+  showCopyButton: boolean // botón "Copiar texto" junto a "Abrir chat de WhatsApp"
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -66,7 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
     { open: false, start: '08:00', end: '13:00' }
   ],
   defaultDuration: 60,
-  agendaStep: 30
+  agendaStep: 30,
+  showCopyButton: false
 }
 
 export interface Student {
@@ -174,7 +178,7 @@ export interface StudentDetail {
   lessons: Lesson[] // ordenadas por número de clase
 }
 
-export type TemplateKind = 'lesson' | 'appointment' | 'reminder'
+export type TemplateKind = 'lesson' | 'appointment' | 'exam' | 'reminder'
 
 export interface Template {
   id: number
@@ -186,8 +190,20 @@ export interface Template {
 
 export type AppointmentStatus = 'scheduled' | 'done' | 'cancelled'
 
+/** class = clase de manejo; exam = prueba para la licencia. */
+export type AppointmentKind = 'class' | 'exam'
+/** theory_practice = teórico y práctico (primera vez); practice = solo práctico. */
+export type ExamMode = 'theory_practice' | 'practice'
+
+export const EXAM_MODE_LABELS: Record<ExamMode, string> = {
+  theory_practice: 'Teórico y práctico',
+  practice: 'Solo práctico'
+}
+
 export interface Appointment {
   id: number
+  kind: AppointmentKind
+  examMode: ExamMode | null
   studentCi: string
   studentName: string
   studentPhone: string
@@ -211,6 +227,8 @@ export interface Appointment {
 
 export interface AppointmentInput {
   id?: number
+  kind?: AppointmentKind
+  examMode?: ExamMode | null
   studentCi: string
   date: string
   start: string

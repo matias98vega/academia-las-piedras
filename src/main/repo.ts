@@ -91,12 +91,14 @@ export class Repo {
   catalogList(kind: CatalogKind, includeInactive = false): CatalogItem[] {
     assertKind(kind)
     const where = includeInactive ? '' : 'WHERE active = 1'
-    return this.s
-      .all<Row>(`SELECT id, name, active, sort FROM ${kind} ${where} ORDER BY sort, id`)
-      .map((r) => ({ id: Number(r.id), name: String(r.name), active: !!r.active, sort: Number(r.sort) }))
+    return this.s.all<Row>(`SELECT * FROM ${kind} ${where} ORDER BY sort, id`).map((r) => {
+      const item: CatalogItem = { id: Number(r.id), name: String(r.name), active: !!r.active, sort: Number(r.sort) }
+      if (kind === 'vehicles') item.categoryIds = String(r.category_ids ?? '').split(',').filter(Boolean).map(Number)
+      return item
+    })
   }
 
-  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean }): CatalogItem {
+  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[] }): CatalogItem {
     assertKind(kind)
     const name = item.name.trim()
     if (!name) throw new Error('El nombre no puede quedar vacío.')
@@ -110,6 +112,9 @@ export class Repo {
         const max = this.s.get<{ m: number | null }>(`SELECT MAX(sort) AS m FROM ${kind}`)?.m ?? -1
         this.s.run(`INSERT INTO ${kind} (name, active, sort) VALUES (?, ?, ?)`, [name, item.active === false ? 0 : 1, Number(max) + 1])
         id = this.s.lastId()
+      }
+      if (kind === 'vehicles' && item.categoryIds) {
+        this.s.run('UPDATE vehicles SET category_ids = ? WHERE id = ?', [item.categoryIds.join(','), id])
       }
       return this.catalogList(kind, true).find((c) => c.id === id)!
     })
@@ -553,6 +558,8 @@ export class Repo {
   private mapAppointment(r: Row): Appointment {
     return {
       id: Number(r.id),
+      kind: (String(r.kind ?? 'class') as Appointment['kind']) || 'class',
+      examMode: (r.exam_mode as Appointment['examMode']) ?? null,
       studentCi: String(r.student_ci),
       studentName: `${r.first_name} ${r.last_name}`,
       studentPhone: String(r.phone ?? ''),
@@ -622,17 +629,19 @@ export class Repo {
     const msgs = conflictMessages(findConflicts(sameDay, { ...input, studentCi: ci }))
     if (msgs.length) throw new Error(msgs.join(' '))
     const t = now()
-    const vals = [ci, input.date, input.start, Math.round(input.duration), input.categoryId, input.instructorId, input.vehicleId, input.classTypeId, input.notes.trim()]
+    const kind = input.kind === 'exam' ? 'exam' : 'class'
+    const examMode = kind === 'exam' ? (input.examMode === 'theory_practice' ? 'theory_practice' : 'practice') : null
+    const vals = [ci, input.date, input.start, Math.round(input.duration), input.categoryId, input.instructorId, input.vehicleId, input.classTypeId, input.notes.trim(), kind, examMode]
     const id = this.s.transaction(() => {
       if (input.id) {
         this.s.run(
-          'UPDATE appointments SET student_ci = ?, date = ?, start = ?, duration = ?, category_id = ?, instructor_id = ?, vehicle_id = ?, class_type_id = ?, notes = ?, updated_at = ? WHERE id = ?',
+          'UPDATE appointments SET student_ci = ?, date = ?, start = ?, duration = ?, category_id = ?, instructor_id = ?, vehicle_id = ?, class_type_id = ?, notes = ?, kind = ?, exam_mode = ?, updated_at = ? WHERE id = ?',
           [...vals, t, input.id]
         )
         return input.id
       }
       this.s.run(
-        'INSERT INTO appointments (student_ci, date, start, duration, category_id, instructor_id, vehicle_id, class_type_id, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO appointments (student_ci, date, start, duration, category_id, instructor_id, vehicle_id, class_type_id, notes, kind, exam_mode, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [...vals, t, t]
       )
       return this.s.lastId()
@@ -662,7 +671,8 @@ export class Repo {
     const a = this.appointmentGet(id)
     if (!a) throw new Error('El turno no existe.')
     const st = this.studentGet(a.studentCi)!.student
-    const templates = this.templatesList(kind)
+    const templateKind = kind === 'appointment' && a.kind === 'exam' ? 'exam' : kind
+    const templates = this.templatesList(templateKind)
     const template = templates.find((t) => t.id === templateId) ?? templates.find((t) => t.isDefault) ?? templates[0]
     const ctx = buildAppointmentContext({ ...a, firstName: st.firstName, lastName: st.lastName }, this.settingsGet().academyName, today)
     return renderTemplate(template?.body ?? '', ctx)

@@ -4,7 +4,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import initSqlJs, { type Database, type SqlValue } from 'sql.js'
-import { DEFAULT_APPOINTMENT_TEMPLATE, DEFAULT_REMINDER_TEMPLATE, DEFAULT_TEMPLATE, LEGACY_DEFAULT_TEMPLATES } from '@shared/message'
+import {
+  DEFAULT_APPOINTMENT_TEMPLATE,
+  DEFAULT_EXAM_TEMPLATE,
+  DEFAULT_REMINDER_TEMPLATE,
+  DEFAULT_TEMPLATE,
+  LEGACY_DEFAULT_TEMPLATES,
+  LEGACY_REMINDER_TEMPLATES
+} from '@shared/message'
 
 export type Row = Record<string, SqlValue>
 
@@ -147,7 +154,22 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     `)
     db.run("INSERT INTO vehicles (name, sort) VALUES ('Auto', 0), ('Moto', 1)")
     db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Confirmación de turno', ?, 1, 'appointment')", [DEFAULT_APPOINTMENT_TEMPLATE])
-    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Recordatorio', ?, 1, 'reminder')", [DEFAULT_REMINDER_TEMPLATE])
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Recordatorio', ?, 1, 'reminder')", [LEGACY_REMINDER_TEMPLATES[0]])
+  },
+  // v4: pruebas en la agenda y vehículos por categoría
+  (db) => {
+    db.exec(`
+      ALTER TABLE appointments ADD COLUMN kind TEXT NOT NULL DEFAULT 'class';
+      ALTER TABLE appointments ADD COLUMN exam_mode TEXT;
+      ALTER TABLE vehicles ADD COLUMN category_ids TEXT NOT NULL DEFAULT '';
+    `)
+    // los vehículos de fábrica: el auto para las categorías A y B, la moto para las G
+    const ids = (pattern: string) =>
+      (db.exec(`SELECT id FROM categories WHERE name LIKE '${pattern}'`)[0]?.values ?? []).map((r) => String(r[0])).join(',')
+    db.run("UPDATE vehicles SET category_ids = ? WHERE name = 'Auto'", [[ids('A'), ids('B')].filter(Boolean).join(',')])
+    db.run("UPDATE vehicles SET category_ids = ? WHERE name = 'Moto'", [ids('G%')])
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Confirmación de prueba', ?, 1, 'exam')", [DEFAULT_EXAM_TEMPLATE])
+    for (const old of LEGACY_REMINDER_TEMPLATES) db.run("UPDATE templates SET body = ? WHERE kind = 'reminder' AND body = ?", [DEFAULT_REMINDER_TEMPLATE, old])
   }
 ]
 
