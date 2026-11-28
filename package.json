@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
-    "release": "electron-vite build && electron-builder --win --publish always",
+    "release": "electron-vite build && electron-builder --win --publish never",
     "publicar:parche": "npm version patch --no-git-tag-version && git commit -am \"Versión $npm_package_version\" && git push",
     "publicar:menor": "npm version minor --no-git-tag-version && git commit -am \"Versión $npm_package_version\" && git push"
   },

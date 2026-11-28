@@ -1,13 +1,14 @@
 # Arma el instalador de Windows y lo publica como Release en GitHub.
 # Se dispara cuando cambia package.json en main: si la versión de package.json
-# todavía no tiene Release, la crea. La app instalada la detecta y muestra "Actualizar".
+# todavía no tiene una Release completa, la arma y la sube.
+# La app instalada la detecta y muestra el botón "Actualizar".
 # También se puede lanzar a mano desde Actions → "Publicar versión" → Run workflow.
 name: Publicar versión
 
 on:
   push:
     branches: [main]
-    paths: ['package.json']
+    paths: ['package.json', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,22 +27,23 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: ¿Hay versión nueva?
         id: check
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "La versión v$VERSION ya está publicada; no hay nada que hacer."
+          # La Release está completa si ya tiene latest.yml (lo que lee el actualizador)
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | grep -qx latest.yml; then
+            echo "v$VERSION ya está publicada; no hay nada que hacer."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "Se va a publicar v$VERSION."
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: steps.check.outputs.publish == 'true'
         with:
           node-version: 22
@@ -57,6 +59,19 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Armar y publicar el instalador
+      - name: Armar el instalador
         if: steps.check.outputs.publish == 'true'
         run: npm run release
+
+      - name: Subir a GitHub Releases
+        if: steps.check.outputs.publish == 'true'
+        run: |
+          V="${{ steps.check.outputs.version }}"
+          FILES=(dist/*.exe dist/*.exe.blockmap dist/latest.yml)
+          ls -la "${FILES[@]}"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "v$V" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "v$V" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$V" --notes "Versión $V de la app de Academia Las Piedras. Para instalar: descargar el archivo .exe."
+          fi
