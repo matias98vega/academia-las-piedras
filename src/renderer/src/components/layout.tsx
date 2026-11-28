@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { toast } from 'sonner'
+import logo from '@/assets/logo.png'
 
 function NavItem({ to, icon: Icon, children, end }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean }) {
   return (
@@ -95,15 +96,13 @@ export function Layout() {
     void api.appInfo().then((i) => setVersion(i.version))
   }, [])
 
-  const initial = (settings.academyName || 'A').trim().charAt(0).toUpperCase()
-
   return (
     <div className="flex h-full">
       <aside className="flex w-60 shrink-0 flex-col gap-1 border-r bg-sidebar px-3 py-4">
-        <div className="flex items-center gap-2.5 px-2 pb-4">
-          <div className="flex size-8 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">{initial}</div>
+        <div className="flex items-center gap-3 px-1 pb-4">
+          <img src={logo} alt="" className="size-11 shrink-0 rounded-full" />
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-semibold">{settings.academyName || 'Academia'}</span>
+            <span className="text-sm leading-tight font-semibold">{settings.academyName || 'Academia'}</span>
             <span className="text-xs text-muted-foreground">Puntuaciones de clases</span>
           </div>
         </div>

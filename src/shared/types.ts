@@ -35,7 +35,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  academyName: '',
+  academyName: 'Academia Las Piedras',
   scoreMin: 1,
   scoreMax: 10,
   scoreStep: 0.5,

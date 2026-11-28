@@ -1,4 +1,4 @@
-# Instalar Academia Puntuaciones en la notebook
+# Instalar la app de Academia Las Piedras en la notebook
 
 Guía para dejar la app funcionando en la notebook de la academia (Windows 10 u 11).
 Lleva unos 5 minutos y no hace falta saber de computación.
@@ -6,7 +6,7 @@ Lleva unos 5 minutos y no hace falta saber de computación.
 ## 1. Descargar el instalador
 
 1. En la notebook, abrí esta página: **https://github.com/REPLACE_OWNER/REPLACE_REPO/releases/latest**
-2. En la sección **Assets**, hacé clic en **`Academia-Puntuaciones-Setup-X.Y.Z.exe`** (los números son la versión).
+2. En la sección **Assets**, hacé clic en **`Academia-Las-Piedras-Setup-X.Y.Z.exe`** (los números son la versión).
 3. Esperá a que termine la descarga.
 
 ## 2. Instalar
@@ -15,13 +15,13 @@ Lleva unos 5 minutos y no hace falta saber de computación.
 2. Puede aparecer un aviso azul: **"Windows protegió su PC"**. Es normal, porque la app no está firmada con un certificado pago.
    Hacé clic en **"Más información"** y después en **"Ejecutar de todas formas"**.
 3. Seguí los pasos del instalador con **Siguiente** hasta **Finalizar**.
-4. Queda un acceso directo **Academia Puntuaciones** en el escritorio y en el menú Inicio.
+4. Queda un acceso directo **Academia Las Piedras** en el escritorio y en el menú Inicio.
 
 ## 3. Primera configuración
 
 Abrí la app y andá a **Configuración**:
 
-- **General → Nombre de la academia**: aparece en la app y al final de cada mensaje.
+- **General → Nombre de la academia**: ya viene como “Academia Las Piedras”; aparece al final de cada mensaje.
 - **General → Abrir los chats en**: elegí **WhatsApp Web** (navegador) o **App de WhatsApp para Windows**, según cuál usen.
 - **Respaldos → Carpeta extra para respaldos**: elegí una carpeta de **Google Drive** u **OneDrive**. Así, aunque se rompa la notebook, los datos quedan guardados en la nube.
 - **Instructores, Ítems de evaluación, Tipos de clase y Categorías** ya vienen cargados con lo de la planilla. Se pueden cambiar cuando quieran.
@@ -42,7 +42,7 @@ La notebook no necesita estar prendida todo el tiempo: la app busca actualizacio
 
 ## ¿Dónde quedan los datos?
 
-En `C:\Users\<usuario>\AppData\Roaming\Academia Puntuaciones\academia.db`, más una copia diaria en la carpeta `respaldos` de ese mismo lugar.
+En `C:\Users\<usuario>\AppData\Roaming\Academia Las Piedras\academia.db`, más una copia diaria en la carpeta `respaldos` de ese mismo lugar.
 Desde **Configuración → Respaldos** se puede abrir esa carpeta, exportar un respaldo o restaurar uno.
 
 **Para pasar todo a otra computadora:** en la vieja, *Exportar respaldo*; en la nueva, instalar la app y *Restaurar respaldo* con ese archivo.

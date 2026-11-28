@@ -28,7 +28,7 @@ function createWindow(): void {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    title: 'Academia Puntuaciones',
+    title: 'Academia Las Piedras',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

@@ -1,8 +1,8 @@
 {
   "name": "academia-puntuaciones",
-  "productName": "Academia Puntuaciones",
+  "productName": "Academia Las Piedras",
   "version": "0.1.0",
-  "description": "Registro de puntuaciones por clase y envío al alumno por WhatsApp",
+  "description": "Academia Las Piedras: puntuaciones por clase y envío al alumno por WhatsApp",
   "main": "./out/main/index.js",
   "author": "Academia de manejo",
   "license": "UNLICENSED",
@@ -58,8 +58,8 @@
     "vitest": "^5.1.2"
   },
   "build": {
-    "appId": "uy.academia.puntuaciones",
-    "productName": "Academia Puntuaciones",
+    "appId": "uy.academialaspiedras.puntuaciones",
+    "productName": "Academia Las Piedras",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -82,7 +82,7 @@
           ]
         }
       ],
-      "artifactName": "Academia-Puntuaciones-Setup-${version}.${ext}"
+      "artifactName": "Academia-Las-Piedras-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -90,7 +90,7 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Academia Puntuaciones",
+      "shortcutName": "Academia Las Piedras",
       "deleteAppDataOnUninstall": false
     },
     "publish": [
