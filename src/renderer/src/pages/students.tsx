@@ -15,6 +15,11 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { SortableHead, useSort } from '@/components/sortable-head'
+import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ArchiveIcon, ArchiveRestoreIcon, CalendarPlusIcon, ClipboardCheckIcon, ClipboardPenIcon, CopyIcon, ExternalLinkIcon, SendIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { errorMessage } from '@/lib/utils'
 import type { StudentSummary } from '@shared/types'
 
 type SortKey = 'ci' | 'name' | 'cat' | 'classes' | 'last' | 'phone' | 'send'
@@ -72,17 +77,36 @@ export function StudentsPage() {
   }, [search])
 
   const [sort, toggleSort] = useSort<SortKey>('orden-alumnos')
-  const { data: rawStudents = [], loading } = useAsync(
+  const { data: rawStudents = [], loading, reload } = useAsync(
     () => api.studentsList({ search: debounced, status, categoryId: category === 'all' ? null : Number(category) }),
     [debounced, status, category]
   )
   const students = React.useMemo(() => sortStudents(rawStudents, sort.key, sort.dir), [rawStudents, sort])
+  const agenda = useAgendaDialogs(reload)
+
+  async function openPendingSend(s: StudentSummary) {
+    const p = (await api.pendingSends()).find((x) => x.studentCi === s.ci)
+    if (p) navigate(`/clases/${p.lessonId}/enviar`)
+  }
+
+  async function toggleActive(s: StudentSummary) {
+    try {
+      await api.studentSave(
+        { ci: s.ci, firstName: s.firstName, lastName: s.lastName, categoryId: s.categoryId, phone: s.phone, email: s.email, notes: s.notes, active: !s.active },
+        s.ci
+      )
+      toast.success(s.active ? `${s.firstName} quedó como finalizado` : `${s.firstName} volvió a activos`)
+      reload()
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader
         title="Alumnos"
-        description="Buscá por cédula o nombre para ver la ficha o cargar una clase."
+        description="Buscá por cédula o nombre para ver la ficha o cargar una clase. Clic derecho sobre un alumno para más opciones."
         actions={
           <Button onClick={() => setCreating(true)}>
             <PlusIcon /> Nuevo alumno
@@ -145,7 +169,9 @@ export function StudentsPage() {
             {students.map((s) => {
               const courses = s.courses.length ? s.courses : [{ categoryId: s.categoryId ?? 0, categoryName: s.categoryName ?? '', contracted: s.classesContracted, done: s.lessonsDone }]
               return (
-                <TableRow key={s.ci} className="animate-fade cursor-default" onClick={() => navigate(`/alumnos/${s.ci}`)}>
+                <ContextMenu key={s.ci}>
+                <ContextMenuTrigger asChild>
+                <TableRow className="animate-fade cursor-default data-[state=open]:bg-muted" onClick={() => navigate(`/alumnos/${s.ci}`)}>
                   <TableCell className="pl-4 text-muted-foreground">{formatCi(s.ci)}</TableCell>
                   <TableCell className="font-medium">
                     <Link to={`/alumnos/${s.ci}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
@@ -186,6 +212,42 @@ export function StudentsPage() {
                     ) : null}
                   </TableCell>
                 </TableRow>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-60">
+                  <ContextMenuLabel>
+                    {s.firstName} {s.lastName}
+                  </ContextMenuLabel>
+                  <ContextMenuItem onSelect={() => navigate(`/alumnos/${s.ci}`)}>
+                    <ExternalLinkIcon /> Ver ficha
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => navigate(`/alumnos/${s.ci}/clases/nueva`)}>
+                    <ClipboardPenIcon /> Cargar clase
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onSelect={() => agenda.newAppointment({ studentCi: s.ci })}>
+                    <CalendarPlusIcon /> Agendar clase
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => agenda.newAppointment({ studentCi: s.ci, kind: 'exam' })}>
+                    <ClipboardCheckIcon /> Agendar prueba
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem disabled={!s.pendingSend} onSelect={() => void openPendingSend(s)}>
+                    <SendIcon /> Enviar resumen pendiente
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={async () => {
+                      await api.copyText(formatCi(s.ci))
+                      toast.success('Cédula copiada')
+                    }}
+                  >
+                    <CopyIcon /> Copiar cédula
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onSelect={() => void toggleActive(s)}>
+                    {s.active ? <ArchiveIcon /> : <ArchiveRestoreIcon />} {s.active ? 'Marcar como finalizado' : 'Volver a activo'}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+                </ContextMenu>
               )
             })}
             {!loading && students.length === 0 && (
@@ -199,6 +261,7 @@ export function StudentsPage() {
         </Table>
       </div>
       <StudentDialog open={creating} onOpenChange={setCreating} onSaved={(s) => navigate(`/alumnos/${s.ci}`)} />
+      {agenda.element}
     </div>
   )
 }

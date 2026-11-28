@@ -22,6 +22,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
 import { StatusBadge } from '@/components/agenda/appointment-details'
+import { AppointmentContextMenu } from '@/components/agenda/appointment-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { endTime, dayLabel } from '@shared/agenda'
 import type { Appointment } from '@shared/types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -67,6 +69,31 @@ function LessonMenu({ lesson, onDelete }: { lesson: Lesson; onDelete: (l: Lesson
   )
 }
 
+/** Clic derecho sobre una clase: enviar, editar o eliminar. */
+function LessonContextMenu({ lesson, onDelete, children }: { lesson: Lesson; onDelete: (l: Lesson) => void; children: React.ReactNode }) {
+  const navigate = useNavigate()
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent className="w-56">
+        <ContextMenuLabel>
+          Clase {lesson.number} · {formatDate(lesson.date, true)}
+        </ContextMenuLabel>
+        <ContextMenuItem onSelect={() => navigate(`/clases/${lesson.id}/enviar`)}>
+          <SendIcon /> {lesson.sends.length ? 'Reenviar resumen' : 'Revisar y enviar'}
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => navigate(`/clases/${lesson.id}/editar`)}>
+          <PencilIcon /> Editar clase
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem variant="destructive" onSelect={() => onDelete(lesson)}>
+          <Trash2Icon /> Eliminar clase…
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
 function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: Lesson) => void }) {
   const { catalogs } = useApp()
   const usedIds = new Set(lessons.flatMap((l) => l.scores.map((s) => s.itemId)))
@@ -95,7 +122,8 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
             <TableRow className="hover:bg-transparent">
               <TableHead className="sticky left-0 z-10 bg-card pl-6">Ítem</TableHead>
               {lessons.map((l) => (
-                <TableHead key={l.id} className="text-center">
+                <LessonContextMenu key={l.id} lesson={l} onDelete={onDelete}>
+                <TableHead className="text-center data-[state=open]:bg-muted">
                   <div className="flex items-center justify-center gap-1 py-1">
                     <div className="flex flex-col items-center leading-tight">
                       <span className="text-foreground">
@@ -108,6 +136,7 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
                     <LessonMenu lesson={l} onDelete={onDelete} />
                   </div>
                 </TableHead>
+                </LessonContextMenu>
               ))}
             </TableRow>
           </TableHeader>
@@ -143,7 +172,8 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
           </TableHeader>
           <TableBody>
             {lessons.map((l) => (
-              <TableRow key={l.id}>
+              <LessonContextMenu key={l.id} lesson={l} onDelete={onDelete}>
+              <TableRow className="data-[state=open]:bg-muted">
                 <TableCell className="sticky left-0 z-10 bg-card pl-6 font-medium">{l.number}</TableCell>
                 <TableCell>{formatDate(l.date, true)}</TableCell>
                 <TableCell>{l.classTypeName}</TableCell>
@@ -157,6 +187,7 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
                   <LessonMenu lesson={l} onDelete={onDelete} />
                 </TableCell>
               </TableRow>
+              </LessonContextMenu>
             ))}
           </TableBody>
         </Table>
@@ -448,8 +479,8 @@ export function StudentPage() {
         </CardHeader>
         <CardContent className="flex flex-col">
           {upcoming.map((a) => (
+            <AppointmentContextMenu key={a.id} a={a} actions={agenda}>
             <button
-              key={a.id}
               type="button"
               onClick={() => agenda.showDetails(a)}
               className="flex animate-fade items-center gap-4 rounded-md border-b px-1 py-2.5 text-left text-sm transition-colors last:border-0 hover:bg-accent/50"
@@ -469,6 +500,7 @@ export function StudentPage() {
               {a.confirmationSentAt ? <Badge variant="success">Confirmado</Badge> : <Badge variant="warning">Sin confirmar</Badge>}
               <StatusBadge a={a} />
             </button>
+            </AppointmentContextMenu>
           ))}
           {!upcoming.length && <p className="py-2 text-sm text-muted-foreground">No tiene clases agendadas.</p>}
         </CardContent>
@@ -480,7 +512,8 @@ export function StudentPage() {
         </CardHeader>
         <CardContent className="flex flex-col">
           {[...lessons].reverse().map((l) => (
-            <div key={l.id} className="flex items-center gap-4 border-b py-3 last:border-0">
+            <LessonContextMenu key={l.id} lesson={l} onDelete={setToDelete}>
+            <div className="flex items-center gap-4 rounded-md border-b py-3 last:border-0 data-[state=open]:bg-muted/60">
               <span className="w-36 shrink-0 text-sm text-muted-foreground">
                 Clase {l.number} · {formatDate(l.date, true)}
               </span>
@@ -496,6 +529,7 @@ export function StudentPage() {
                 </Link>
               </Button>
             </div>
+            </LessonContextMenu>
           ))}
           {!lessons.length && <p className="py-4 text-sm text-muted-foreground">Sin clases todavía.</p>}
         </CardContent>

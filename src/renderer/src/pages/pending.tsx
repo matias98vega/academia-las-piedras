@@ -1,5 +1,11 @@
 import { Link } from 'react-router-dom'
-import { SendIcon } from 'lucide-react'
+import { CheckIcon, ExternalLinkIcon, MessageCircleIcon, PencilIcon, SendIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { errorMessage } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import type { PendingSend } from '@shared/types'
+import { useNavigate } from 'react-router-dom'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { formatCi, formatDate } from '@shared/format'
 import { api } from '@/lib/api'
 import { useAsync } from '@/hooks/use-async'
@@ -9,10 +15,33 @@ import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 export function PendingPage() {
-  const { data = [], loading } = useAsync(() => api.pendingSends(), [])
+  const { data = [], loading, reload } = useAsync(() => api.pendingSends(), [])
+  const navigate = useNavigate()
+  const { bump } = useApp()
+
+  async function sendDirect(p: PendingSend) {
+    try {
+      const text = await api.messageBuild(p.lessonId)
+      const r = await api.sendWhatsApp(p.lessonId, text)
+      if (r.ok) {
+        toast.success('Se abrió el chat con el resumen escrito. Solo falta tocar enviar en WhatsApp.')
+        bump()
+        reload()
+      } else toast.error(r.error ?? 'No se pudo abrir WhatsApp.')
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  async function markSent(p: PendingSend) {
+    await api.markSent(p.lessonId, 'manual')
+    toast.success('Marcado como enviado')
+    bump()
+    reload()
+  }
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
-      <PageHeader title="Envíos pendientes" description="Clases cargadas que todavía no se le mandaron al alumno." />
+      <PageHeader title="Envíos pendientes" description="Clases cargadas que todavía no se le mandaron al alumno. Clic derecho sobre una fila para más opciones." />
       <div className="rounded-lg border">
         <Table>
           <TableHeader>
@@ -27,7 +56,9 @@ export function PendingPage() {
           </TableHeader>
           <TableBody>
             {data.map((p) => (
-              <TableRow key={p.lessonId}>
+              <ContextMenu key={p.lessonId}>
+              <ContextMenuTrigger asChild>
+              <TableRow className="data-[state=open]:bg-muted">
                 <TableCell className="pl-4">{formatDate(p.date)}</TableCell>
                 <TableCell className="font-medium">
                   <Link to={`/alumnos/${p.studentCi}`} className="hover:underline">
@@ -57,6 +88,29 @@ export function PendingPage() {
                   </Button>
                 </TableCell>
               </TableRow>
+              </ContextMenuTrigger>
+              <ContextMenuContent className="w-64">
+                <ContextMenuLabel>
+                  {p.studentName} · clase {p.number}
+                </ContextMenuLabel>
+                <ContextMenuItem onSelect={() => navigate(`/clases/${p.lessonId}/enviar`)}>
+                  <SendIcon /> Revisar y enviar
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!p.hasPhone} onSelect={() => void sendDirect(p)}>
+                  <MessageCircleIcon /> Abrir WhatsApp sin revisar
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => void markSent(p)}>
+                  <CheckIcon /> Marcar como enviado
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => navigate(`/clases/${p.lessonId}/editar`)}>
+                  <PencilIcon /> Editar clase
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => navigate(`/alumnos/${p.studentCi}`)}>
+                  <ExternalLinkIcon /> Ver ficha
+                </ContextMenuItem>
+              </ContextMenuContent>
+              </ContextMenu>
             ))}
             {!loading && data.length === 0 && (
               <TableRow>

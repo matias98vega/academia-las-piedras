@@ -10,7 +10,10 @@ import { cn } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { MonthCalendar, monthGridStart } from '@/components/agenda/month-calendar'
-import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
+import { useAgendaDialogs, type AgendaActions } from '@/components/agenda/use-agenda-dialogs'
+import { AppointmentContextMenu, NewAppointmentContextMenu } from '@/components/agenda/appointment-menu'
+import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
+import { CalendarSearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,10 +29,11 @@ function useNow(): Date {
   return now
 }
 
-function AppointmentBlock({ a, top, onClick }: { a: Appointment; top: number; onClick: () => void }) {
+function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: number; onClick: () => void; actions: AgendaActions }) {
   const height = Math.max(22, a.duration * PX_PER_MIN - 3)
   const compact = height < 50
   return (
+    <AppointmentContextMenu a={a} actions={actions}>
     <button
       type="button"
       onClick={onClick}
@@ -64,6 +68,7 @@ function AppointmentBlock({ a, top, onClick }: { a: Appointment; top: number; on
         </>
       )}
     </button>
+    </AppointmentContextMenu>
   )
 }
 
@@ -71,12 +76,14 @@ function DayView({
   date,
   appointments,
   onSlot,
-  onOpen
+  onOpen,
+  actions
 }: {
   date: string
   appointments: Appointment[]
   onSlot: (instructorId: number | null, start: string) => void
   onOpen: (a: Appointment) => void
+  actions: AgendaActions
 }) {
   const { settings, catalogs } = useApp()
   const now = useNow()
@@ -137,8 +144,13 @@ function DayView({
             {slots.map((m) => {
               const closed = m < openFrom || m >= openTo
               return (
-                <button
+                <NewAppointmentContextMenu
                   key={m}
+                  label={`${fromMinutes(m)} · ${c.name}`}
+                  onClass={() => onSlot(c.id, fromMinutes(m))}
+                  onExam={() => actions.newAppointment({ kind: 'exam', date, start: fromMinutes(m), instructorId: c.id })}
+                >
+                <button
                   type="button"
                   onClick={() => onSlot(c.id, fromMinutes(m))}
                   style={{ top: (m - from) * PX_PER_MIN, height: step * PX_PER_MIN }}
@@ -153,12 +165,13 @@ function DayView({
                     <PlusIcon className="size-3" /> {fromMinutes(m)}
                   </span>
                 </button>
+                </NewAppointmentContextMenu>
               )
             })}
             {appointments
               .filter((a) => a.instructorId === c.id)
               .map((a) => (
-                <AppointmentBlock key={a.id} a={a} top={(toMinutes(a.start) - from) * PX_PER_MIN + 1} onClick={() => onOpen(a)} />
+                <AppointmentBlock key={a.id} a={a} top={(toMinutes(a.start) - from) * PX_PER_MIN + 1} onClick={() => onOpen(a)} actions={actions} />
               ))}
           </div>
         ))}
@@ -173,7 +186,7 @@ function DayView({
   )
 }
 
-function Reminders({ date, today, onSend, version }: { date: string; today: string; onSend: (a: Appointment) => void; version: number }) {
+function Reminders({ date, today, onSend, version, actions }: { date: string; today: string; onSend: (a: Appointment) => void; version: number; actions: AgendaActions }) {
   const [list, setList] = React.useState<Appointment[]>([])
   const now = useNow()
   React.useEffect(() => {
@@ -197,7 +210,8 @@ function Reminders({ date, today, onSend, version }: { date: string; today: stri
       {list.length > 0 && (
         <CardContent className="flex flex-col">
           {list.map((a) => (
-            <div key={a.id} className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
+            <AppointmentContextMenu key={a.id} a={a} actions={actions}>
+            <div className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
               <span className="w-11 text-muted-foreground">{a.start}</span>
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 {a.kind === 'exam' && <ClipboardCheckIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300" aria-label="Prueba" />}
@@ -215,6 +229,7 @@ function Reminders({ date, today, onSend, version }: { date: string; today: stri
                 </Button>
               )}
             </div>
+            </AppointmentContextMenu>
           ))}
         </CardContent>
       )}
@@ -254,7 +269,7 @@ export function AgendaPage() {
     <div className="mx-auto flex max-w-7xl flex-col gap-6 px-8 py-8">
       <PageHeader
         title="Agenda"
-        description="Elegí un día para ver los horarios de cada instructor. Tocá un espacio libre para agendar."
+        description="Tocá un espacio libre para agendar. Clic derecho para más opciones."
         actions={
           <>
             <Button variant="outline" onClick={() => dialogs.newAppointment({ date: selected, kind: 'exam' })}>
@@ -270,11 +285,42 @@ export function AgendaPage() {
         <div className="flex w-80 shrink-0 flex-col gap-4">
           <Card className="py-4">
             <CardContent className="px-4">
-              <MonthCalendar month={month} selected={selected} today={today} counts={counts} hours={settings.workingHours} onSelect={select} onMonthChange={setMonth} />
+              <MonthCalendar
+                month={month}
+                selected={selected}
+                today={today}
+                counts={counts}
+                hours={settings.workingHours}
+                onSelect={select}
+                onMonthChange={setMonth}
+                wrapDay={(iso, node) => (
+                  <NewAppointmentContextMenu
+                    label={longDayLabel(iso)}
+                    onClass={() => dialogs.newAppointment({ date: iso })}
+                    onExam={() => dialogs.newAppointment({ date: iso, kind: 'exam' })}
+                    extra={
+                      <>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem onSelect={() => select(iso)}>
+                          <CalendarSearchIcon /> Ver el día
+                        </ContextMenuItem>
+                      </>
+                    }
+                  >
+                    {node}
+                  </NewAppointmentContextMenu>
+                )}
+              />
             </CardContent>
           </Card>
-          <Reminders date={today} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} />
-          <Reminders date={nextOpenDay(today, settings.workingHours)} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} />
+          <Reminders date={today} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} actions={dialogs} />
+          <Reminders
+            date={nextOpenDay(today, settings.workingHours)}
+            today={today}
+            version={tick + dataVersion}
+            onSend={(a) => dialogs.sendMessage(a, 'reminder')}
+            actions={dialogs}
+          />
         </div>
 
         <Card className="min-w-0 flex-1 gap-0 overflow-hidden py-0">
@@ -317,6 +363,7 @@ export function AgendaPage() {
               appointments={appointments}
               onSlot={(instructorId, start) => dialogs.newAppointment({ date: selected, start, instructorId })}
               onOpen={dialogs.showDetails}
+              actions={dialogs}
             />
           </div>
         </Card>

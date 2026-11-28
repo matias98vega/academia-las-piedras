@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { addDays, dateToIso, isoToDate, MONTHS, weekdayIndex, WEEKDAYS_SHORT } from '@shared/agenda'
 import type { WorkDay } from '@shared/types'
@@ -16,7 +17,8 @@ export function MonthCalendar({
   counts,
   hours,
   onSelect,
-  onMonthChange
+  onMonthChange,
+  wrapDay
 }: {
   month: string // YYYY-MM-01
   selected: string
@@ -25,6 +27,8 @@ export function MonthCalendar({
   hours: WorkDay[]
   onSelect: (iso: string) => void
   onMonthChange: (month: string) => void
+  /** Para envolver cada día (por ejemplo, con un menú de clic derecho). */
+  wrapDay?: (iso: string, node: React.ReactElement) => React.ReactNode
 }) {
   const m = isoToDate(month)
   const start = monthGridStart(month)
@@ -56,7 +60,7 @@ export function MonthCalendar({
           const isToday = iso === today
           const closed = !hours[weekdayIndex(iso)]?.open
           const n = counts[iso] ?? 0
-          return (
+          const node = (
             <button
               key={iso}
               type="button"
@@ -80,6 +84,7 @@ export function MonthCalendar({
               )}
             </button>
           )
+          return wrapDay ? <React.Fragment key={iso}>{wrapDay(iso, node)}</React.Fragment> : node
         })}
       </div>
     </div>
