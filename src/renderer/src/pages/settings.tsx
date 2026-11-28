@@ -10,6 +10,7 @@ import { useApp } from '@/hooks/app-context'
 import { useUpdater } from '@/hooks/use-updater'
 import { PageHeader } from '@/components/layout'
 import { CatalogEditor } from '@/components/catalog-editor'
+import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
@@ -305,7 +306,9 @@ function TemplatesSection() {
           </div>
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium">Vista previa con datos de ejemplo</span>
-            <div className="rounded-lg border bg-muted/50 p-4 text-sm leading-relaxed whitespace-pre-wrap">{preview}</div>
+            <div className="rounded-lg border bg-muted/50 p-4">
+              <WhatsAppPreview text={preview} />
+            </div>
           </div>
         </div>
       )}

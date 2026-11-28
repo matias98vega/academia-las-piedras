@@ -78,8 +78,7 @@ function ScoresTable({ detail, onDelete }: { detail: StudentDetail; onDelete: (l
 
   return (
     <Tabs defaultValue="items" className="gap-0">
-      <div className="flex items-center justify-between border-b px-6 pb-4">
-        <p className="text-sm text-muted-foreground">— = ese día no se practicó</p>
+      <div className="flex items-center justify-end border-b px-6 pb-4">
         <TabsList>
           <TabsTrigger value="items">Ítems × clases</TabsTrigger>
           <TabsTrigger value="sheet">Como la planilla</TabsTrigger>
@@ -348,7 +347,7 @@ export function StudentPage() {
             <CardTitle className={cn('text-lg', remaining < 0 && 'text-warning')}>{remaining >= 0 ? remaining : `${-remaining} de más`}</CardTitle>
           </CardHeader>
           <CardContent className="px-5 text-sm text-muted-foreground">
-            {remaining <= 0 ? 'Puede contratar más desde “Sumar”' : `${detail.packages.length} contratación${detail.packages.length === 1 ? '' : 'es'}`}
+            {remaining <= 0 ? 'Se pueden sumar más desde “Sumar”' : `de ${detail.classesContracted} contratadas`}
           </CardContent>
         </Card>
       </div>

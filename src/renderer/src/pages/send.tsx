@@ -9,29 +9,12 @@ import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { AnimatedHeight } from '@/components/animated-height'
+import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-
-/** Muestra el formato de WhatsApp (*negrita*, _cursiva_) como se verá en el chat. */
-function WhatsAppPreview({ text }: { text: string }) {
-  const parts = text.split(/(\*[^*\n]+\*|_[^_\n]+_)/g)
-  return (
-    <div className="max-w-xl rounded-lg border bg-card px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
-      {parts.map((p, i) =>
-        /^\*[^*]+\*$/.test(p) ? (
-          <strong key={i}>{p.slice(1, -1)}</strong>
-        ) : /^_[^_]+_$/.test(p) ? (
-          <em key={i}>{p.slice(1, -1)}</em>
-        ) : (
-          <React.Fragment key={i}>{p}</React.Fragment>
-        )
-      )}
-    </div>
-  )
-}
 
 export function SendPage() {
   const { id } = useParams()

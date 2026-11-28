@@ -107,7 +107,7 @@ export function Layout() {
           <img src={logo} alt="" className="size-11 shrink-0 rounded-full" />
           <div className="flex min-w-0 flex-col">
             <span className="text-sm leading-tight font-semibold">{settings.academyName || 'Academia'}</span>
-            <span className="text-xs text-muted-foreground">Puntuaciones de clases</span>
+            <span className="text-xs text-muted-foreground">Gestión de la academia</span>
           </div>
         </div>
         <NavItem to="/" icon={UsersIcon} end>
