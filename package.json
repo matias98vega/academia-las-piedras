@@ -1,5 +1,5 @@
 {
-  "name": "academia-puntuaciones",
+  "name": "academia-las-piedras",
   "productName": "Academia Las Piedras",
   "version": "0.1.0",
   "description": "Academia Las Piedras: puntuaciones por clase y envío al alumno por WhatsApp",
@@ -96,10 +96,14 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "REPLACE_OWNER",
-        "repo": "REPLACE_REPO",
+        "owner": "matias98vega",
+        "repo": "academia-las-piedras",
         "releaseType": "release"
       }
     ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/matias98vega/academia-las-piedras.git"
   }
 }

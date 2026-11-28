@@ -5,7 +5,7 @@ Lleva unos 5 minutos y no hace falta saber de computación.
 
 ## 1. Descargar el instalador
 
-1. En la notebook, abrí esta página: **https://github.com/REPLACE_OWNER/REPLACE_REPO/releases/latest**
+1. En la notebook, abrí esta página: **https://github.com/matias98vega/academia-las-piedras/releases/latest**
 2. En la sección **Assets**, hacé clic en **`Academia-Las-Piedras-Setup-X.Y.Z.exe`** (los números son la versión).
 3. Esperá a que termine la descarga.
 
