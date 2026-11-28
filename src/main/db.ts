@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import initSqlJs, { type Database, type SqlValue } from 'sql.js'
-import { DEFAULT_TEMPLATE, LEGACY_DEFAULT_TEMPLATES } from '@shared/message'
+import { DEFAULT_APPOINTMENT_TEMPLATE, DEFAULT_REMINDER_TEMPLATE, DEFAULT_TEMPLATE, LEGACY_DEFAULT_TEMPLATES } from '@shared/message'
 
 export type Row = Record<string, SqlValue>
 
@@ -12,7 +12,7 @@ export type Row = Record<string, SqlValue>
  * Migraciones: cada entrada se aplica una sola vez, en orden.
  * Para cambiar el esquema en el futuro, agregar una entrada nueva al final (nunca editar las viejas).
  */
-const MIGRATIONS: ((db: Database) => void)[] = [
+export const MIGRATIONS: ((db: Database) => void)[] = [
   (db) => {
     db.exec(`
       CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -105,6 +105,49 @@ const MIGRATIONS: ((db: Database) => void)[] = [
   // v2: plantilla con emojis (solo reemplaza la original si nadie la editó)
   (db) => {
     for (const old of LEGACY_DEFAULT_TEMPLATES) db.run('UPDATE templates SET body = ? WHERE body = ?', [DEFAULT_TEMPLATE, old])
+  },
+  // v3: agenda (turnos, vehículos, plantillas por tipo)
+  (db) => {
+    db.exec(`
+      CREATE TABLE vehicles (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+
+      CREATE TABLE appointments (
+        id INTEGER PRIMARY KEY,
+        student_ci TEXT NOT NULL REFERENCES students(ci) ON UPDATE CASCADE ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        start TEXT NOT NULL,
+        duration INTEGER NOT NULL,
+        category_id INTEGER REFERENCES categories(id),
+        instructor_id INTEGER REFERENCES instructors(id),
+        vehicle_id INTEGER REFERENCES vehicles(id),
+        class_type_id INTEGER REFERENCES class_types(id),
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        lesson_id INTEGER REFERENCES lessons(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX appointments_date ON appointments(date, start);
+      CREATE INDEX appointments_student ON appointments(student_ci, date);
+
+      CREATE TABLE appointment_messages (
+        id INTEGER PRIMARY KEY,
+        appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        sent_at TEXT NOT NULL
+      );
+
+      ALTER TABLE templates ADD COLUMN kind TEXT NOT NULL DEFAULT 'lesson';
+
+      -- cursos: cada contratación y cada clase pertenecen a una categoría (auto, moto…)
+      ALTER TABLE class_packages ADD COLUMN category_id INTEGER REFERENCES categories(id);
+      ALTER TABLE lessons ADD COLUMN category_id INTEGER REFERENCES categories(id);
+      UPDATE class_packages SET category_id = (SELECT category_id FROM students s WHERE s.ci = class_packages.student_ci);
+      UPDATE lessons SET category_id = (SELECT category_id FROM students s WHERE s.ci = lessons.student_ci);
+    `)
+    db.run("INSERT INTO vehicles (name, sort) VALUES ('Auto', 0), ('Moto', 1)")
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Confirmación de turno', ?, 1, 'appointment')", [DEFAULT_APPOINTMENT_TEMPLATE])
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Recordatorio', ?, 1, 'reminder')", [DEFAULT_REMINDER_TEMPLATE])
   }
 ]
 

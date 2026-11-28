@@ -11,6 +11,7 @@ import { LessonFormPage } from '@/pages/lesson-form'
 import { SendPage } from '@/pages/send'
 import { PendingPage } from '@/pages/pending'
 import { SettingsPage } from '@/pages/settings'
+import { AgendaPage } from '@/pages/agenda'
 
 function ThemedToaster() {
   const { settings } = useApp()
@@ -30,6 +31,7 @@ function App() {
           <Route path="clases/:id/editar" element={<LessonFormPage />} />
           <Route path="clases/:id/enviar" element={<SendPage />} />
           <Route path="envios" element={<PendingPage />} />
+          <Route path="agenda" element={<AgendaPage />} />
           <Route path="configuracion" element={<SettingsPage />} />
         </Route>
       </Routes>

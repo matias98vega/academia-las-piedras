@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { CalendarPlusIcon, ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
-import { formatCi, formatDate, formatPhone, formatScore } from '@shared/format'
+import { formatCi, formatDate, formatPhone, formatScore, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -19,6 +19,11 @@ import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardAction } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
+import { StatusBadge } from '@/components/agenda/appointment-details'
+import { endTime, dayLabel } from '@shared/agenda'
+import type { Appointment } from '@shared/types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -62,9 +67,8 @@ function LessonMenu({ lesson, onDelete }: { lesson: Lesson; onDelete: (l: Lesson
   )
 }
 
-function ScoresTable({ detail, onDelete }: { detail: StudentDetail; onDelete: (l: Lesson) => void }) {
+function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: Lesson) => void }) {
   const { catalogs } = useApp()
-  const lessons = detail.lessons
   const usedIds = new Set(lessons.flatMap((l) => l.scores.map((s) => s.itemId)))
   const items = catalogs.eval_items.filter((i) => i.active || usedIds.has(i.id))
   const score = (l: Lesson, itemId: number) => {
@@ -162,22 +166,37 @@ function ScoresTable({ detail, onDelete }: { detail: StudentDetail; onDelete: (l
   )
 }
 
-function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; ci: string; onDone: () => void }) {
+function AddClassesDialog({
+  open,
+  onOpenChange,
+  ci,
+  defaultCategory,
+  onDone
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  ci: string
+  defaultCategory: number | null
+  onDone: (categoryId: number) => void
+}) {
+  const { catalogs } = useApp()
   const [qty, setQty] = React.useState('5')
   const [note, setNote] = React.useState('')
+  const [cat, setCat] = React.useState('')
   React.useEffect(() => {
     if (open) {
       setQty('5')
       setNote('')
+      setCat(defaultCategory ? String(defaultCategory) : '')
     }
-  }, [open])
+  }, [open, defaultCategory])
   async function save(e: React.FormEvent) {
     e.preventDefault()
     try {
-      await api.packageAdd(ci, Number(qty), note)
+      await api.packageAdd(ci, Number(cat), Number(qty), note)
       toast.success(`Se sumaron ${qty} clases`)
       onOpenChange(false)
-      onDone()
+      onDone(Number(cat))
     } catch (err) {
       toast.error(errorMessage(err))
     }
@@ -188,8 +207,24 @@ function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; o
         <form onSubmit={save} className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>Sumar clases contratadas</DialogTitle>
-            <DialogDescription>Para cuando el alumno contrata más clases.</DialogDescription>
+            <DialogDescription>Para cuando el alumno contrata más clases, o empieza un curso de otra categoría (por ejemplo, moto).</DialogDescription>
           </DialogHeader>
+          <Field label="Categoría">
+            <Select value={cat} onValueChange={setCat}>
+              <SelectTrigger>
+                <SelectValue placeholder="Elegir" />
+              </SelectTrigger>
+              <SelectContent>
+                {catalogs.categories
+                  .filter((c) => c.active || String(c.id) === cat)
+                  .map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </Field>
           <Field label="Cantidad" htmlFor="qty">
             <NumberInput id="qty" value={qty} onValueChange={(v) => setQty(v.slice(0, 3))} autoFocus />
           </Field>
@@ -200,7 +235,7 @@ function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; o
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={!(Number(qty) > 0)}>
+            <Button type="submit" disabled={!(Number(qty) > 0) || !cat}>
               Sumar
             </Button>
           </DialogFooter>
@@ -219,6 +254,13 @@ export function StudentPage() {
   const [adding, setAdding] = React.useState(false)
   const [toDelete, setToDelete] = React.useState<Lesson | null>(null)
   const [deletingStudent, setDeletingStudent] = React.useState(false)
+  const [courseId, setCourseId] = React.useState<number | null>(null)
+  const [upcoming, setUpcoming] = React.useState<Appointment[]>([])
+  const [apTick, setApTick] = React.useState(0)
+  const agenda = useAgendaDialogs(() => setApTick((t) => t + 1))
+  React.useEffect(() => {
+    void api.appointmentsList({ from: todayIso(), to: '2999-12-31', studentCi: ci, includeCancelled: false }).then(setUpcoming)
+  }, [ci, apTick])
 
   if (loading && !detail) return null
   if (!detail) {
@@ -233,9 +275,14 @@ export function StudentPage() {
   }
 
   const { student } = detail
-  const done = detail.lessons.length
-  const last = [...detail.lessons].sort((a, b) => b.date.localeCompare(a.date) || b.number - a.number)[0]
-  const remaining = detail.classesContracted - done
+  // curso elegido (auto, moto…); si hay uno solo, ese
+  const course = detail.courses.find((c) => c.categoryId === courseId) ?? detail.courses[0] ?? null
+  const lessons = course ? detail.lessons.filter((l) => (l.categoryId ?? 0) === course.categoryId) : detail.lessons
+  const contracted = course?.contracted ?? 0
+  const done = lessons.length
+  const last = [...lessons].sort((a, b) => b.date.localeCompare(a.date) || b.number - a.number)[0]
+  const remaining = contracted - done
+  const catParam = course?.categoryId ? `?cat=${course.categoryId}` : ''
 
   async function deleteLesson() {
     if (!toDelete) return
@@ -276,7 +323,11 @@ export function StudentPage() {
         title={
           <span className="flex flex-wrap items-center gap-3">
             {student.firstName} {student.lastName}
-            {detail.categoryName && <Badge variant="outline">Categoría {detail.categoryName}</Badge>}
+            {(detail.courses.length ? detail.courses.map((c) => c.categoryName) : detail.categoryName ? [detail.categoryName] : []).map((n) => (
+              <Badge key={n} variant="outline">
+                Categoría {n}
+              </Badge>
+            ))}
             {!student.active && <Badge variant="secondary">Finalizado</Badge>}
           </span>
         }
@@ -300,7 +351,7 @@ export function StudentPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setAdding(true)}>
-                  <PlusIcon /> Sumar clases contratadas
+                  <PlusIcon /> Sumar clases o nuevo curso
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem destructive onSelect={() => setDeletingStudent(true)}>
@@ -308,8 +359,11 @@ export function StudentPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <Button variant="outline" onClick={() => agenda.newAppointment({ studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
+              <CalendarPlusIcon /> Agendar
+            </Button>
             <Button asChild>
-              <Link to={`/alumnos/${student.ci}/clases/nueva`}>
+              <Link to={`/alumnos/${student.ci}/clases/nueva${catParam}`}>
                 <PlusIcon /> Cargar clase
               </Link>
             </Button>
@@ -317,12 +371,30 @@ export function StudentPage() {
         }
       />
 
-      <div className="grid grid-cols-3 gap-4">
+      {detail.courses.length > 1 && (
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-muted-foreground">Curso</span>
+          <Tabs value={String(course?.categoryId)} onValueChange={(v) => setCourseId(Number(v))}>
+            <TabsList>
+              {detail.courses.map((c) => (
+                <TabsTrigger key={c.categoryId} value={String(c.categoryId)}>
+                  Categoría {c.categoryName}
+                  <span className="text-xs text-muted-foreground">
+                    {c.done}/{c.contracted}
+                  </span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
+      )}
+
+      <div key={course?.categoryId ?? 'all'} className="grid animate-fade grid-cols-3 gap-4">
         <Card className="gap-3 py-5">
           <CardHeader className="px-5">
             <CardDescription>Clases realizadas</CardDescription>
             <CardTitle className="text-2xl">
-              {done} <span className="text-sm font-normal text-muted-foreground">de {detail.classesContracted}</span>
+              {done} <span className="text-sm font-normal text-muted-foreground">de {contracted}</span>
             </CardTitle>
             <CardAction>
               <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
@@ -331,7 +403,7 @@ export function StudentPage() {
             </CardAction>
           </CardHeader>
           <CardContent className="px-5">
-            <Progress value={detail.classesContracted ? (done / detail.classesContracted) * 100 : 0} />
+            <Progress value={contracted ? (done / contracted) * 100 : 0} />
           </CardContent>
         </Card>
         <Card className="gap-1.5 py-5">
@@ -347,16 +419,46 @@ export function StudentPage() {
             <CardTitle className={cn('text-lg', remaining < 0 && 'text-warning')}>{remaining >= 0 ? remaining : `${-remaining} de más`}</CardTitle>
           </CardHeader>
           <CardContent className="px-5 text-sm text-muted-foreground">
-            {remaining <= 0 ? 'Se pueden sumar más desde “Sumar”' : `de ${detail.classesContracted} contratadas`}
+            {remaining <= 0 ? 'Se pueden sumar más desde “Sumar”' : `de ${contracted} contratadas`}
           </CardContent>
         </Card>
       </div>
 
       <Card className="gap-4 overflow-hidden pb-0">
         <CardHeader>
-          <CardTitle>Puntuaciones por clase</CardTitle>
+          <CardTitle>Puntuaciones por clase{course && detail.courses.length > 1 ? ` · Categoría ${course.categoryName}` : ''}</CardTitle>
         </CardHeader>
-        <ScoresTable detail={detail} onDelete={setToDelete} />
+        <ScoresTable key={course?.categoryId ?? 'all'} lessons={lessons} onDelete={setToDelete} />
+      </Card>
+
+      <Card className="gap-2">
+        <CardHeader>
+          <CardTitle>Próximas clases agendadas</CardTitle>
+          <CardAction>
+            <Button variant="ghost" size="sm" onClick={() => agenda.newAppointment({ studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
+              <CalendarPlusIcon /> Agendar
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {upcoming.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              onClick={() => agenda.showDetails(a)}
+              className="flex animate-fade items-center gap-4 rounded-md border-b px-1 py-2.5 text-left text-sm transition-colors last:border-0 hover:bg-accent/50"
+            >
+              <span className="w-32 shrink-0 capitalize">{dayLabel(a.date)}</span>
+              <span className="w-28 shrink-0 text-muted-foreground">
+                {a.start} a {endTime(a.start, a.duration)}
+              </span>
+              <span className="flex-1 text-muted-foreground">{[a.instructorName, a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}</span>
+              {a.confirmationSentAt ? <Badge variant="success">Confirmado</Badge> : <Badge variant="warning">Sin confirmar</Badge>}
+              <StatusBadge a={a} />
+            </button>
+          ))}
+          {!upcoming.length && <p className="py-2 text-sm text-muted-foreground">No tiene clases agendadas.</p>}
+        </CardContent>
       </Card>
 
       <Card className="gap-2">
@@ -364,7 +466,7 @@ export function StudentPage() {
           <CardTitle>Comentarios y envíos</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col">
-          {[...detail.lessons].reverse().map((l) => (
+          {[...lessons].reverse().map((l) => (
             <div key={l.id} className="flex items-center gap-4 border-b py-3 last:border-0">
               <span className="w-36 shrink-0 text-sm text-muted-foreground">
                 Clase {l.number} · {formatDate(l.date, true)}
@@ -382,7 +484,7 @@ export function StudentPage() {
               </Button>
             </div>
           ))}
-          {!detail.lessons.length && <p className="py-4 text-sm text-muted-foreground">Sin clases todavía.</p>}
+          {!lessons.length && <p className="py-4 text-sm text-muted-foreground">Sin clases todavía.</p>}
         </CardContent>
       </Card>
 
@@ -395,6 +497,7 @@ export function StudentPage() {
             {detail.packages.map((p) => (
               <div key={p.id} className="flex items-center gap-4 border-b py-2.5 text-sm last:border-0">
                 <span className="w-24 text-muted-foreground">{formatDate(p.date)}</span>
+                <span className="w-24">{p.categoryName ? `Categoría ${p.categoryName}` : '—'}</span>
                 <span className="w-24 font-medium">
                   {p.quantity > 0 ? '+' : ''}
                   {p.quantity} clases
@@ -424,7 +527,17 @@ export function StudentPage() {
         student={student}
         onSaved={(s) => (s.ci !== student.ci ? navigate(`/alumnos/${s.ci}`, { replace: true }) : reload())}
       />
-      <AddClassesDialog open={adding} onOpenChange={setAdding} ci={student.ci} onDone={reload} />
+      <AddClassesDialog
+        open={adding}
+        onOpenChange={setAdding}
+        ci={student.ci}
+        defaultCategory={course?.categoryId || student.categoryId}
+        onDone={(cat) => {
+          setCourseId(cat)
+          reload()
+        }}
+      />
+      {agenda.element}
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>
         <AlertDialogContent>

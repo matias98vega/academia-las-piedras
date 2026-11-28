@@ -1,0 +1,180 @@
+import * as React from 'react'
+import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
+import { BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XCircleIcon } from 'lucide-react'
+import type { Appointment } from '@shared/types'
+import { endTime, longDayLabel } from '@shared/agenda'
+import { formatCi, formatPhone, formatDate, todayIso } from '@shared/format'
+import { api } from '@/lib/api'
+import { errorMessage } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog'
+
+export function StatusBadge({ a }: { a: Appointment }) {
+  if (a.status === 'cancelled') return <Badge variant="secondary">Cancelado</Badge>
+  if (a.status === 'done') return <Badge variant="success">Clase cargada</Badge>
+  return <Badge variant="outline">Agendado</Badge>
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 border-b py-2 text-sm last:border-0">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="text-right">{children}</span>
+    </div>
+  )
+}
+
+const sentLabel = (iso: string | null) => (iso ? `Enviado ${formatDate(iso.slice(0, 10), true)}` : 'Sin enviar')
+
+export function AppointmentDetails({
+  appointment,
+  onOpenChange,
+  onEdit,
+  onMessage,
+  onChanged
+}: {
+  appointment: Appointment | null
+  onOpenChange: (o: boolean) => void
+  onEdit: (a: Appointment) => void
+  onMessage: (a: Appointment, kind: 'appointment' | 'reminder') => void
+  onChanged: () => void
+}) {
+  const navigate = useNavigate()
+  const { settings, bump } = useApp()
+  const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const a = appointment
+
+  async function setStatus(status: Appointment['status']) {
+    if (!a) return
+    try {
+      await api.appointmentSetStatus(a.id, status)
+      toast.success(status === 'cancelled' ? 'Turno cancelado' : 'Turno reactivado')
+      bump()
+      onChanged()
+      onOpenChange(false)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  async function remove() {
+    if (!a) return
+    await api.appointmentDelete(a.id)
+    toast.success('Turno eliminado')
+    bump()
+    onChanged()
+    onOpenChange(false)
+  }
+
+  const isPastOrToday = !!a && a.date <= todayIso()
+
+  return (
+    <>
+      <Dialog open={!!a} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          {a && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  {a.studentName} <StatusBadge a={a} />
+                </DialogTitle>
+                <DialogDescription>
+                  {longDayLabel(a.date)} · {a.start} a {endTime(a.start, a.duration)}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-col">
+                <Row label="Cédula">{formatCi(a.studentCi)}</Row>
+                <Row label="Celular">{a.studentPhone ? formatPhone(a.studentPhone, settings.countryCode) : <span className="text-warning">Sin celular</span>}</Row>
+                <Row label="Categoría">{a.categoryName ?? '—'}</Row>
+                <Row label="Instructor">{a.instructorName ?? 'Sin asignar'}</Row>
+                <Row label="Vehículo">{a.vehicleName ?? 'Sin vehículo'}</Row>
+                <Row label="Tipo">{a.classTypeName ?? '—'}</Row>
+                {a.notes && <Row label="Notas">{a.notes}</Row>}
+                <Row label="Confirmación">{sentLabel(a.confirmationSentAt)}</Row>
+                <Row label="Recordatorio">{sentLabel(a.reminderSentAt)}</Row>
+              </div>
+              {a.status === 'scheduled' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant={a.confirmationSentAt ? 'outline' : 'default'} disabled={!a.studentPhone} onClick={() => onMessage(a, 'appointment')}>
+                    <MessageCircleIcon /> {a.confirmationSentAt ? 'Reenviar confirmación' : 'Enviar confirmación'}
+                  </Button>
+                  <Button variant="outline" disabled={!a.studentPhone} onClick={() => onMessage(a, 'reminder')}>
+                    <BellIcon /> Recordatorio
+                  </Button>
+                  {isPastOrToday && (
+                    <Button
+                      variant="outline"
+                      className="col-span-2"
+                      onClick={() => navigate(`/alumnos/${a.studentCi}/clases/nueva?turno=${a.id}${a.categoryId ? `&cat=${a.categoryId}` : ''}`)}
+                    >
+                      <ClipboardPenIcon /> Cargar las notas de esta clase
+                    </Button>
+                  )}
+                </div>
+              )}
+              {a.status === 'done' && a.lessonId && (
+                <Button variant="outline" onClick={() => navigate(`/clases/${a.lessonId}/enviar`)}>
+                  Ver el resumen de la clase
+                </Button>
+              )}
+              <DialogFooter className="sm:justify-between">
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+                    <Trash2Icon /> Eliminar
+                  </Button>
+                  {a.status === 'scheduled' && (
+                    <Button variant="ghost" size="sm" onClick={() => setStatus('cancelled')}>
+                      <XCircleIcon /> Cancelar turno
+                    </Button>
+                  )}
+                  {a.status === 'cancelled' && (
+                    <Button variant="ghost" size="sm" onClick={() => setStatus('scheduled')}>
+                      <RotateCcwIcon /> Reactivar
+                    </Button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => navigate(`/alumnos/${a.studentCi}`)}>
+                    Ver ficha
+                  </Button>
+                  {a.status === 'scheduled' && (
+                    <Button size="sm" onClick={() => onEdit(a)}>
+                      <PencilIcon /> Editar
+                    </Button>
+                  )}
+                </div>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar este turno?</AlertDialogTitle>
+            <AlertDialogDescription>Si el alumno no va a venir, es mejor “Cancelar turno”, así queda registrado. Eliminar lo borra del todo.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Volver</AlertDialogCancel>
+            <AlertDialogAction destructive onClick={remove}>
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

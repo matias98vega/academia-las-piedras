@@ -3,7 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { Store } from '../src/main/db'
+import initSqlJs from 'sql.js'
+import { MIGRATIONS, Store } from '../src/main/db'
 import { Repo } from '../src/main/repo'
 
 const require = createRequire(import.meta.url)
@@ -42,9 +43,9 @@ describe('repo', () => {
 
   it('suma clases contratadas y cuenta realizadas', () => {
     addStudent()
-    repo.packageAdd('45123370', 5, 'Compra extra')
+    repo.packageAdd('45123370', 1, 5, 'Compra extra')
     const items = repo.catalogList('eval_items')
-    repo.lessonSave({ studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: items.map((i) => ({ itemId: i.id, score: 1 })) })
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: items.map((i) => ({ itemId: i.id, score: 1 })) })
     const s = repo.studentsList({})[0]
     expect(s.classesContracted).toBe(15)
     expect(s.lessonsDone).toBe(1)
@@ -56,8 +57,8 @@ describe('repo', () => {
     repo.settingsSet({ academyName: 'Academia Test' })
     const items = repo.catalogList('eval_items')
     const sc = (vals: (number | null)[]) => items.map((it, i) => ({ itemId: it.id, score: vals[i] ?? null }))
-    repo.lessonSave({ studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: 'No controla vehículo', scores: sc([1, 1, null, null, null, 1, 1, 1, 1, 1, 1, 1]) })
-    const id = repo.lessonSave({ studentCi: '45123370', number: 2, date: '2026-11-19', classTypeId: 1, instructorId: 2, hours: 1, comment: '', scores: sc([2.5, 1, 1, null, null, 1, 0 as never, 2, 2, 2, 2, 2].map((v) => (v === 0 ? 1 : v))) })
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: 'No controla vehículo', scores: sc([1, 1, null, null, null, 1, 1, 1, 1, 1, 1, 1]) })
+    const id = repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 2, date: '2026-11-19', classTypeId: 1, instructorId: 2, hours: 1, comment: '', scores: sc([2.5, 1, 1, null, null, 1, 0 as never, 2, 2, 2, 2, 2].map((v) => (v === 0 ? 1 : v))) })
     const msg = repo.messageBuild(id)
     expect(msg).toContain('Hola Lucía 👋 Te compartimos el resumen de tu clase 2 🚗')
     expect(msg).toContain('📅 19/11/2026 · Normal · instructor Mauro')
@@ -76,7 +77,7 @@ describe('repo', () => {
   it('persiste en disco y cambia la cédula en cascada', async () => {
     addStudent()
     const items = repo.catalogList('eval_items')
-    repo.lessonSave({ studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: [{ itemId: items[0].id, score: 3 }] })
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: [{ itemId: items[0].id, score: 3 }] })
     repo.studentSave({ ci: '5.203.118-0', firstName: 'Lucía', lastName: 'Fernández', categoryId: 1, phone: '', email: '', notes: '', active: true }, '45123370')
     const reopened = new Repo(await Store.open(file, wasm))
     const d = reopened.studentGet('52031180')!
@@ -100,9 +101,97 @@ describe('repo', () => {
   it('desactiva en vez de borrar un ítem usado', () => {
     addStudent()
     const items = repo.catalogList('eval_items')
-    repo.lessonSave({ studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: [{ itemId: items[0].id, score: 3 }] })
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: [{ itemId: items[0].id, score: 3 }] })
     expect(repo.catalogDelete('eval_items', items[0].id)).toBe('deactivated')
     expect(repo.catalogDelete('eval_items', items[1].id)).toBe('deleted')
     expect(repo.catalogList('eval_items')).toHaveLength(10)
+  })
+
+  it('lleva cursos separados de auto y moto', () => {
+    addStudent() // categoría 1 (A), 10 clases
+    repo.packageAdd('45123370', 3, 5, 'Curso de moto') // G1
+    const items = repo.catalogList('eval_items')
+    const sc = items.map((i) => ({ itemId: i.id, score: 2 }))
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 1, date: '2026-11-10', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: sc })
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 2, date: '2026-11-11', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: sc })
+    const moto = repo.lessonSave({ categoryId: 3, studentCi: '45123370', number: 1, date: '2026-11-12', classTypeId: 1, instructorId: 1, hours: 1, comment: '', scores: items.map((i) => ({ itemId: i.id, score: 4 })) })
+    const d = repo.studentGet('45123370')!
+    expect(d.courses.map((c) => [c.categoryName, c.done, c.contracted])).toEqual([['A', 2, 10], ['G1', 1, 5]])
+    const msg = repo.messageBuild(moto)
+    expect(msg).toContain('Llevás 1 de 5 clases')
+    expect(msg).not.toContain('antes') // no compara con las clases de auto
+    expect(repo.studentsList({ categoryId: 3 })).toHaveLength(1)
+  })
+
+  it('agenda: detecta choques de instructor, vehículo y alumno', () => {
+    addStudent()
+    repo.studentSave({ ci: '3.987.650-9', firstName: 'Sofía', lastName: 'Rodríguez', categoryId: 1, phone: '', email: '', notes: '', active: true })
+    const base = { date: '2026-12-01', duration: 60, categoryId: 1, classTypeId: 1, notes: '' }
+    const a = repo.appointmentSave({ ...base, studentCi: '45123370', start: '09:00', instructorId: 1, vehicleId: 1 })
+    expect(a.studentName).toBe('Lucía Fernández')
+    // mismo instructor, se superpone
+    expect(() => repo.appointmentSave({ ...base, studentCi: '39876509', start: '09:30', instructorId: 1, vehicleId: 2 })).toThrow(/Enzo ya tiene clase/)
+    // otro instructor, mismo vehículo
+    expect(() => repo.appointmentSave({ ...base, studentCi: '39876509', start: '09:30', instructorId: 2, vehicleId: 1 })).toThrow(/Auto ya está ocupado/)
+    // otro instructor y otro vehículo: se puede
+    expect(repo.appointmentSave({ ...base, studentCi: '39876509', start: '09:30', instructorId: 2, vehicleId: 2 }).id).toBeGreaterThan(0)
+    // justo a continuación: se puede
+    expect(repo.appointmentSave({ ...base, studentCi: '45123370', start: '10:00', instructorId: 1, vehicleId: 1 }).id).toBeGreaterThan(0)
+    // cancelado libera el horario
+    repo.appointmentSetStatus(a.id, 'cancelled')
+    expect(repo.appointmentSave({ ...base, studentCi: '39876509', start: '08:30', duration: 30, instructorId: 1, vehicleId: 1 }).id).toBeGreaterThan(0)
+    expect(repo.appointmentCounts('2026-12-01', '2026-12-31')).toEqual({ '2026-12-01': 3 })
+  })
+
+  it('agenda: arma confirmación y recordatorio', () => {
+    addStudent()
+    repo.settingsSet({ academyName: 'Academia Las Piedras' })
+    const a = repo.appointmentSave({ studentCi: '45123370', date: '2026-11-29', start: '10:00', duration: 90, categoryId: 1, instructorId: 2, vehicleId: 1, classTypeId: 1, notes: '' })
+    const conf = repo.appointmentMessage(a.id, 'appointment', undefined, '2026-11-28')
+    expect(conf).toContain('📅 domingo 29/11')
+    expect(conf).toContain('🕐 10:00 a 11:30')
+    expect(conf).toContain('👤 Instructor: Mauro')
+    expect(conf).toContain('🚙 Vehículo: Auto')
+    expect(conf).not.toContain('📝')
+    const rem = repo.appointmentMessage(a.id, 'reminder', undefined, '2026-11-28')
+    expect(rem).toContain('que mañana tenés clase')
+    repo.appointmentMarkSent(a.id, 'reminder')
+    expect(repo.appointmentGet(a.id)!.reminderSentAt).not.toBeNull()
+  })
+})
+
+describe('actualización de una base existente', () => {
+  it('pasa las clases de la versión anterior al curso de la categoría del alumno', async () => {
+    const SQL = await initSqlJs({ locateFile: () => wasm })
+    const db = new SQL.Database()
+    MIGRATIONS[0](db)
+    MIGRATIONS[1](db)
+    db.run('PRAGMA user_version = 2')
+    db.run("INSERT INTO students (ci, first_name, last_name, category_id, created_at, updated_at) VALUES ('45123370','Lucía','F',3,'x','x')")
+    db.run("INSERT INTO class_packages (student_ci, quantity, date) VALUES ('45123370', 10, '2026-11-01')")
+    db.run("INSERT INTO lessons (student_ci, number, date, created_at, updated_at) VALUES ('45123370', 1, '2026-11-02', 'x', 'x')")
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'acad-old-')), 'datos.db')
+    fs.writeFileSync(f, Buffer.from(db.export()))
+    const migrated = new Repo(await Store.open(f, wasm))
+    const d = migrated.studentGet('45123370')!
+    expect(d.courses).toEqual([{ categoryId: 3, categoryName: 'G1', contracted: 10, done: 1 }])
+    expect(d.lessons[0].categoryName).toBe('G1')
+    expect(migrated.catalogList('vehicles').map((v) => v.name)).toEqual(['Auto', 'Moto'])
+    expect(migrated.templatesList('reminder')).toHaveLength(1)
+  })
+})
+
+describe('datos de prueba', () => {
+  it('se cargan y se quitan sin tocar alumnos reales', async () => {
+    const { loadDemoData, removeDemoData, hasDemoData } = await import('../src/main/demo')
+    repo.studentSave({ ci: '4.948.124-5', firstName: 'Real', lastName: 'Alumno', categoryId: 1, phone: '', email: '', notes: '', active: true, initialClasses: 10 })
+    loadDemoData(repo, '2026-11-28')
+    expect(hasDemoData(repo)).toBe(true)
+    expect(repo.studentsList({ status: 'all' })).toHaveLength(9)
+    expect(repo.appointmentsList({ from: '2026-11-28', to: '2026-12-31' }).length).toBeGreaterThan(5)
+    expect(repo.studentGet('47762093')!.courses.map((c) => c.categoryName)).toEqual(['A', 'G1'])
+    expect(removeDemoData(repo)).toBe(8)
+    expect(repo.studentsList({ status: 'all' }).map((s) => s.firstName)).toEqual(['Real'])
+    expect(repo.appointmentsList({ from: '2000-01-01', to: '2999-12-31' })).toHaveLength(0)
   })
 })

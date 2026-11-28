@@ -25,15 +25,19 @@ const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true })
 const COMPARE: Record<SortKey, (a: StudentSummary, b: StudentSummary) => number> = {
   ci: (a, b) => Number(a.ci) - Number(b.ci),
   name: (a, b) => collator.compare(`${a.firstName} ${a.lastName}`, `${b.firstName} ${b.lastName}`),
-  cat: (a, b) => collator.compare(a.categoryName ?? '', b.categoryName ?? ''),
+  cat: (a, b) => collator.compare(catNames(a), catNames(b)),
   classes: (a, b) => a.lessonsDone - b.lessonsDone || a.classesContracted - b.classesContracted,
   last: (a, b) => (a.lastLessonDate ?? '').localeCompare(b.lastLessonDate ?? ''),
   phone: (a, b) => collator.compare(a.phone, b.phone),
   send: (a, b) => Number(b.pendingSend) - Number(a.pendingSend) || (a.lastSendAt ?? '').localeCompare(b.lastSendAt ?? '')
 }
 
+function catNames(s: StudentSummary): string {
+  return s.courses.length ? s.courses.map((c) => c.categoryName).join(' ') : (s.categoryName ?? '')
+}
+
 const EMPTY: Partial<Record<SortKey, (s: StudentSummary) => boolean>> = {
-  cat: (s) => !s.categoryName,
+  cat: (s) => !catNames(s),
   last: (s) => !s.lastLessonDate,
   phone: (s) => !s.phone,
   send: (s) => !s.pendingSend && !s.lastSendAt
@@ -139,7 +143,7 @@ export function StudentsPage() {
           </TableHeader>
           <TableBody>
             {students.map((s) => {
-              const pct = s.classesContracted ? (s.lessonsDone / s.classesContracted) * 100 : 0
+              const courses = s.courses.length ? s.courses : [{ categoryId: s.categoryId ?? 0, categoryName: s.categoryName ?? '', contracted: s.classesContracted, done: s.lessonsDone }]
               return (
                 <TableRow key={s.ci} className="animate-fade cursor-default" onClick={() => navigate(`/alumnos/${s.ci}`)}>
                   <TableCell className="pl-4 text-muted-foreground">{formatCi(s.ci)}</TableCell>
@@ -153,13 +157,21 @@ export function StudentsPage() {
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell>{s.categoryName && <Badge variant="outline">{s.categoryName}</Badge>}</TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-2.5">
-                      <Progress value={pct} className="w-20" />
-                      <span className="text-xs text-muted-foreground">
-                        {s.lessonsDone} / {s.classesContracted}
-                      </span>
+                    <div className="flex flex-col gap-1">
+                      {courses.map((c) => c.categoryName && <Badge key={c.categoryId} variant="outline">{c.categoryName}</Badge>)}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col gap-1.5">
+                      {courses.map((c) => (
+                        <div key={c.categoryId} className="flex items-center gap-2.5">
+                          <Progress value={c.contracted ? (c.done / c.contracted) * 100 : 0} className="w-20" />
+                          <span className="text-xs text-muted-foreground">
+                            {c.done} / {c.contracted}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground">

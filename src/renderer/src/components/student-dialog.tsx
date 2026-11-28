@@ -26,7 +26,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   const [ci, setCi] = React.useState('')
   const [firstName, setFirstName] = React.useState('')
   const [lastName, setLastName] = React.useState('')
-  const [categoryId, setCategoryId] = React.useState<string>('none')
+  const [categoryId, setCategoryId] = React.useState<string>('')
   const [phone, setPhone] = React.useState('')
   const [notes, setNotes] = React.useState('')
   const [active, setActive] = React.useState(true)
@@ -40,7 +40,8 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
     setCi(student ? formatCi(student.ci) : '')
     setFirstName(student?.firstName ?? '')
     setLastName(student?.lastName ?? '')
-    setCategoryId(student?.categoryId ? String(student.categoryId) : String(catalogs.categories.find((c) => c.active)?.id ?? 'none'))
+    setCategoryId(student?.categoryId ? String(student.categoryId) : String(catalogs.categories.find((c) => c.active)?.id ?? ''))
+    // al editar, la categoría principal se conserva (los cursos se manejan desde la ficha)
     setPhone(student?.phone ?? '')
     setNotes(student?.notes ?? '')
     setActive(student?.active ?? true)
@@ -53,7 +54,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   const waPhone = phone.trim() && !phoneError ? normalizePhone(phone, settings.countryCode) : null
   const nameError = !firstName.trim() ? 'Falta el nombre.' : undefined
   const lastNameError = !lastName.trim() ? 'Falta el apellido.' : undefined
-  const invalid = !!(ciError || phoneError || nameError || lastNameError)
+  const invalid = !!(ciError || phoneError || nameError || lastNameError || (!editing && categoryId === ''))
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
@@ -68,7 +69,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
           ci,
           firstName,
           lastName,
-          categoryId: categoryId === 'none' ? null : Number(categoryId),
+          categoryId: categoryId === '' ? null : Number(categoryId),
           phone,
           email: student?.email ?? '',
           notes,
@@ -99,13 +100,22 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             <Field label="Cédula" htmlFor="ci" error={touched.ci ? ciError : undefined} hint="Con o sin puntos y guion">
               <CiInput id="ci" autoFocus value={ci} onValueChange={setCi} onBlur={() => touch('ci')} placeholder="1.234.567-8" aria-invalid={!!(touched.ci && ciError)} />
             </Field>
-            <Field label="Categoría">
+            {editing ? (
+              <Field label="Estado" hint={active ? 'Aparece en la lista principal' : 'Queda archivado'}>
+                <div className="flex h-9 items-center gap-3">
+                  <Switch checked={active} onCheckedChange={setActive} id="act" />
+                  <label htmlFor="act" className="text-sm">
+                    {active ? 'Activo' : 'Finalizado'}
+                  </label>
+                </div>
+              </Field>
+            ) : (
+            <Field label="Categoría del curso" hint="Auto, moto… Después se pueden sumar otros cursos">
               <Select value={categoryId} onValueChange={setCategoryId}>
                 <SelectTrigger>
-                  <SelectValue />
+                  <SelectValue placeholder="Elegir" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Sin categoría</SelectItem>
                   {catalogs.categories
                     .filter((c) => c.active || String(c.id) === categoryId)
                     .map((c) => (
@@ -116,6 +126,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
                 </SelectContent>
               </Select>
             </Field>
+            )}
             <Field label="Nombre" htmlFor="fn" error={touched.fn ? nameError : undefined}>
               <NameInput id="fn" value={firstName} onValueChange={setFirstName} onBlur={() => touch('fn')} aria-invalid={!!(touched.fn && nameError)} />
             </Field>
@@ -130,16 +141,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             >
               <PhoneInput id="ph" value={phone} onValueChange={setPhone} onBlur={() => touch('phone')} placeholder="099 123 456" aria-invalid={!!(touched.phone && phoneError)} />
             </Field>
-            {editing ? (
-              <Field label="Estado" hint={active ? 'Aparece en la lista principal' : 'Queda archivado'}>
-                <div className="flex h-9 items-center gap-3">
-                  <Switch checked={active} onCheckedChange={setActive} id="act" />
-                  <label htmlFor="act" className="text-sm">
-                    {active ? 'Activo' : 'Finalizado'}
-                  </label>
-                </div>
-              </Field>
-            ) : (
+            {!editing && (
               <Field label="Clases contratadas" htmlFor="cl" hint="Después se pueden sumar más">
                 <NumberInput id="cl" value={classes} onValueChange={(v) => setClasses(v.slice(0, 3))} />
               </Field>

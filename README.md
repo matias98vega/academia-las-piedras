@@ -17,6 +17,9 @@ App de escritorio para que la coordinadora de Academia Las Piedras (academia de 
 - Envío por WhatsApp sin API: se abre el chat del alumno con el mensaje ya escrito (WhatsApp Web o la app de Windows). También se puede copiar el texto.
 - Plantillas de mensaje editables, con variables y comparación con la clase anterior (↑ ↓).
 - Lista de envíos pendientes.
+- Cursos por categoría: un mismo alumno puede hacer auto y moto, con clases contratadas, numeración y progreso separados.
+- Agenda: calendario mensual y vista del día con una columna por instructor para encontrar huecos. No deja superponer un instructor, un vehículo ni un alumno. Confirmación del turno y recordatorio del día anterior por WhatsApp.
+- Datos de prueba que se cargan y se quitan desde Configuración → Respaldos.
 - Modo claro, oscuro o según el sistema.
 
 ## Tecnología

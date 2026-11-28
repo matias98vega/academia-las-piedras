@@ -42,6 +42,11 @@ export function PendingPage() {
                 <TableCell className="text-muted-foreground">{formatCi(p.studentCi)}</TableCell>
                 <TableCell>
                   {p.number} · {p.classTypeName ?? '—'}
+                  {p.categoryName && (
+                    <Badge variant="outline" className="ml-2">
+                      {p.categoryName}
+                    </Badge>
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{p.instructorName ?? '—'}</TableCell>
                 <TableCell className="pr-4 text-right">

@@ -1,14 +1,15 @@
 // Tipos compartidos entre el proceso principal (base de datos) y la interfaz.
 
 /** Listas configurables desde la app. Agregar una nueva es sumar su nombre acá y una tabla en las migraciones. */
-export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items'] as const
+export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles'] as const
 export type CatalogKind = (typeof CATALOG_KINDS)[number]
 
 export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: string }> = {
   categories: { plural: 'Categorías', singular: 'categoría' },
   instructors: { plural: 'Instructores', singular: 'instructor' },
   class_types: { plural: 'Tipos de clase', singular: 'tipo de clase' },
-  eval_items: { plural: 'Ítems de evaluación', singular: 'ítem' }
+  eval_items: { plural: 'Ítems de evaluación', singular: 'ítem' },
+  vehicles: { plural: 'Vehículos', singular: 'vehículo' }
 }
 
 export interface CatalogItem {
@@ -19,6 +20,13 @@ export interface CatalogItem {
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
+
+/** Horario de un día de la semana (lunes = posición 0). */
+export interface WorkDay {
+  open: boolean
+  start: string // "08:00"
+  end: string // "20:00"
+}
 export type WhatsAppTarget = 'web' | 'desktop'
 
 export interface Settings {
@@ -32,6 +40,9 @@ export interface Settings {
   theme: ThemeMode
   backupFolder: string
   backupKeep: number
+  workingHours: WorkDay[]
+  defaultDuration: number // minutos
+  agendaStep: number // minutos entre horarios posibles
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -44,7 +55,18 @@ export const DEFAULT_SETTINGS: Settings = {
   whatsappTarget: 'web',
   theme: 'system',
   backupFolder: '',
-  backupKeep: 30
+  backupKeep: 30,
+  workingHours: [
+    { open: true, start: '08:00', end: '20:00' },
+    { open: true, start: '08:00', end: '20:00' },
+    { open: true, start: '08:00', end: '20:00' },
+    { open: true, start: '08:00', end: '20:00' },
+    { open: true, start: '08:00', end: '20:00' },
+    { open: true, start: '08:00', end: '13:00' },
+    { open: false, start: '08:00', end: '13:00' }
+  ],
+  defaultDuration: 60,
+  agendaStep: 30
 }
 
 export interface Student {
@@ -72,8 +94,17 @@ export interface StudentInput {
   initialClasses?: number
 }
 
+/** Un curso = las clases de una categoría (ej. auto o moto). Un alumno puede tener varios. */
+export interface Course {
+  categoryId: number
+  categoryName: string
+  contracted: number
+  done: number
+}
+
 export interface StudentSummary extends Student {
   categoryName: string | null
+  courses: Course[]
   lessonsDone: number
   classesContracted: number
   lastLessonDate: string | null
@@ -84,6 +115,8 @@ export interface StudentSummary extends Student {
 
 export interface ClassPackage {
   id: number
+  categoryId: number | null
+  categoryName: string | null
   quantity: number
   date: string
   note: string
@@ -100,6 +133,8 @@ export interface Lesson {
   studentCi: string
   number: number
   date: string // YYYY-MM-DD
+  categoryId: number | null
+  categoryName: string | null
   classTypeId: number | null
   classTypeName: string | null
   instructorId: number | null
@@ -115,6 +150,7 @@ export interface LessonInput {
   studentCi: string
   number: number
   date: string
+  categoryId: number | null
   classTypeId: number | null
   instructorId: number | null
   hours: number
@@ -133,15 +169,57 @@ export interface StudentDetail {
   student: Student
   categoryName: string | null
   packages: ClassPackage[]
+  courses: Course[]
   classesContracted: number
   lessons: Lesson[] // ordenadas por número de clase
 }
 
+export type TemplateKind = 'lesson' | 'appointment' | 'reminder'
+
 export interface Template {
   id: number
+  kind: TemplateKind
   name: string
   body: string
   isDefault: boolean
+}
+
+export type AppointmentStatus = 'scheduled' | 'done' | 'cancelled'
+
+export interface Appointment {
+  id: number
+  studentCi: string
+  studentName: string
+  studentPhone: string
+  date: string // YYYY-MM-DD
+  start: string // HH:MM
+  duration: number // minutos
+  categoryId: number | null
+  categoryName: string | null
+  instructorId: number | null
+  instructorName: string | null
+  vehicleId: number | null
+  vehicleName: string | null
+  classTypeId: number | null
+  classTypeName: string | null
+  notes: string
+  status: AppointmentStatus
+  lessonId: number | null
+  confirmationSentAt: string | null
+  reminderSentAt: string | null
+}
+
+export interface AppointmentInput {
+  id?: number
+  studentCi: string
+  date: string
+  start: string
+  duration: number
+  categoryId: number | null
+  instructorId: number | null
+  vehicleId: number | null
+  classTypeId: number | null
+  notes: string
 }
 
 export interface PendingSend {
@@ -150,6 +228,7 @@ export interface PendingSend {
   studentName: string
   number: number
   date: string
+  categoryName: string | null
   classTypeName: string | null
   instructorName: string | null
   hasPhone: boolean

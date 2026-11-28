@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChevronRightIcon, CopyIcon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
@@ -18,11 +18,21 @@ import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, Sele
 
 const SKIP = 'skip'
 
+/** Número que le toca a la próxima clase de esa categoría. */
+function nextNumber(d: StudentDetail, categoryId: number | null): number {
+  return d.lessons.filter((l) => (l.categoryId ?? null) === categoryId).reduce((m, x) => Math.max(m, x.number), 0) + 1
+}
+
 export function LessonFormPage() {
   const params = useParams()
   const navigate = useNavigate()
   const { catalogs, settings } = useApp()
   const editId = params.id ? Number(params.id) : undefined
+  const [search] = useSearchParams()
+  const turnoId = search.get('turno') ? Number(search.get('turno')) : undefined
+  const catParam = search.get('cat') ? Number(search.get('cat')) : undefined
+  const { bump } = useApp()
+  const [categoryId, setCategoryId] = React.useState('')
 
   const [detail, setDetail] = React.useState<StudentDetail | null>(null)
   const [lesson, setLesson] = React.useState<Lesson | null>(null)
@@ -58,17 +68,26 @@ export function LessonFormPage() {
         setHours(String(l.hours))
         setComment(l.comment)
         setScores(Object.fromEntries(l.scores.map((s) => [s.itemId, s.score === null ? SKIP : String(s.score)])))
+        setCategoryId(l.categoryId ? String(l.categoryId) : '')
       } else {
-        const maxNumber = d.lessons.reduce((m, x) => Math.max(m, x.number), 0)
-        setNumber(String(maxNumber + 1))
-        setTypeId(String(catalogs.class_types.find((c) => c.active)?.id ?? ''))
-        setInstructorId(String(catalogs.instructors.find((c) => c.active)?.id ?? ''))
+        const appt = turnoId ? await api.appointmentGet(turnoId) : null
+        const pending = d.courses.find((c) => c.categoryId && c.done < c.contracted)
+        const cat = appt?.categoryId ?? catParam ?? (pending?.categoryId || d.courses[0]?.categoryId || d.student.categoryId)
+        setCategoryId(cat ? String(cat) : '')
+        setNumber(String(nextNumber(d, cat ?? null)))
+        setTypeId(String(appt?.classTypeId ?? catalogs.class_types.find((c) => c.active)?.id ?? ''))
+        setInstructorId(String(appt?.instructorId ?? catalogs.instructors.find((c) => c.active)?.id ?? ''))
+        if (appt) {
+          setDate(appt.date)
+          setHours(String(appt.duration / 60).replace('.', ','))
+        }
       }
     })()
     return () => {
       alive = false
     }
-  }, [editId, params.ci, catalogs.class_types, catalogs.instructors])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId, params.ci, turnoId, catalogs.class_types, catalogs.instructors])
 
   const options = scoreOptions(settings.scoreMin, settings.scoreMax, settings.scoreStep)
   // ítems activos, más los inactivos que ya tenga esta clase
@@ -77,15 +96,20 @@ export function LessonFormPage() {
   const previous = React.useMemo(() => {
     if (!detail) return null
     const n = Number(number)
-    return [...detail.lessons].filter((l) => l.id !== editId && l.number < n).sort((a, b) => b.number - a.number)[0] ?? null
-  }, [detail, number, editId])
+    return (
+      [...detail.lessons]
+        .filter((l) => l.id !== editId && l.number < n && String(l.categoryId ?? '') === categoryId)
+        .sort((a, b) => b.number - a.number)[0] ?? null
+    )
+  }, [detail, number, editId, categoryId])
 
-  const duplicate = detail?.lessons.some((l) => l.number === Number(number) && l.id !== editId)
+  const duplicate = detail?.lessons.some((l) => l.number === Number(number) && l.id !== editId && String(l.categoryId ?? '') === categoryId)
   const numberError = !number || Number(number) < 1 ? 'Poné un número de clase' : duplicate ? 'Ya hay una clase con ese número' : undefined
   const hoursValue = parseNumber(hours)
   const hoursError = !(hoursValue > 0) || hoursValue > 12 ? 'Entre 0,5 y 12' : undefined
   const dateError = !date ? 'Falta la fecha' : undefined
-  const formInvalid = !!(numberError || hoursError || dateError)
+  const categoryError = !categoryId ? 'Elegí la categoría' : undefined
+  const formInvalid = !!(numberError || hoursError || dateError || categoryError)
   const missing = items.filter((i) => scores[i.id] === undefined).length
 
   function copyPrevious() {
@@ -103,6 +127,7 @@ export function LessonFormPage() {
         studentCi: detail.student.ci,
         number: Number(number),
         date,
+        categoryId: categoryId ? Number(categoryId) : null,
         classTypeId: typeId ? Number(typeId) : null,
         instructorId: instructorId ? Number(instructorId) : null,
         hours: parseNumber(hours),
@@ -110,6 +135,8 @@ export function LessonFormPage() {
         // los ítems sin elegir se guardan como "no se practicó"
         scores: items.map((i) => ({ itemId: i.id, score: !scores[i.id] || scores[i.id] === SKIP ? null : Number(scores[i.id]) }))
       })
+      if (turnoId) await api.appointmentSetStatus(turnoId, 'done', id)
+      bump()
       toast.success(editId ? 'Clase actualizada' : 'Clase guardada')
       navigate(thenSend ? `/clases/${id}/enviar` : `/alumnos/${detail.student.ci}`, { replace: true })
     } catch (e) {
@@ -139,14 +166,43 @@ export function LessonFormPage() {
           </>
         }
         title={editId ? `Editar clase ${lesson?.number ?? ''}` : 'Cargar clase'}
-        description={`${name} · ${detail.lessons.length} de ${detail.classesContracted} clases hechas`}
+        description={(() => {
+          const c = detail.courses.find((x) => String(x.categoryId) === categoryId)
+          return c ? `${name} · Categoría ${c.categoryName}: ${c.done} de ${c.contracted} clases hechas` : name
+        })()}
       />
 
       <Card>
         <CardHeader>
           <CardTitle>Datos de la clase</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-5 gap-4">
+        <CardContent className="grid grid-cols-6 gap-4">
+          <Field label="Categoría" error={categoryError}>
+            <Select
+              value={categoryId}
+              onValueChange={(v) => {
+                setCategoryId(v)
+                if (!editId) setNumber(String(nextNumber(detail, Number(v))))
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Elegir" />
+              </SelectTrigger>
+              <SelectContent>
+                {catalogs.categories
+                  .filter((c) => c.active || String(c.id) === categoryId)
+                  .map((c) => {
+                    const course = detail.courses.find((x) => x.categoryId === c.id)
+                    return (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.name}
+                        {course ? ` · ${course.done}/${course.contracted}` : ''}
+                      </SelectItem>
+                    )
+                  })}
+              </SelectContent>
+            </Select>
+          </Field>
           <Field label="N° de clase" htmlFor="num" error={numberError}>
             <NumberInput id="num" value={number} onValueChange={(v) => setNumber(v.slice(0, 3))} />
           </Field>

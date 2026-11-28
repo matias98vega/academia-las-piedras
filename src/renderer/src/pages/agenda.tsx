@@ -1,0 +1,296 @@
+import * as React from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
+import type { Appointment } from '@shared/types'
+import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, toMinutes, weekdayIndex } from '@shared/agenda'
+import { todayIso } from '@shared/format'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { PageHeader } from '@/components/layout'
+import { MonthCalendar, monthGridStart } from '@/components/agenda/month-calendar'
+import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+
+const PX_PER_MIN = 1.1 // 66 px por hora
+
+function useNow(): Date {
+  const [now, setNow] = React.useState(new Date())
+  React.useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  return now
+}
+
+function AppointmentBlock({ a, top, onClick }: { a: Appointment; top: number; onClick: () => void }) {
+  const height = Math.max(22, a.duration * PX_PER_MIN - 3)
+  const compact = height < 50
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ top, height }}
+      className={cn(
+        'absolute inset-x-1 flex animate-fade flex-col overflow-hidden rounded-md border px-2 py-1 text-left text-xs shadow-xs transition-[transform,box-shadow] hover:z-10 hover:shadow-md',
+        a.status === 'done'
+          ? 'border-success/30 bg-success/10'
+          : 'border-sky-200 bg-sky-50 hover:bg-sky-100 dark:border-sky-400/25 dark:bg-sky-400/10 dark:hover:bg-sky-400/15'
+      )}
+    >
+      <span className={cn('flex items-center gap-1 font-medium', compact && 'truncate')}>
+        {a.status === 'done' && <CheckIcon className="size-3 shrink-0 text-success" />}
+        <span className="truncate">{a.studentName}</span>
+        {a.status === 'scheduled' && !a.confirmationSentAt && (
+          <span className="ml-auto size-2 shrink-0 rounded-full bg-brand-orange" title="Sin confirmar" aria-label="Sin confirmar" />
+        )}
+      </span>
+      {!compact && (
+        <>
+          <span className="text-muted-foreground">
+            {a.start} a {endTime(a.start, a.duration)}
+          </span>
+          <span className="truncate text-muted-foreground">{[a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}</span>
+        </>
+      )}
+    </button>
+  )
+}
+
+function DayView({
+  date,
+  appointments,
+  onSlot,
+  onOpen
+}: {
+  date: string
+  appointments: Appointment[]
+  onSlot: (instructorId: number | null, start: string) => void
+  onOpen: (a: Appointment) => void
+}) {
+  const { settings, catalogs } = useApp()
+  const now = useNow()
+  const day = settings.workingHours[weekdayIndex(date)]
+  const step = settings.agendaStep
+
+  // rango visible: horario del día, ampliado si hay turnos por fuera
+  let from = toMinutes(day?.open ? day.start : '08:00')
+  let to = toMinutes(day?.open ? day.end : '20:00')
+  for (const a of appointments) {
+    from = Math.min(from, toMinutes(a.start))
+    to = Math.max(to, toMinutes(a.start) + a.duration)
+  }
+  from = Math.floor(from / 60) * 60
+  to = Math.ceil(to / 60) * 60
+  const height = (to - from) * PX_PER_MIN
+
+  const instructors = catalogs.instructors.filter((i) => i.active || appointments.some((a) => a.instructorId === i.id))
+  const columns: { id: number | null; name: string }[] = instructors.map((i) => ({ id: i.id, name: i.name }))
+  if (appointments.some((a) => a.instructorId === null)) columns.push({ id: null, name: 'Sin asignar' })
+
+  const slots: number[] = []
+  for (let m = from; m < to; m += step) slots.push(m)
+  const hours: number[] = []
+  for (let m = from; m <= to; m += 60) hours.push(m)
+
+  const isToday = date === todayIso()
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  const openFrom = day?.open ? toMinutes(day.start) : -1
+  const openTo = day?.open ? toMinutes(day.end) : -1
+
+  return (
+    <div className="flex flex-col">
+      <div className="sticky top-0 z-20 flex border-b bg-card">
+        <div className="w-14 shrink-0" />
+        {columns.map((c) => {
+          const n = appointments.filter((a) => a.instructorId === c.id).length
+          return (
+            <div key={c.id ?? 'none'} className="flex flex-1 items-center justify-center gap-2 border-l py-2.5 text-sm font-medium">
+              {c.name}
+              <span className="text-xs font-normal text-muted-foreground">{n ? `${n} ${n === 1 ? 'clase' : 'clases'}` : 'libre'}</span>
+            </div>
+          )
+        })}
+      </div>
+      <div className="relative flex" style={{ height }}>
+        {/* horas */}
+        <div className="relative w-14 shrink-0">
+          {hours.map((m) => (
+            <span key={m} className={cn('absolute right-2 text-xs text-muted-foreground', m === from ? 'translate-y-0.5' : '-translate-y-1/2')} style={{ top: (m - from) * PX_PER_MIN }}>
+              {m < to ? fromMinutes(m) : ''}
+            </span>
+          ))}
+        </div>
+        {columns.map((c) => (
+          <div key={c.id ?? 'none'} className="relative flex-1 border-l">
+            {/* franjas clicables para agendar */}
+            {slots.map((m) => {
+              const closed = m < openFrom || m >= openTo
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onSlot(c.id, fromMinutes(m))}
+                  style={{ top: (m - from) * PX_PER_MIN, height: step * PX_PER_MIN }}
+                  className={cn(
+                    'group absolute inset-x-0 border-t text-left',
+                    m % 60 === 0 ? 'border-border' : 'border-border/40 border-dashed',
+                    closed ? 'bg-muted/60 dark:bg-muted/30' : 'hover:bg-accent/60'
+                  )}
+                  aria-label={`Agendar ${fromMinutes(m)} con ${c.name}`}
+                >
+                  <span className="hidden items-center gap-1 px-2 pt-1 text-xs text-muted-foreground group-hover:flex">
+                    <PlusIcon className="size-3" /> {fromMinutes(m)}
+                  </span>
+                </button>
+              )
+            })}
+            {appointments
+              .filter((a) => a.instructorId === c.id)
+              .map((a) => (
+                <AppointmentBlock key={a.id} a={a} top={(toMinutes(a.start) - from) * PX_PER_MIN + 1} onClick={() => onOpen(a)} />
+              ))}
+          </div>
+        ))}
+        {isToday && nowMin >= from && nowMin <= to && (
+          <div className="pointer-events-none absolute right-0 left-14 z-10 flex items-center" style={{ top: (nowMin - from) * PX_PER_MIN }}>
+            <span className="-ml-1 size-2 rounded-full bg-brand-orange" />
+            <span className="h-px flex-1 bg-brand-orange" />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Reminders({ date, today, onSend, version }: { date: string; today: string; onSend: (a: Appointment) => void; version: number }) {
+  const [list, setList] = React.useState<Appointment[]>([])
+  React.useEffect(() => {
+    void api.appointmentsList({ from: date, to: date }).then((l) => setList(l.filter((a) => a.status === 'scheduled')))
+  }, [date, version])
+  const pending = list.filter((a) => !a.reminderSentAt).length
+  return (
+    <Card className="gap-3">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <BellIcon className="size-4" /> Recordatorios para {date === addDays(today, 1) ? 'mañana' : `el ${dayLabel(date)}`}
+        </CardTitle>
+        <CardDescription>{list.length === 0 ? 'No hay clases agendadas para ese día.' : pending ? `${pending} sin enviar` : 'Todos enviados'}</CardDescription>
+      </CardHeader>
+      {list.length > 0 && (
+        <CardContent className="flex flex-col">
+          {list.map((a) => (
+            <div key={a.id} className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
+              <span className="w-11 text-muted-foreground">{a.start}</span>
+              <span className="flex-1 truncate">{a.studentName}</span>
+              {a.reminderSentAt ? (
+                <Badge variant="success">
+                  <CheckIcon /> Enviado
+                </Badge>
+              ) : (
+                <Button size="sm" variant="outline" disabled={!a.studentPhone} onClick={() => onSend(a)}>
+                  {a.studentPhone ? 'Enviar' : 'Sin celular'}
+                </Button>
+              )}
+            </div>
+          ))}
+        </CardContent>
+      )}
+    </Card>
+  )
+}
+
+export function AgendaPage() {
+  const { settings, dataVersion } = useApp()
+  const [params, setParams] = useSearchParams()
+  const today = todayIso()
+  const selected = params.get('dia') ?? today
+  const [month, setMonth] = React.useState(selected.slice(0, 7) + '-01')
+  const [appointments, setAppointments] = React.useState<Appointment[]>([])
+  const [counts, setCounts] = React.useState<Record<string, number>>({})
+  const [tick, setTick] = React.useState(0)
+  const reload = React.useCallback(() => setTick((t) => t + 1), [])
+  const dialogs = useAgendaDialogs(reload)
+
+  const select = (iso: string) => {
+    setParams({ dia: iso }, { replace: true })
+    if (iso.slice(0, 7) !== month.slice(0, 7)) setMonth(iso.slice(0, 7) + '-01')
+  }
+
+  React.useEffect(() => {
+    void api.appointmentsList({ from: selected, to: selected }).then(setAppointments)
+  }, [selected, tick, dataVersion])
+
+  React.useEffect(() => {
+    const start = monthGridStart(month)
+    void api.appointmentCounts(start, addDays(start, 41)).then(setCounts)
+  }, [month, tick, dataVersion])
+
+  const day = settings.workingHours[weekdayIndex(selected)]
+
+  return (
+    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-8 py-8">
+      <PageHeader
+        title="Agenda"
+        description="Elegí un día para ver los horarios de cada instructor. Tocá un espacio libre para agendar."
+        actions={
+          <Button onClick={() => dialogs.newAppointment({ date: selected })}>
+            <PlusIcon /> Agendar clase
+          </Button>
+        }
+      />
+      <div className="flex items-start gap-6">
+        <div className="flex w-80 shrink-0 flex-col gap-4">
+          <Card className="py-4">
+            <CardContent className="px-4">
+              <MonthCalendar month={month} selected={selected} today={today} counts={counts} hours={settings.workingHours} onSelect={select} onMonthChange={setMonth} />
+            </CardContent>
+          </Card>
+          <Reminders date={nextOpenDay(today, settings.workingHours)} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} />
+        </div>
+
+        <Card className="min-w-0 flex-1 gap-0 overflow-hidden py-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
+            <div className="flex flex-col">
+              <span key={selected} className="animate-fade font-semibold">
+                {longDayLabel(selected)}
+                {selected === today && <span className="ml-2 text-sm font-normal text-muted-foreground">· hoy</span>}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {day?.open ? `Abierto de ${day.start} a ${day.end}` : 'La academia figura cerrada este día'} · {appointments.length}{' '}
+                {appointments.length === 1 ? 'clase agendada' : 'clases agendadas'}
+                {appointments.some((a) => a.status === 'scheduled' && !a.confirmationSentAt) && (
+                  <span className="ml-2 inline-flex items-center gap-1">
+                    · <span className="size-2 rounded-full bg-brand-orange" /> sin confirmar
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button variant="outline" size="sm" onClick={() => select(today)} disabled={selected === today}>
+                Hoy
+              </Button>
+              <Button variant="ghost" size="icon" className="size-8" onClick={() => select(addDays(selected, -1))} aria-label="Día anterior">
+                <ChevronLeftIcon />
+              </Button>
+              <Button variant="ghost" size="icon" className="size-8" onClick={() => select(addDays(selected, 1))} aria-label="Día siguiente">
+                <ChevronRightIcon />
+              </Button>
+            </div>
+          </div>
+          <div key={selected} className="animate-fade">
+            <DayView
+              date={selected}
+              appointments={appointments}
+              onSlot={(instructorId, start) => dialogs.newAppointment({ date: selected, start, instructorId })}
+              onOpen={dialogs.showDetails}
+            />
+          </div>
+        </Card>
+      </div>
+      {dialogs.element}
+    </div>
+  )
+}

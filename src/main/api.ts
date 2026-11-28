@@ -9,6 +9,8 @@ import type { Store } from './db'
 import type { Repo } from './repo'
 import { whatsapp } from './channels'
 import { runBackup } from './backup'
+import { hasDemoData, loadDemoData, removeDemoData } from './demo'
+import { todayIso } from '@shared/format'
 import { checkForUpdates, downloadUpdate, getUpdaterStatus, installUpdate } from './updater'
 
 export interface ApiDeps {
@@ -61,8 +63,8 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async studentDelete(ci) {
       repo.studentDelete(ci)
     },
-    async packageAdd(ci, q, note) {
-      repo.packageAdd(ci, q, note)
+    async packageAdd(ci, categoryId, q, note) {
+      repo.packageAdd(ci, categoryId, q, note)
     },
     async packageDelete(id) {
       repo.packageDelete(id)
@@ -78,8 +80,8 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
       repo.lessonDelete(id)
     },
 
-    async templatesList() {
-      return repo.templatesList()
+    async templatesList(kind) {
+      return repo.templatesList(kind)
     },
     async templateSave(t) {
       return repo.templateSave(t)
@@ -107,6 +109,49 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     },
     async markSent(lessonId, channel) {
       repo.markSent(lessonId, channel)
+    },
+
+    async appointmentsList(q) {
+      return repo.appointmentsList(q)
+    },
+    async appointmentCounts(from, to) {
+      return repo.appointmentCounts(from, to)
+    },
+    async appointmentGet(id) {
+      return repo.appointmentGet(id)
+    },
+    async appointmentSave(input) {
+      return repo.appointmentSave(input)
+    },
+    async appointmentSetStatus(id, status, lessonId) {
+      repo.appointmentSetStatus(id, status, lessonId)
+    },
+    async appointmentDelete(id) {
+      repo.appointmentDelete(id)
+    },
+    async appointmentMessage(id, kind, templateId) {
+      return repo.appointmentMessage(id, kind, templateId)
+    },
+    async appointmentSendWhatsApp(id, kind, text) {
+      const a = repo.appointmentGet(id)
+      if (!a) return { ok: false, error: 'El turno no existe.' }
+      const student = repo.studentGet(a.studentCi)!.student
+      const result = await whatsapp.send(student, text, repo.settingsGet())
+      if (result.ok) repo.appointmentMarkSent(id, kind)
+      return result
+    },
+    async appointmentMarkSent(id, kind) {
+      repo.appointmentMarkSent(id, kind)
+    },
+
+    async demoStatus() {
+      return hasDemoData(repo)
+    },
+    async demoLoad() {
+      loadDemoData(repo, todayIso())
+    },
+    async demoRemove() {
+      return removeDemoData(repo)
     },
 
     async backupNow() {

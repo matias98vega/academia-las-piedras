@@ -2,7 +2,8 @@
 
 import type { StudentQuery } from '@shared/api'
 import { normalizeCi, validateCi, validatePhone } from '@shared/format'
-import { buildContext, renderTemplate, type ScoreLine } from '@shared/message'
+import { buildAppointmentContext, buildContext, renderTemplate, type ScoreLine } from '@shared/message'
+import { findConflicts, conflictMessages, toMinutes, dateToIso } from '@shared/agenda'
 import {
   CATALOG_KINDS,
   DEFAULT_SETTINGS,
@@ -18,7 +19,12 @@ import {
   type StudentDetail,
   type StudentInput,
   type StudentSummary,
-  type Template
+  type Template,
+  type TemplateKind,
+  type Appointment,
+  type AppointmentInput,
+  type AppointmentStatus,
+  type Course
 } from '@shared/types'
 import type { Row, Store } from './db'
 
@@ -30,10 +36,22 @@ function assertKind(kind: CatalogKind): void {
 
 /** Columnas que referencian cada lista, para saber si un registro está en uso. */
 const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string }[]> = {
-  categories: [{ table: 'students', column: 'category_id' }],
-  instructors: [{ table: 'lessons', column: 'instructor_id' }],
-  class_types: [{ table: 'lessons', column: 'class_type_id' }],
-  eval_items: [{ table: 'lesson_scores', column: 'item_id' }]
+  categories: [
+    { table: 'students', column: 'category_id' },
+    { table: 'class_packages', column: 'category_id' },
+    { table: 'lessons', column: 'category_id' },
+    { table: 'appointments', column: 'category_id' }
+  ],
+  instructors: [
+    { table: 'lessons', column: 'instructor_id' },
+    { table: 'appointments', column: 'instructor_id' }
+  ],
+  class_types: [
+    { table: 'lessons', column: 'class_type_id' },
+    { table: 'appointments', column: 'class_type_id' }
+  ],
+  eval_items: [{ table: 'lesson_scores', column: 'item_id' }],
+  vehicles: [{ table: 'appointments', column: 'vehicle_id' }]
 }
 
 export class Repo {
@@ -137,8 +155,9 @@ export class Repo {
     const status = q.status ?? 'active'
     if (status !== 'all') where.push(`s.active = ${status === 'active' ? 1 : 0}`)
     if (q.categoryId) {
-      where.push('s.category_id = ?')
-      params.push(q.categoryId)
+      where.push(`(s.category_id = ? OR EXISTS (SELECT 1 FROM class_packages p WHERE p.student_ci = s.ci AND p.category_id = ?)
+        OR EXISTS (SELECT 1 FROM lessons l WHERE l.student_ci = s.ci AND l.category_id = ?))`)
+      params.push(q.categoryId, q.categoryId, q.categoryId)
     }
     const search = (q.search ?? '').trim()
     if (search) {
@@ -174,9 +193,11 @@ export class Repo {
       FROM students s LEFT JOIN categories c ON c.id = s.category_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY s.active DESC, last_date IS NULL, last_date DESC, s.last_name, s.first_name`
+    const courses = this.coursesByStudent()
     return this.s.all<Row>(sql, params).map((r) => ({
       ...this.mapStudent(r),
       categoryName: (r.category_name as string) ?? null,
+      courses: courses.get(String(r.ci)) ?? [],
       lessonsDone: Number(r.lessons_done),
       classesContracted: Number(r.contracted),
       lastLessonDate: (r.last_date as string) ?? null,
@@ -203,6 +224,32 @@ export class Repo {
     this.normReady = true
   }
 
+  /** Cursos (clases contratadas y hechas por categoría) de todos los alumnos, o de uno. */
+  private coursesByStudent(onlyCi?: string): Map<string, Course[]> {
+    const filter = onlyCi ? 'WHERE x.student_ci = ?' : ''
+    const params = onlyCi ? [onlyCi] : []
+    const rows = this.s.all<{ ci: string; cat: number | null; name: string | null; sort: number | null; contracted: number; done: number }>(
+      `SELECT x.student_ci AS ci, x.category_id AS cat, c.name AS name, c.sort AS sort,
+              SUM(x.contracted) AS contracted, SUM(x.done) AS done
+       FROM (
+         SELECT student_ci, category_id, quantity AS contracted, 0 AS done FROM class_packages
+         UNION ALL
+         SELECT student_ci, category_id, 0, 1 FROM lessons
+       ) x LEFT JOIN categories c ON c.id = x.category_id
+       ${filter}
+       GROUP BY x.student_ci, x.category_id
+       ORDER BY c.sort, c.id`,
+      params
+    )
+    const map = new Map<string, Course[]>()
+    for (const r of rows) {
+      const list = map.get(r.ci) ?? []
+      list.push({ categoryId: r.cat === null ? 0 : Number(r.cat), categoryName: r.name ?? 'Sin categoría', contracted: Number(r.contracted), done: Number(r.done) })
+      map.set(r.ci, list)
+    }
+    return map
+  }
+
   studentGet(ciRaw: string): StudentDetail | null {
     const ci = normalizeCi(ciRaw)
     const r = this.s.get<Row>(
@@ -211,13 +258,21 @@ export class Repo {
     )
     if (!r) return null
     const packages: ClassPackage[] = this.s
-      .all<Row>('SELECT * FROM class_packages WHERE student_ci = ? ORDER BY date, id', [ci])
-      .map((p) => ({ id: Number(p.id), quantity: Number(p.quantity), date: String(p.date), note: String(p.note ?? '') }))
+      .all<Row>('SELECT p.*, c.name AS category_name FROM class_packages p LEFT JOIN categories c ON c.id = p.category_id WHERE p.student_ci = ? ORDER BY p.date, p.id', [ci])
+      .map((p) => ({
+        id: Number(p.id),
+        categoryId: p.category_id === null ? null : Number(p.category_id),
+        categoryName: (p.category_name as string) ?? null,
+        quantity: Number(p.quantity),
+        date: String(p.date),
+        note: String(p.note ?? '')
+      }))
     const lessonIds = this.s.all<{ id: number }>('SELECT id FROM lessons WHERE student_ci = ? ORDER BY number, date, id', [ci])
     return {
       student: this.mapStudent(r),
       categoryName: (r.category_name as string) ?? null,
       packages,
+      courses: this.coursesByStudent(ci).get(ci) ?? [],
       classesContracted: packages.reduce((a, p) => a + p.quantity, 0),
       lessons: lessonIds.map((l) => this.lessonGet(Number(l.id))!)
     }
@@ -259,8 +314,9 @@ export class Repo {
         )
         const initial = Math.max(0, Math.floor(input.initialClasses ?? 0))
         if (initial > 0) {
-          this.s.run('INSERT INTO class_packages (student_ci, quantity, date, note) VALUES (?, ?, ?, ?)', [
+          this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note) VALUES (?, ?, ?, ?, ?)', [
             ci,
+            input.categoryId,
             initial,
             t.slice(0, 10),
             'Contratación inicial'
@@ -275,12 +331,14 @@ export class Repo {
     this.s.transaction(() => this.s.run('DELETE FROM students WHERE ci = ?', [normalizeCi(ci)]))
   }
 
-  packageAdd(ci: string, quantity: number, note: string): void {
+  packageAdd(ci: string, categoryId: number, quantity: number, note: string): void {
     const q = Math.floor(quantity)
     if (!q) throw new Error('La cantidad no puede ser 0.')
+    if (!categoryId) throw new Error('Elegí la categoría.')
     this.s.transaction(() =>
-      this.s.run('INSERT INTO class_packages (student_ci, quantity, date, note) VALUES (?, ?, ?, ?)', [
+      this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note) VALUES (?, ?, ?, ?, ?)', [
         normalizeCi(ci),
+        categoryId,
         q,
         now().slice(0, 10),
         note.trim()
@@ -296,7 +354,8 @@ export class Repo {
 
   lessonGet(id: number): Lesson | null {
     const r = this.s.get<Row>(
-      `SELECT l.*, t.name AS type_name, i.name AS instructor_name FROM lessons l
+      `SELECT l.*, t.name AS type_name, i.name AS instructor_name, c.name AS category_name FROM lessons l
+       LEFT JOIN categories c ON c.id = l.category_id
        LEFT JOIN class_types t ON t.id = l.class_type_id
        LEFT JOIN instructors i ON i.id = l.instructor_id WHERE l.id = ?`,
       [id]
@@ -313,6 +372,8 @@ export class Repo {
       studentCi: String(r.student_ci),
       number: Number(r.number),
       date: String(r.date),
+      categoryId: r.category_id === null ? null : Number(r.category_id),
+      categoryName: (r.category_name as string) ?? null,
       classTypeId: r.class_type_id === null ? null : Number(r.class_type_id),
       classTypeName: (r.type_name as string) ?? null,
       instructorId: r.instructor_id === null ? null : Number(r.instructor_id),
@@ -328,6 +389,7 @@ export class Repo {
     const ci = normalizeCi(input.studentCi)
     if (!this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) throw new Error('El alumno no existe.')
     if (!input.date) throw new Error('Falta la fecha.')
+    if (!input.categoryId) throw new Error('Elegí la categoría (auto, moto…).')
     if (!Number.isInteger(input.number) || input.number < 1) throw new Error('El número de clase tiene que ser un entero mayor a 0.')
     if (!(input.hours > 0) || input.hours > 12) throw new Error('Las horas tienen que estar entre 0 y 12.')
     const settings = this.settingsGet()
@@ -339,16 +401,16 @@ export class Repo {
     const t = now()
     return this.s.transaction(() => {
       let id = input.id
-      const vals = [ci, input.number, input.date, input.classTypeId, input.instructorId, input.hours, input.comment.trim()]
+      const vals = [ci, input.number, input.date, input.categoryId, input.classTypeId, input.instructorId, input.hours, input.comment.trim()]
       if (id) {
         this.s.run(
-          'UPDATE lessons SET student_ci = ?, number = ?, date = ?, class_type_id = ?, instructor_id = ?, hours = ?, comment = ?, updated_at = ? WHERE id = ?',
+          'UPDATE lessons SET student_ci = ?, number = ?, date = ?, category_id = ?, class_type_id = ?, instructor_id = ?, hours = ?, comment = ?, updated_at = ? WHERE id = ?',
           [...vals, t, id]
         )
         this.s.run('DELETE FROM lesson_scores WHERE lesson_id = ?', [id])
       } else {
         this.s.run(
-          'INSERT INTO lessons (student_ci, number, date, class_type_id, instructor_id, hours, comment, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO lessons (student_ci, number, date, category_id, class_type_id, instructor_id, hours, comment, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
           [...vals, t, t]
         )
         id = this.s.lastId()
@@ -366,37 +428,42 @@ export class Repo {
 
   // ---------- plantillas y mensajes ----------
 
-  templatesList(): Template[] {
+  templatesList(kind: TemplateKind = 'lesson'): Template[] {
     return this.s
-      .all<Row>('SELECT * FROM templates ORDER BY is_default DESC, name')
-      .map((r) => ({ id: Number(r.id), name: String(r.name), body: String(r.body), isDefault: !!r.is_default }))
+      .all<Row>('SELECT * FROM templates WHERE kind = ? ORDER BY is_default DESC, name', [kind])
+      .map((r) => ({ id: Number(r.id), kind: String(r.kind) as TemplateKind, name: String(r.name), body: String(r.body), isDefault: !!r.is_default }))
   }
 
-  templateSave(t: { id?: number; name: string; body: string; isDefault: boolean }): Template {
+  templateSave(t: { id?: number; kind: TemplateKind; name: string; body: string; isDefault: boolean }): Template {
     if (!t.name.trim()) throw new Error('La plantilla necesita un nombre.')
     if (!t.body.trim()) throw new Error('La plantilla está vacía.')
     const id = this.s.transaction(() => {
-      if (t.isDefault) this.s.run('UPDATE templates SET is_default = 0')
+      if (t.isDefault) this.s.run('UPDATE templates SET is_default = 0 WHERE kind = ?', [t.kind])
       if (t.id) {
         this.s.run('UPDATE templates SET name = ?, body = ?, is_default = ? WHERE id = ?', [t.name.trim(), t.body, t.isDefault ? 1 : 0, t.id])
         return t.id
       }
-      this.s.run('INSERT INTO templates (name, body, is_default) VALUES (?, ?, ?)', [t.name.trim(), t.body, t.isDefault ? 1 : 0])
+      this.s.run('INSERT INTO templates (name, body, is_default, kind) VALUES (?, ?, ?, ?)', [t.name.trim(), t.body, t.isDefault ? 1 : 0, t.kind])
       return this.s.lastId()
     })
-    this.ensureDefaultTemplate()
-    return this.templatesList().find((x) => x.id === id)!
+    this.ensureDefaultTemplate(t.kind)
+    return this.templatesList(t.kind).find((x) => x.id === id)!
   }
 
   templateDelete(id: number): void {
-    if (this.templatesList().length <= 1) throw new Error('Tiene que quedar al menos una plantilla.')
+    const row = this.s.get<{ kind: string }>('SELECT kind FROM templates WHERE id = ?', [id])
+    if (!row) return
+    const kind = row.kind as TemplateKind
+    if (this.templatesList(kind).length <= 1) throw new Error('Tiene que quedar al menos una plantilla de este tipo.')
     this.s.transaction(() => this.s.run('DELETE FROM templates WHERE id = ?', [id]))
-    this.ensureDefaultTemplate()
+    this.ensureDefaultTemplate(kind)
   }
 
-  private ensureDefaultTemplate(): void {
-    if (!this.s.get('SELECT 1 FROM templates WHERE is_default = 1')) {
-      this.s.transaction(() => this.s.run('UPDATE templates SET is_default = 1 WHERE id = (SELECT MIN(id) FROM templates)'))
+  private ensureDefaultTemplate(kind: TemplateKind): void {
+    if (!this.s.get('SELECT 1 FROM templates WHERE is_default = 1 AND kind = ?', [kind])) {
+      this.s.transaction(() =>
+        this.s.run('UPDATE templates SET is_default = 1 WHERE id = (SELECT MIN(id) FROM templates WHERE kind = ?)', [kind])
+      )
     }
   }
 
@@ -405,12 +472,13 @@ export class Repo {
     if (!lesson) throw new Error('La clase no existe.')
     const detail = this.studentGet(lesson.studentCi)!
     const settings = this.settingsGet()
-    const templates = this.templatesList()
+    const templates = this.templatesList('lesson')
     const template = templates.find((t) => t.id === templateId) ?? templates.find((t) => t.isDefault) ?? templates[0]
     const items = this.catalogList('eval_items', true)
 
     // clases anteriores a esta, de la más reciente a la más vieja
-    const earlier = detail.lessons
+    const sameCourse = detail.lessons.filter((l) => l.categoryId === lesson.categoryId)
+    const earlier = sameCourse
       .filter((l) => l.id !== lesson.id && (l.number < lesson.number || (l.number === lesson.number && l.date < lesson.date)))
       .sort((a, b) => b.number - a.number || b.date.localeCompare(a.date))
 
@@ -429,18 +497,20 @@ export class Repo {
         return { item: it.name, score, previous }
       })
 
-    const lessonsDone = detail.lessons.filter((l) => l.number <= lesson.number).length
+    const lessonsDone = sameCourse.filter((l) => l.number <= lesson.number).length
+    const course = detail.courses.find((c) => c.categoryId === (lesson.categoryId ?? 0))
     const ctx = buildContext({
       firstName: detail.student.firstName,
       lastName: detail.student.lastName,
       number: lesson.number,
       date: lesson.date,
       classType: lesson.classTypeName ?? '',
+      category: lesson.categoryName ?? '',
       instructor: lesson.instructorName ?? '',
       hours: lesson.hours,
       comment: lesson.comment,
       lessonsDone,
-      classesContracted: detail.classesContracted,
+      classesContracted: course?.contracted ?? detail.classesContracted,
       scoreMax: settings.scoreMax,
       academy: settings.academyName,
       scores
@@ -457,8 +527,9 @@ export class Repo {
   pendingSends(): PendingSend[] {
     return this.s
       .all<Row>(
-        `SELECT l.id, l.student_ci, l.number, l.date, s.first_name, s.last_name, s.phone, t.name AS type_name, i.name AS instructor_name
+        `SELECT l.id, l.student_ci, l.number, l.date, s.first_name, s.last_name, s.phone, t.name AS type_name, i.name AS instructor_name, c.name AS category_name
          FROM lessons l JOIN students s ON s.ci = l.student_ci
+         LEFT JOIN categories c ON c.id = l.category_id
          LEFT JOIN class_types t ON t.id = l.class_type_id
          LEFT JOIN instructors i ON i.id = l.instructor_id
          WHERE NOT EXISTS (SELECT 1 FROM sends x WHERE x.lesson_id = l.id)
@@ -470,9 +541,134 @@ export class Repo {
         studentName: `${r.first_name} ${r.last_name}`,
         number: Number(r.number),
         date: String(r.date),
+        categoryName: (r.category_name as string) ?? null,
         classTypeName: (r.type_name as string) ?? null,
         instructorName: (r.instructor_name as string) ?? null,
         hasPhone: String(r.phone ?? '').trim() !== ''
       }))
+  }
+
+  // ---------- agenda ----------
+
+  private mapAppointment(r: Row): Appointment {
+    return {
+      id: Number(r.id),
+      studentCi: String(r.student_ci),
+      studentName: `${r.first_name} ${r.last_name}`,
+      studentPhone: String(r.phone ?? ''),
+      date: String(r.date),
+      start: String(r.start),
+      duration: Number(r.duration),
+      categoryId: r.category_id === null ? null : Number(r.category_id),
+      categoryName: (r.category_name as string) ?? null,
+      instructorId: r.instructor_id === null ? null : Number(r.instructor_id),
+      instructorName: (r.instructor_name as string) ?? null,
+      vehicleId: r.vehicle_id === null ? null : Number(r.vehicle_id),
+      vehicleName: (r.vehicle_name as string) ?? null,
+      classTypeId: r.class_type_id === null ? null : Number(r.class_type_id),
+      classTypeName: (r.type_name as string) ?? null,
+      notes: String(r.notes ?? ''),
+      status: String(r.status) as AppointmentStatus,
+      lessonId: r.lesson_id === null ? null : Number(r.lesson_id),
+      confirmationSentAt: (r.confirmation_at as string) ?? null,
+      reminderSentAt: (r.reminder_at as string) ?? null
+    }
+  }
+
+  private static APPT_SELECT = `
+    SELECT a.*, s.first_name, s.last_name, s.phone, i.name AS instructor_name, v.name AS vehicle_name, t.name AS type_name, c.name AS category_name,
+      (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'appointment') AS confirmation_at,
+      (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'reminder') AS reminder_at
+    FROM appointments a
+    JOIN students s ON s.ci = a.student_ci
+    LEFT JOIN instructors i ON i.id = a.instructor_id
+    LEFT JOIN vehicles v ON v.id = a.vehicle_id
+    LEFT JOIN class_types t ON t.id = a.class_type_id
+    LEFT JOIN categories c ON c.id = a.category_id`
+
+  appointmentsList(q: { from: string; to: string; studentCi?: string; includeCancelled?: boolean }): Appointment[] {
+    const where = ['a.date >= ?', 'a.date <= ?']
+    const params: (string | number)[] = [q.from, q.to]
+    if (q.studentCi) {
+      where.push('a.student_ci = ?')
+      params.push(normalizeCi(q.studentCi))
+    }
+    if (!q.includeCancelled) where.push("a.status != 'cancelled'")
+    return this.s.all<Row>(`${Repo.APPT_SELECT} WHERE ${where.join(' AND ')} ORDER BY a.date, a.start`, params).map((r) => this.mapAppointment(r))
+  }
+
+  appointmentGet(id: number): Appointment | null {
+    const r = this.s.get<Row>(`${Repo.APPT_SELECT} WHERE a.id = ?`, [id])
+    return r ? this.mapAppointment(r) : null
+  }
+
+  /** Cantidad de turnos activos por día en un rango (para los puntos del calendario). */
+  appointmentCounts(from: string, to: string): Record<string, number> {
+    const rows = this.s.all<{ date: string; n: number }>(
+      "SELECT date, COUNT(*) AS n FROM appointments WHERE date >= ? AND date <= ? AND status != 'cancelled' GROUP BY date",
+      [from, to]
+    )
+    return Object.fromEntries(rows.map((r) => [r.date, Number(r.n)]))
+  }
+
+  appointmentSave(input: AppointmentInput): Appointment {
+    const ci = normalizeCi(input.studentCi)
+    if (!this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) throw new Error('Elegí un alumno.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('Falta la fecha.')
+    if (!/^\d{2}:\d{2}$/.test(input.start)) throw new Error('Falta la hora.')
+    if (!(input.duration >= 15) || input.duration > 480) throw new Error('La duración tiene que estar entre 15 minutos y 8 horas.')
+    if (toMinutes(input.start) + input.duration > 24 * 60) throw new Error('El turno no puede pasar de la medianoche.')
+    const sameDay = this.appointmentsList({ from: input.date, to: input.date })
+    const msgs = conflictMessages(findConflicts(sameDay, { ...input, studentCi: ci }))
+    if (msgs.length) throw new Error(msgs.join(' '))
+    const t = now()
+    const vals = [ci, input.date, input.start, Math.round(input.duration), input.categoryId, input.instructorId, input.vehicleId, input.classTypeId, input.notes.trim()]
+    const id = this.s.transaction(() => {
+      if (input.id) {
+        this.s.run(
+          'UPDATE appointments SET student_ci = ?, date = ?, start = ?, duration = ?, category_id = ?, instructor_id = ?, vehicle_id = ?, class_type_id = ?, notes = ?, updated_at = ? WHERE id = ?',
+          [...vals, t, input.id]
+        )
+        return input.id
+      }
+      this.s.run(
+        'INSERT INTO appointments (student_ci, date, start, duration, category_id, instructor_id, vehicle_id, class_type_id, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [...vals, t, t]
+      )
+      return this.s.lastId()
+    })
+    return this.appointmentGet(id)!
+  }
+
+  appointmentSetStatus(id: number, status: AppointmentStatus, lessonId?: number | null): void {
+    if (!['scheduled', 'done', 'cancelled'].includes(status)) throw new Error('Estado inválido.')
+    const current = this.appointmentGet(id)
+    if (!current) throw new Error('El turno no existe.')
+    if (status === 'scheduled' && current.status === 'cancelled') {
+      // al reactivar, el horario tiene que seguir libre
+      const msgs = conflictMessages(findConflicts(this.appointmentsList({ from: current.date, to: current.date }), current))
+      if (msgs.length) throw new Error(msgs.join(' '))
+    }
+    this.s.transaction(() =>
+      this.s.run('UPDATE appointments SET status = ?, lesson_id = COALESCE(?, lesson_id), updated_at = ? WHERE id = ?', [status, lessonId ?? null, now(), id])
+    )
+  }
+
+  appointmentDelete(id: number): void {
+    this.s.transaction(() => this.s.run('DELETE FROM appointments WHERE id = ?', [id]))
+  }
+
+  appointmentMessage(id: number, kind: 'appointment' | 'reminder', templateId?: number, today = dateToIso(new Date())): string {
+    const a = this.appointmentGet(id)
+    if (!a) throw new Error('El turno no existe.')
+    const st = this.studentGet(a.studentCi)!.student
+    const templates = this.templatesList(kind)
+    const template = templates.find((t) => t.id === templateId) ?? templates.find((t) => t.isDefault) ?? templates[0]
+    const ctx = buildAppointmentContext({ ...a, firstName: st.firstName, lastName: st.lastName }, this.settingsGet().academyName, today)
+    return renderTemplate(template?.body ?? '', ctx)
+  }
+
+  appointmentMarkSent(id: number, kind: 'appointment' | 'reminder'): void {
+    this.s.transaction(() => this.s.run('INSERT INTO appointment_messages (appointment_id, kind, sent_at) VALUES (?, ?, ?)', [id, kind, now()]))
   }
 }

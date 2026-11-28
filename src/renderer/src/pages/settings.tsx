@@ -2,7 +2,10 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { FolderOpenIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import type { AppInfo, Settings, Template } from '@shared/types'
-import { buildContext, renderTemplate, TEMPLATE_VARIABLES, unknownVariables } from '@shared/message'
+import { buildAppointmentContext, buildContext, renderTemplate, TEMPLATE_KINDS, unknownVariablesFor } from '@shared/message'
+import type { TemplateKind, WorkDay } from '@shared/types'
+import { WEEKDAYS, toMinutes } from '@shared/agenda'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
@@ -35,10 +38,12 @@ import {
 const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'templates', label: 'Plantillas de mensaje' },
+  { id: 'agenda', label: 'Agenda y horarios' },
   { id: 'eval_items', label: 'Ítems de evaluación' },
   { id: 'instructors', label: 'Instructores' },
   { id: 'class_types', label: 'Tipos de clase' },
   { id: 'categories', label: 'Categorías' },
+  { id: 'vehicles', label: 'Vehículos' },
   { id: 'backup', label: 'Respaldos' },
   { id: 'updates', label: 'Actualizaciones' }
 ] as const
@@ -176,7 +181,34 @@ const SAMPLE = buildContext({
   ]
 })
 
+const SAMPLE_APPOINTMENT = buildAppointmentContext(
+  { date: '2026-11-29', start: '10:00', duration: 60, instructorName: 'Enzo', vehicleName: 'Auto', classTypeName: 'Normal', categoryName: 'A', notes: '', firstName: 'Lucía', lastName: 'Fernández' },
+  '',
+  '2026-11-28'
+)
+
 function TemplatesSection() {
+  const [kind, setKind] = React.useState<TemplateKind>('lesson')
+  return (
+    <div className="flex flex-col gap-4">
+      <Tabs value={kind} onValueChange={(v) => setKind(v as TemplateKind)}>
+        <TabsList>
+          {(Object.keys(TEMPLATE_KINDS) as TemplateKind[]).map((k) => (
+            <TabsTrigger key={k} value={k}>
+              {TEMPLATE_KINDS[k].label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <p className="text-sm text-muted-foreground">{TEMPLATE_KINDS[kind].description}</p>
+      <div key={kind} className="animate-fade">
+        <TemplatesEditor kind={kind} />
+      </div>
+    </div>
+  )
+}
+
+function TemplatesEditor({ kind }: { kind: TemplateKind }) {
   const { settings } = useApp()
   const [list, setList] = React.useState<Template[]>([])
   const [selected, setSelected] = React.useState<number | 'new' | null>(null)
@@ -186,10 +218,10 @@ function TemplatesSection() {
   const ref = React.useRef<HTMLTextAreaElement>(null)
 
   const load = React.useCallback(async () => {
-    const t = await api.templatesList()
+    const t = await api.templatesList(kind)
     setList(t)
     return t
-  }, [])
+  }, [kind])
 
   React.useEffect(() => {
     void load().then((t) => t[0] && pick(t[0]))
@@ -199,7 +231,7 @@ function TemplatesSection() {
   function pick(t: Template | 'new') {
     if (t === 'new') {
       setSelected('new')
-      setName('Nueva plantilla')
+      setName(`Nueva ${TEMPLATE_KINDS[kind].label.toLowerCase()}`)
       setBody(list.find((x) => x.isDefault)?.body ?? '')
       setIsDefault(false)
     } else {
@@ -226,7 +258,7 @@ function TemplatesSection() {
 
   async function save() {
     try {
-      const saved = await api.templateSave({ id: selected === 'new' ? undefined : (selected ?? undefined), name, body, isDefault })
+      const saved = await api.templateSave({ id: selected === 'new' ? undefined : (selected ?? undefined), kind, name, body, isDefault })
       await load()
       pick(saved)
       toast.success('Plantilla guardada')
@@ -247,8 +279,8 @@ function TemplatesSection() {
     }
   }
 
-  const unknown = unknownVariables(body)
-  const preview = renderTemplate(body, { ...SAMPLE, academia: settings.academyName })
+  const unknown = unknownVariablesFor(kind, body)
+  const preview = renderTemplate(body, { ...(kind === 'lesson' ? SAMPLE : SAMPLE_APPOINTMENT), academia: settings.academyName })
 
   return (
     <div className="flex flex-col gap-4">
@@ -278,7 +310,7 @@ function TemplatesSection() {
               <Textarea ref={ref} id="tb" className="min-h-80 font-mono text-[13px]" value={body} onChange={(e) => setBody(e.target.value)} />
             </Field>
             <div className="flex flex-wrap gap-1.5">
-              {TEMPLATE_VARIABLES.map((v) => (
+              {TEMPLATE_KINDS[kind].variables.map((v) => (
                 <button
                   key={v.key}
                   type="button"
@@ -313,6 +345,147 @@ function TemplatesSection() {
         </div>
       )}
     </div>
+  )
+}
+
+// ---------------- Agenda ----------------
+
+function AgendaSection() {
+  const { settings, saveSettings } = useApp()
+  const [hours, setHours] = React.useState<WorkDay[]>(settings.workingHours)
+  const [duration, setDuration] = React.useState(String(settings.defaultDuration))
+  const [step, setStep] = React.useState(String(settings.agendaStep))
+  React.useEffect(() => {
+    setHours(settings.workingHours)
+    setDuration(String(settings.defaultDuration))
+    setStep(String(settings.agendaStep))
+  }, [settings])
+
+  const setDay = (i: number, patch: Partial<WorkDay>) => setHours((h) => h.map((d, j) => (j === i ? { ...d, ...patch } : d)))
+  const badDay = hours.findIndex((d) => d.open && toMinutes(d.start) >= toMinutes(d.end))
+
+  async function save() {
+    if (badDay >= 0) return toast.error(`Revisá el horario del ${WEEKDAYS[badDay]}: la apertura tiene que ser antes del cierre.`)
+    await saveSettings({ workingHours: hours, defaultDuration: Number(duration), agendaStep: Number(step) })
+    toast.success('Horarios guardados')
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Horario de la academia</CardTitle>
+          <CardDescription>Define qué horas se muestran en la agenda. Se puede agendar fuera de horario, pero la app avisa.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {hours.map((d, i) => (
+            <div key={i} className="flex items-center gap-4 border-b py-2.5 last:border-0">
+              <span className="w-24 text-sm capitalize">{WEEKDAYS[i]}</span>
+              <label className="flex w-32 items-center gap-2 text-sm text-muted-foreground">
+                <Switch checked={d.open} onCheckedChange={(v) => setDay(i, { open: v })} />
+                {d.open ? 'Abierto' : 'Cerrado'}
+              </label>
+              <div className={cn('flex items-center gap-2 transition-opacity', !d.open && 'pointer-events-none opacity-40')}>
+                <Input type="time" className="w-32" value={d.start} onChange={(e) => setDay(i, { start: e.target.value })} aria-label={`Apertura ${WEEKDAYS[i]}`} />
+                <span className="text-sm text-muted-foreground">a</span>
+                <Input type="time" className="w-32" value={d.end} onChange={(e) => setDay(i, { end: e.target.value })} aria-label={`Cierre ${WEEKDAYS[i]}`} />
+              </div>
+              {badDay === i && <span className="animate-fade text-xs text-destructive">La apertura tiene que ser antes del cierre</span>}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Turnos</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 gap-4">
+          <Field label="Duración habitual de una clase">
+            <Select value={duration} onValueChange={setDuration}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[30, 45, 60, 90, 120].map((m) => (
+                  <SelectItem key={m} value={String(m)}>
+                    {m < 60 ? `${m} minutos` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} ${m === 60 ? 'hora' : 'horas'}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Horarios disponibles cada" hint="Ej.: cada 30 minutos permite agendar 9:00, 9:30, 10:00…">
+            <Select value={step} onValueChange={setStep}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[15, 30, 60].map((m) => (
+                  <SelectItem key={m} value={String(m)}>
+                    {m === 60 ? '1 hora' : `${m} minutos`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </CardContent>
+      </Card>
+      <div className="flex justify-end">
+        <Button onClick={save}>Guardar cambios</Button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------- Datos de prueba ----------------
+
+function DemoCard() {
+  const { bump, refreshCatalogs } = useApp()
+  const [loaded, setLoaded] = React.useState<boolean | null>(null)
+  const [busy, setBusy] = React.useState(false)
+  React.useEffect(() => {
+    void api.demoStatus().then(setLoaded)
+  }, [])
+  async function run(load: boolean) {
+    setBusy(true)
+    try {
+      if (load) {
+        await api.demoLoad()
+        toast.success('Se cargaron 8 alumnos de prueba con clases y turnos.')
+      } else {
+        const n = await api.demoRemove()
+        toast.success(`Se borraron ${n} alumnos de prueba con sus clases y turnos.`)
+      }
+      setLoaded(load)
+      await refreshCatalogs()
+      bump()
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Datos de prueba</CardTitle>
+        <CardDescription>
+          Alumnos inventados, con clases y turnos, para probar la app o mostrarla. Quedan marcados como “Alumno de prueba” y se borran con un clic, sin tocar los
+          alumnos reales.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {loaded ? (
+          <Button variant="outline" disabled={busy} onClick={() => run(false)}>
+            <Trash2Icon /> Quitar datos de prueba
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={busy || loaded === null} onClick={() => run(true)}>
+            Cargar datos de prueba
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -372,6 +545,7 @@ function BackupSection() {
           {info && <p className="text-xs text-muted-foreground">Datos en: {info.dataPath}</p>}
         </CardContent>
       </Card>
+      <DemoCard />
       <Card>
         <CardHeader>
           <CardTitle>Exportar o restaurar</CardTitle>
@@ -454,7 +628,8 @@ const CATALOG_HELP: Record<string, string> = {
   eval_items: 'Los ítems que se puntúan en cada clase. Si uno ya se usó, al borrarlo queda desactivado para no perder el historial.',
   instructors: 'Los instructores que aparecen al cargar una clase.',
   class_types: 'Por ejemplo: Normal, Evaluación, Pista.',
-  categories: 'Categorías de licencia.'
+  categories: 'Categorías de licencia. Un alumno puede tener cursos de varias categorías (por ejemplo, auto y moto).',
+  vehicles: 'Los autos y motos de la academia. Un vehículo no puede estar en dos clases al mismo tiempo.'
 }
 
 export function SettingsPage() {
@@ -480,7 +655,8 @@ export function SettingsPage() {
         <div key={section} className="min-w-0 flex-1 animate-enter">
           {section === 'general' && <GeneralSection />}
           {section === 'templates' && <TemplatesSection />}
-          {(section === 'eval_items' || section === 'instructors' || section === 'class_types' || section === 'categories') && (
+          {section === 'agenda' && <AgendaSection />}
+          {(section === 'eval_items' || section === 'instructors' || section === 'class_types' || section === 'categories' || section === 'vehicles') && (
             <Card>
               <CardHeader>
                 <CardTitle>{SECTIONS.find((s) => s.id === section)?.label}</CardTitle>

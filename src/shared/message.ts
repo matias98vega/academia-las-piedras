@@ -8,6 +8,8 @@
 // agregala ahí y calculala en buildContext.
 
 import { formatDate, formatScore } from './format'
+import type { Appointment, TemplateKind } from './types'
+import { dayLabel, endTime, relativeDayLabel } from './agenda'
 
 export const TEMPLATE_VARIABLES: { key: string; description: string }[] = [
   { key: 'nombre', description: 'Nombre del alumno' },
@@ -15,6 +17,7 @@ export const TEMPLATE_VARIABLES: { key: string; description: string }[] = [
   { key: 'numero_clase', description: 'Número de la clase' },
   { key: 'fecha', description: 'Fecha de la clase (dd/mm/aaaa)' },
   { key: 'tipo', description: 'Tipo de clase (Normal, Evaluación, Pista…)' },
+  { key: 'categoria', description: 'Categoría del curso (ej.: A, G1)' },
   { key: 'instructor', description: 'Nombre del instructor' },
   { key: 'horas', description: 'Duración en horas' },
   { key: 'puntuaciones', description: 'Lista de notas, comparadas con la vez anterior' },
@@ -67,6 +70,7 @@ export interface MessageData {
   number: number
   date: string
   classType: string
+  category?: string
   instructor: string
   hours: number
   comment: string
@@ -97,6 +101,7 @@ export function buildContext(d: MessageData): Record<string, string> {
     numero_clase: String(d.number),
     fecha: formatDate(d.date),
     tipo: d.classType,
+    categoria: d.category ?? '',
     instructor: d.instructor,
     horas: formatScore(d.hours),
     puntuaciones: practiced.map(scoreLine).join('\n'),
@@ -134,4 +139,80 @@ export function renderTemplate(body: string, ctx: Record<string, string>): strin
 export function unknownVariables(body: string): string[] {
   const known = new Set(TEMPLATE_VARIABLES.map((v) => v.key))
   return [...new Set([...body.matchAll(VAR_RE)].map((m) => m[1]).filter((k) => !known.has(k)))]
+}
+
+// ---------- Mensajes de la agenda ----------
+
+
+export const APPOINTMENT_VARIABLES: { key: string; description: string }[] = [
+  { key: 'nombre', description: 'Nombre del alumno' },
+  { key: 'apellido', description: 'Apellido del alumno' },
+  { key: 'dia', description: 'Día y fecha (ej.: sábado 29/11)' },
+  { key: 'fecha', description: 'Fecha (dd/mm/aaaa)' },
+  { key: 'cuando', description: '"hoy", "mañana" o el día, según cuándo se envía' },
+  { key: 'hora', description: 'Hora de inicio' },
+  { key: 'hora_fin', description: 'Hora de fin' },
+  { key: 'duracion', description: 'Duración (ej.: 1 hora)' },
+  { key: 'instructor', description: 'Nombre del instructor' },
+  { key: 'vehiculo', description: 'Vehículo asignado' },
+  { key: 'tipo', description: 'Tipo de clase' },
+  { key: 'categoria', description: 'Categoría (ej.: A, G1)' },
+  { key: 'notas', description: 'Notas del turno' },
+  { key: 'academia', description: 'Nombre de la academia' }
+]
+
+export const DEFAULT_APPOINTMENT_TEMPLATE = `Hola {nombre} 👋 Te confirmamos tu clase de manejo 🚗
+
+📅 {dia}
+🕐 {hora} a {hora_fin}
+👤 Instructor: {instructor}
+[[🚙 Vehículo: {vehiculo}]]
+[[📝 {notas}]]
+
+Si no podés venir, avisanos con tiempo así reprogramamos 🙏
+[[{academia}]]`
+
+export const DEFAULT_REMINDER_TEMPLATE = `Hola {nombre} 👋 Te recordamos que {cuando} tenés clase de manejo 🚗
+
+🕐 {hora} a {hora_fin}
+👤 Instructor: {instructor}
+[[🚙 Vehículo: {vehiculo}]]
+
+¡Te esperamos! 💪
+[[{academia}]]`
+
+export const TEMPLATE_KINDS: Record<TemplateKind, { label: string; description: string; variables: { key: string; description: string }[] }> = {
+  lesson: { label: 'Resumen de clase', description: 'Se manda después de cada clase, con las notas.', variables: TEMPLATE_VARIABLES },
+  appointment: { label: 'Confirmación de turno', description: 'Se manda al agendar una clase.', variables: APPOINTMENT_VARIABLES },
+  reminder: { label: 'Recordatorio', description: 'Se manda el día anterior a la clase.', variables: APPOINTMENT_VARIABLES }
+}
+
+function durationLabel(min: number): string {
+  if (min % 60 === 0) return min === 60 ? '1 hora' : `${min / 60} horas`
+  if (min > 60) return `${Math.floor(min / 60)} h ${min % 60} min`
+  return `${min} minutos`
+}
+
+export function buildAppointmentContext(a: Pick<Appointment, 'date' | 'start' | 'duration' | 'instructorName' | 'vehicleName' | 'classTypeName' | 'categoryName' | 'notes'> & { firstName: string; lastName: string }, academy: string, today: string): Record<string, string> {
+  return {
+    nombre: a.firstName,
+    apellido: a.lastName,
+    dia: dayLabel(a.date),
+    fecha: formatDate(a.date),
+    cuando: relativeDayLabel(a.date, today),
+    hora: a.start,
+    hora_fin: endTime(a.start, a.duration),
+    duracion: durationLabel(a.duration),
+    instructor: a.instructorName ?? '',
+    vehiculo: a.vehicleName ?? '',
+    tipo: a.classTypeName ?? '',
+    categoria: a.categoryName ?? '',
+    notas: a.notes.trim(),
+    academia: academy.trim()
+  }
+}
+
+export function unknownVariablesFor(kind: TemplateKind, body: string): string[] {
+  const known = new Set(TEMPLATE_KINDS[kind].variables.map((v) => v.key))
+  return [...new Set([...body.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]).filter((k) => !known.has(k)))]
 }

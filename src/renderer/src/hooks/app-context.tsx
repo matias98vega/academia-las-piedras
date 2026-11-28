@@ -8,6 +8,7 @@ interface Catalogs {
   instructors: CatalogItem[]
   class_types: CatalogItem[]
   eval_items: CatalogItem[]
+  vehicles: CatalogItem[]
 }
 
 interface AppContextValue {
@@ -18,12 +19,14 @@ interface AppContextValue {
   refreshCatalogs: () => Promise<void>
   /** Cambia cuando se restaura un respaldo: las pantallas recargan sus datos. */
   dataVersion: number
+  /** Avisar que cambiaron turnos/clases para refrescar contadores (barra lateral, calendario). */
+  bump: () => void
   ready: boolean
 }
 
 const AppContext = React.createContext<AppContextValue | null>(null)
 
-const EMPTY: Catalogs = { categories: [], instructors: [], class_types: [], eval_items: [] }
+const EMPTY: Catalogs = { categories: [], instructors: [], class_types: [], eval_items: [], vehicles: [] }
 
 function applyTheme(mode: Settings['theme']) {
   const dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
@@ -37,9 +40,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = React.useState(false)
 
   const refreshCatalogs = React.useCallback(async () => {
-    const kinds: CatalogKind[] = ['categories', 'instructors', 'class_types', 'eval_items']
+    const kinds: CatalogKind[] = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles']
     const lists = await Promise.all(kinds.map((k) => api.catalogList(k, true)))
-    setCatalogs({ categories: lists[0], instructors: lists[1], class_types: lists[2], eval_items: lists[3] })
+    setCatalogs({ categories: lists[0], instructors: lists[1], class_types: lists[2], eval_items: lists[3], vehicles: lists[4] })
   }, [])
 
   const load = React.useCallback(async () => {
@@ -67,12 +70,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', fn)
   }, [settings.theme])
 
+  const bump = React.useCallback(() => setDataVersion((v) => v + 1), [])
+
   const saveSettings = React.useCallback(async (patch: Partial<Settings>) => {
     setSettings(await api.settingsSet(patch))
   }, [])
 
   return (
-    <AppContext.Provider value={{ settings, saveSettings, catalogs, refreshCatalogs, dataVersion, ready }}>{children}</AppContext.Provider>
+    <AppContext.Provider value={{ settings, saveSettings, catalogs, refreshCatalogs, dataVersion, bump, ready }}>{children}</AppContext.Provider>
   )
 }
 

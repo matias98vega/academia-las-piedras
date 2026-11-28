@@ -108,7 +108,7 @@ export function SendPage() {
           </>
         }
         title="Revisar y enviar"
-        description={`Clase ${lesson.number} del ${formatDate(lesson.date)} · ${lesson.classTypeName ?? ''} · ${lesson.instructorName ?? ''}`}
+        description={[`Clase ${lesson.number} del ${formatDate(lesson.date)}`, lesson.categoryName && `Categoría ${lesson.categoryName}`, lesson.classTypeName, lesson.instructorName].filter(Boolean).join(' · ')}
       />
 
       <div className="flex flex-wrap items-start gap-6">

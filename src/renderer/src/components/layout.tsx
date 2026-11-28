@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { DownloadIcon, MonitorIcon, MoonIcon, RefreshCwIcon, SendIcon, SettingsIcon, SunIcon, UsersIcon } from 'lucide-react'
+import { CalendarDaysIcon, DownloadIcon, MonitorIcon, MoonIcon, RefreshCwIcon, SendIcon, SettingsIcon, SunIcon, UsersIcon } from 'lucide-react'
+import { nextOpenDay } from '@shared/agenda'
+import { todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -12,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
 
-function NavItem({ to, icon: Icon, children, end }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean }) {
+function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number }) {
   return (
     <NavLink
       to={to}
@@ -26,6 +28,11 @@ function NavItem({ to, icon: Icon, children, end }: { to: string; icon: React.El
     >
       <Icon className="size-4" />
       {children}
+      {!!count && (
+        <Badge key={count} className="ml-auto animate-fade">
+          {count}
+        </Badge>
+      )}
     </NavLink>
   )
 }
@@ -87,6 +94,7 @@ export function Layout() {
   const { settings, dataVersion } = useApp()
   const location = useLocation()
   const [pending, setPending] = React.useState(0)
+  const [reminders, setReminders] = React.useState(0)
   const [version, setVersion] = React.useState('')
   const mainRef = React.useRef<HTMLElement>(null)
   React.useEffect(() => {
@@ -95,7 +103,11 @@ export function Layout() {
 
   React.useEffect(() => {
     void api.pendingSends().then((p) => setPending(p.length))
-  }, [location.pathname, dataVersion])
+    const tomorrow = nextOpenDay(todayIso(), settings.workingHours)
+    void api
+      .appointmentsList({ from: tomorrow, to: tomorrow })
+      .then((l) => setReminders(l.filter((a) => a.status === 'scheduled' && !a.reminderSentAt && a.studentPhone).length))
+  }, [location.pathname, dataVersion, settings.workingHours])
   React.useEffect(() => {
     void api.appInfo().then((i) => setVersion(i.version))
   }, [])
@@ -112,6 +124,9 @@ export function Layout() {
         </div>
         <NavItem to="/" icon={UsersIcon} end>
           Alumnos
+        </NavItem>
+        <NavItem to="/agenda" icon={CalendarDaysIcon} count={reminders}>
+          Agenda
         </NavItem>
         <NavLink
           to="/envios"
