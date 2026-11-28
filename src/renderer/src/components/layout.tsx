@@ -1,0 +1,157 @@
+import * as React from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { DownloadIcon, MonitorIcon, MoonIcon, RefreshCwIcon, SendIcon, SettingsIcon, SunIcon, UsersIcon } from 'lucide-react'
+import { api } from '@/lib/api'
+import { cn, errorMessage } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { useUpdater } from '@/hooks/use-updater'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Progress } from '@/components/ui/progress'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { toast } from 'sonner'
+
+function NavItem({ to, icon: Icon, children, end }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean }) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        cn(
+          'flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
+          isActive && 'bg-accent font-medium text-accent-foreground'
+        )
+      }
+    >
+      <Icon className="size-4" />
+      {children}
+    </NavLink>
+  )
+}
+
+function UpdateButton() {
+  const status = useUpdater()
+  if (status.state === 'available')
+    return (
+      <Button
+        size="sm"
+        className="w-full"
+        onClick={() => api.updaterDownload().catch((e) => toast.error(errorMessage(e)))}
+      >
+        <DownloadIcon /> Actualizar a v{status.version}
+      </Button>
+    )
+  if (status.state === 'downloading')
+    return (
+      <div className="flex flex-col gap-1.5 rounded-md border p-2.5 text-xs text-muted-foreground">
+        Descargando actualización… {status.percent}%
+        <Progress value={status.percent} />
+      </div>
+    )
+  if (status.state === 'downloaded')
+    return (
+      <Button size="sm" className="w-full" onClick={() => api.updaterInstall()}>
+        <RefreshCwIcon /> Reiniciar e instalar v{status.version}
+      </Button>
+    )
+  return null
+}
+
+function ThemeMenu() {
+  const { settings, saveSettings } = useApp()
+  const Icon = settings.theme === 'dark' ? MoonIcon : settings.theme === 'light' ? SunIcon : MonitorIcon
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label="Tema">
+          <Icon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="top">
+        <DropdownMenuItem onSelect={() => saveSettings({ theme: 'light' })}>
+          <SunIcon /> Claro
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => saveSettings({ theme: 'dark' })}>
+          <MoonIcon /> Oscuro
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => saveSettings({ theme: 'system' })}>
+          <MonitorIcon /> Según el sistema
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+export function Layout() {
+  const { settings, dataVersion } = useApp()
+  const location = useLocation()
+  const [pending, setPending] = React.useState(0)
+  const [version, setVersion] = React.useState('')
+
+  React.useEffect(() => {
+    void api.pendingSends().then((p) => setPending(p.length))
+  }, [location.pathname, dataVersion])
+  React.useEffect(() => {
+    void api.appInfo().then((i) => setVersion(i.version))
+  }, [])
+
+  const initial = (settings.academyName || 'A').trim().charAt(0).toUpperCase()
+
+  return (
+    <div className="flex h-full">
+      <aside className="flex w-60 shrink-0 flex-col gap-1 border-r bg-sidebar px-3 py-4">
+        <div className="flex items-center gap-2.5 px-2 pb-4">
+          <div className="flex size-8 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">{initial}</div>
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-sm font-semibold">{settings.academyName || 'Academia'}</span>
+            <span className="text-xs text-muted-foreground">Puntuaciones de clases</span>
+          </div>
+        </div>
+        <NavItem to="/" icon={UsersIcon} end>
+          Alumnos
+        </NavItem>
+        <NavLink
+          to="/envios"
+          className={({ isActive }) =>
+            cn(
+              'flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
+              isActive && 'bg-accent font-medium text-accent-foreground'
+            )
+          }
+        >
+          <SendIcon className="size-4" />
+          Envíos pendientes
+          {pending > 0 && <Badge className="ml-auto">{pending}</Badge>}
+        </NavLink>
+        <NavItem to="/configuracion" icon={SettingsIcon}>
+          Configuración
+        </NavItem>
+        <div className="mt-auto flex flex-col gap-3">
+          <UpdateButton />
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs text-muted-foreground">v{version}</span>
+            <ThemeMenu />
+          </div>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
+
+export function PageHeader({ title, description, actions, breadcrumb }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; breadcrumb?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3">
+      {breadcrumb && <nav className="flex items-center gap-1.5 text-sm text-muted-foreground">{breadcrumb}</nav>}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
+    </div>
+  )
+}

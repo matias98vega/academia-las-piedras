@@ -1,0 +1,198 @@
+// Base de datos local (SQLite vía sql.js, sin módulos nativos).
+// Se guarda en un único archivo dentro de la carpeta de datos del usuario.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import initSqlJs, { type Database, type SqlValue } from 'sql.js'
+import { DEFAULT_TEMPLATE } from '@shared/message'
+
+export type Row = Record<string, SqlValue>
+
+/**
+ * Migraciones: cada entrada se aplica una sola vez, en orden.
+ * Para cambiar el esquema en el futuro, agregar una entrada nueva al final (nunca editar las viejas).
+ */
+const MIGRATIONS: ((db: Database) => void)[] = [
+  (db) => {
+    db.exec(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+      CREATE TABLE categories  (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE instructors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE class_types (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE eval_items  (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+
+      CREATE TABLE students (
+        ci TEXT PRIMARY KEY,
+        first_name TEXT NOT NULL,
+        last_name TEXT NOT NULL,
+        category_id INTEGER REFERENCES categories(id),
+        phone TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE class_packages (
+        id INTEGER PRIMARY KEY,
+        student_ci TEXT NOT NULL REFERENCES students(ci) ON UPDATE CASCADE ON DELETE CASCADE,
+        quantity INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE TABLE lessons (
+        id INTEGER PRIMARY KEY,
+        student_ci TEXT NOT NULL REFERENCES students(ci) ON UPDATE CASCADE ON DELETE CASCADE,
+        number INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        class_type_id INTEGER REFERENCES class_types(id),
+        instructor_id INTEGER REFERENCES instructors(id),
+        hours REAL NOT NULL DEFAULT 1,
+        comment TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX lessons_student ON lessons(student_ci, number);
+
+      CREATE TABLE lesson_scores (
+        lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL REFERENCES eval_items(id),
+        score REAL,
+        PRIMARY KEY (lesson_id, item_id)
+      );
+
+      CREATE TABLE templates (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        body TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE sends (
+        id INTEGER PRIMARY KEY,
+        lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        channel TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        sent_at TEXT NOT NULL
+      );
+      CREATE INDEX sends_lesson ON sends(lesson_id);
+    `)
+
+    const seed = (table: string, names: string[]) =>
+      names.forEach((n, i) => db.run(`INSERT INTO ${table} (name, sort) VALUES (?, ?)`, [n, i]))
+    seed('categories', ['A', 'B', 'G1', 'G2', 'G3'])
+    seed('instructors', ['Enzo', 'Mauro'])
+    seed('class_types', ['Normal', 'Evaluación', 'Pista'])
+    seed('eval_items', [
+      'Manejo del vehículo',
+      'Señalización',
+      'Cambio de frente',
+      'Atraque',
+      'Marcha atrás',
+      'Ceder el paso al peatón',
+      'Respetar preferencia de cruce',
+      'Obedecer cartel de Pare',
+      'Obedecer cartel Ceda el paso',
+      'Doblar a la izq. en calle doble sentido',
+      'Doblar a la izq. en calle un sentido',
+      'Arranque en repecho'
+    ])
+    db.run('INSERT INTO templates (name, body, is_default) VALUES (?, ?, 1)', ['Resumen de clase', DEFAULT_TEMPLATE])
+  }
+]
+
+export class Store {
+  private constructor(
+    public db: Database,
+    public readonly file: string
+  ) {}
+
+  static async open(file: string, wasmPath: string): Promise<Store> {
+    const SQL = await initSqlJs({ locateFile: () => wasmPath })
+    const exists = fs.existsSync(file)
+    const db = exists ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database()
+    const store = new Store(db, file)
+    store.migrate()
+    store.save()
+    return store
+  }
+
+  private migrate(): void {
+    this.db.run('PRAGMA foreign_keys = ON')
+    const current = Number(this.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    for (let i = current; i < MIGRATIONS.length; i++) {
+      this.transaction(() => {
+        MIGRATIONS[i](this.db)
+        this.db.run(`PRAGMA user_version = ${i + 1}`)
+      }, false)
+    }
+  }
+
+  all<T = Row>(sql: string, params: SqlValue[] = []): T[] {
+    const stmt = this.db.prepare(sql)
+    try {
+      stmt.bind(params)
+      const rows: T[] = []
+      while (stmt.step()) rows.push(stmt.getAsObject() as T)
+      return rows
+    } finally {
+      stmt.free()
+    }
+  }
+
+  get<T = Row>(sql: string, params: SqlValue[] = []): T | undefined {
+    return this.all<T>(sql, params)[0]
+  }
+
+  run(sql: string, params: SqlValue[] = []): void {
+    this.db.run(sql, params)
+  }
+
+  lastId(): number {
+    return Number(this.get<{ id: number }>('SELECT last_insert_rowid() AS id')!.id)
+  }
+
+  /** Ejecuta fn dentro de una transacción y guarda en disco al terminar. */
+  transaction<T>(fn: () => T, persist = true): T {
+    this.db.run('BEGIN')
+    try {
+      const result = fn()
+      this.db.run('COMMIT')
+      if (persist) this.save()
+      return result
+    } catch (e) {
+      this.db.run('ROLLBACK')
+      throw e
+    }
+  }
+
+  /** Escritura atómica: primero a un temporal y después se renombra. */
+  save(): void {
+    const data = this.db.export()
+    // export() apaga las claves foráneas en sql.js; las volvemos a prender
+    this.db.run('PRAGMA foreign_keys = ON')
+    fs.mkdirSync(path.dirname(this.file), { recursive: true })
+    const tmp = `${this.file}.tmp`
+    fs.writeFileSync(tmp, Buffer.from(data))
+    fs.renameSync(tmp, this.file)
+  }
+
+  /** Reemplaza la base actual por otra (restaurar respaldo). */
+  async replaceWith(bytes: Uint8Array, wasmPath: string): Promise<void> {
+    const SQL = await initSqlJs({ locateFile: () => wasmPath })
+    const candidate = new SQL.Database(bytes)
+    // validación mínima: tiene que ser una base de esta app
+    const ok = candidate.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='students'")
+    if (!ok.length) {
+      candidate.close()
+      throw new Error('El archivo no es un respaldo válido de la app.')
+    }
+    this.db.close()
+    this.db = candidate
+    this.migrate()
+    this.save()
+  }
+}

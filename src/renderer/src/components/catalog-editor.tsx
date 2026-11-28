@@ -1,0 +1,105 @@
+import * as React from 'react'
+import { toast } from 'sonner'
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { CATALOG_LABELS, type CatalogItem, type CatalogKind } from '@shared/types'
+import { api } from '@/lib/api'
+import { cn, errorMessage } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+
+function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem; kind: CatalogKind; first: boolean; last: boolean; onMove: (dir: -1 | 1) => void; onChanged: () => void }) {
+  const [name, setName] = React.useState(item.name)
+  React.useEffect(() => setName(item.name), [item.name])
+
+  async function save(patch: Partial<CatalogItem>) {
+    try {
+      await api.catalogSave(kind, { id: item.id, name: patch.name ?? item.name, active: patch.active ?? item.active })
+      onChanged()
+    } catch (e) {
+      toast.error(errorMessage(e))
+      setName(item.name)
+    }
+  }
+
+  async function remove() {
+    try {
+      const r = await api.catalogDelete(kind, item.id)
+      toast.success(r === 'deleted' ? 'Eliminado' : 'Ya se usó en datos guardados, así que quedó desactivado en lugar de borrarse.')
+      onChanged()
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  return (
+    <div className={cn('flex items-center gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
+      <div className="flex flex-col">
+        <Button variant="ghost" size="icon" className="size-5" disabled={first} onClick={() => onMove(-1)} aria-label="Subir">
+          <ArrowUpIcon className="size-3.5" />
+        </Button>
+        <Button variant="ghost" size="icon" className="size-5" disabled={last} onClick={() => onMove(1)} aria-label="Bajar">
+          <ArrowDownIcon className="size-3.5" />
+        </Button>
+      </div>
+      <Input
+        className="flex-1"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => name.trim() !== item.name && save({ name })}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+      <label className="flex w-28 items-center gap-2 text-sm text-muted-foreground">
+        <Switch checked={item.active} onCheckedChange={(v) => save({ active: v })} />
+        {item.active ? 'Activo' : 'Inactivo'}
+      </label>
+      <Button variant="ghost" size="icon" onClick={remove} aria-label={`Eliminar ${item.name}`}>
+        <Trash2Icon />
+      </Button>
+    </div>
+  )
+}
+
+export function CatalogEditor({ kind, help }: { kind: CatalogKind; help?: string }) {
+  const { catalogs, refreshCatalogs } = useApp()
+  const list = catalogs[kind]
+  const [newName, setNewName] = React.useState('')
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newName.trim()) return
+    try {
+      await api.catalogSave(kind, { name: newName })
+      setNewName('')
+      await refreshCatalogs()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
+
+  async function move(index: number, dir: -1 | 1) {
+    const ids = list.map((i) => i.id)
+    const j = index + dir
+    ;[ids[index], ids[j]] = [ids[j], ids[index]]
+    await api.catalogReorder(kind, ids)
+    await refreshCatalogs()
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {help && <p className="text-sm text-muted-foreground">{help}</p>}
+      <div className="flex flex-col">
+        {list.map((item, i) => (
+          <Row key={item.id} item={item} kind={kind} first={i === 0} last={i === list.length - 1} onMove={(d) => move(i, d)} onChanged={refreshCatalogs} />
+        ))}
+      </div>
+      <form onSubmit={add} className="flex gap-2">
+        <Input placeholder={`Nuevo ${CATALOG_LABELS[kind].singular}…`} value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <Button type="submit" variant="outline">
+          <PlusIcon /> Agregar
+        </Button>
+      </form>
+    </div>
+  )
+}

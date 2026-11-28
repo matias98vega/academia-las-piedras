@@ -1,0 +1,456 @@
+import * as React from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
+import { ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import type { Lesson, StudentDetail } from '@shared/types'
+import { formatCi, formatDate, formatScore } from '@shared/format'
+import { api } from '@/lib/api'
+import { cn, errorMessage } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { useAsync } from '@/hooks/use-async'
+import { PageHeader } from '@/components/layout'
+import { StudentDialog } from '@/components/student-dialog'
+import { Field } from '@/components/field'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardAction } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog'
+
+function ScoreCell({ value }: { value: number | null | undefined }) {
+  return <span className={cn(value === null || value === undefined ? 'text-muted-foreground/60' : 'font-medium')}>{formatScore(value)}</span>
+}
+
+function LessonMenu({ lesson, onDelete }: { lesson: Lesson; onDelete: (l: Lesson) => void }) {
+  const navigate = useNavigate()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-7" aria-label={`Opciones de la clase ${lesson.number}`}>
+          <MoreHorizontalIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => navigate(`/clases/${lesson.id}/enviar`)}>
+          <SendIcon /> {lesson.sends.length ? 'Reenviar' : 'Revisar y enviar'}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigate(`/clases/${lesson.id}/editar`)}>
+          <PencilIcon /> Editar clase
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem destructive onSelect={() => onDelete(lesson)}>
+          <Trash2Icon /> Eliminar clase
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function ScoresTable({ detail, onDelete }: { detail: StudentDetail; onDelete: (l: Lesson) => void }) {
+  const { catalogs } = useApp()
+  const lessons = detail.lessons
+  const usedIds = new Set(lessons.flatMap((l) => l.scores.map((s) => s.itemId)))
+  const items = catalogs.eval_items.filter((i) => i.active || usedIds.has(i.id))
+  const score = (l: Lesson, itemId: number) => {
+    const s = l.scores.find((x) => x.itemId === itemId)
+    return s ? s.score : undefined
+  }
+
+  if (!lessons.length) {
+    return <p className="px-6 py-10 text-center text-sm text-muted-foreground">Todavía no hay clases cargadas.</p>
+  }
+
+  return (
+    <Tabs defaultValue="items" className="gap-0">
+      <div className="flex items-center justify-between border-b px-6 pb-4">
+        <p className="text-sm text-muted-foreground">— = ese día no se practicó</p>
+        <TabsList>
+          <TabsTrigger value="items">Ítems × clases</TabsTrigger>
+          <TabsTrigger value="sheet">Como la planilla</TabsTrigger>
+        </TabsList>
+      </div>
+      <TabsContent value="items">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="sticky left-0 z-10 bg-card pl-6">Ítem</TableHead>
+              {lessons.map((l) => (
+                <TableHead key={l.id} className="text-center">
+                  <div className="flex items-center justify-center gap-1 py-1">
+                    <div className="flex flex-col items-center leading-tight">
+                      <span className="text-foreground">
+                        Clase {l.number} · {formatDate(l.date, true)}
+                      </span>
+                      <span className="text-xs">
+                        {l.classTypeName ?? '—'} · {l.instructorName ?? '—'}
+                      </span>
+                    </div>
+                    <LessonMenu lesson={l} onDelete={onDelete} />
+                  </div>
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((it) => (
+              <TableRow key={it.id}>
+                <TableCell className="sticky left-0 z-10 bg-card pl-6 text-muted-foreground">{it.name}</TableCell>
+                {lessons.map((l) => (
+                  <TableCell key={l.id} className="text-center">
+                    <ScoreCell value={score(l, it.id)} />
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TabsContent>
+      <TabsContent value="sheet">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="sticky left-0 z-10 bg-card pl-6">N°</TableHead>
+              <TableHead>Fecha</TableHead>
+              <TableHead>Tipo</TableHead>
+              <TableHead>Instructor</TableHead>
+              {items.map((it) => (
+                <TableHead key={it.id} className="max-w-28 text-center text-xs leading-tight whitespace-normal">
+                  {it.name}
+                </TableHead>
+              ))}
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {lessons.map((l) => (
+              <TableRow key={l.id}>
+                <TableCell className="sticky left-0 z-10 bg-card pl-6 font-medium">{l.number}</TableCell>
+                <TableCell>{formatDate(l.date, true)}</TableCell>
+                <TableCell>{l.classTypeName}</TableCell>
+                <TableCell>{l.instructorName}</TableCell>
+                {items.map((it) => (
+                  <TableCell key={it.id} className="text-center">
+                    <ScoreCell value={score(l, it.id)} />
+                  </TableCell>
+                ))}
+                <TableCell>
+                  <LessonMenu lesson={l} onDelete={onDelete} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TabsContent>
+    </Tabs>
+  )
+}
+
+function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; ci: string; onDone: () => void }) {
+  const [qty, setQty] = React.useState('5')
+  const [note, setNote] = React.useState('')
+  React.useEffect(() => {
+    if (open) {
+      setQty('5')
+      setNote('')
+    }
+  }, [open])
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    try {
+      await api.packageAdd(ci, Number(qty), note)
+      toast.success(`Se sumaron ${qty} clases`)
+      onOpenChange(false)
+      onDone()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <form onSubmit={save} className="flex flex-col gap-5">
+          <DialogHeader>
+            <DialogTitle>Sumar clases contratadas</DialogTitle>
+            <DialogDescription>Para cuando el alumno contrata más clases.</DialogDescription>
+          </DialogHeader>
+          <Field label="Cantidad" htmlFor="qty">
+            <Input id="qty" type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+          </Field>
+          <Field label="Nota (opcional)" htmlFor="note">
+            <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: pago en efectivo" />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Sumar</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function StudentPage() {
+  const { ci = '' } = useParams()
+  const navigate = useNavigate()
+  const { data: detail, loading, reload } = useAsync(() => api.studentGet(ci), [ci])
+  const [editing, setEditing] = React.useState(false)
+  const [adding, setAdding] = React.useState(false)
+  const [toDelete, setToDelete] = React.useState<Lesson | null>(null)
+  const [deletingStudent, setDeletingStudent] = React.useState(false)
+
+  if (loading && !detail) return null
+  if (!detail) {
+    return (
+      <div className="flex flex-col items-center gap-4 py-24 text-muted-foreground">
+        No se encontró el alumno.
+        <Button variant="outline" asChild>
+          <Link to="/">Volver a alumnos</Link>
+        </Button>
+      </div>
+    )
+  }
+
+  const { student } = detail
+  const done = detail.lessons.length
+  const last = [...detail.lessons].sort((a, b) => b.date.localeCompare(a.date) || b.number - a.number)[0]
+  const remaining = detail.classesContracted - done
+
+  async function deleteLesson() {
+    if (!toDelete) return
+    try {
+      await api.lessonDelete(toDelete.id)
+      toast.success(`Clase ${toDelete.number} eliminada`)
+      reload()
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+    setToDelete(null)
+  }
+
+  async function deleteStudent() {
+    try {
+      await api.studentDelete(student.ci)
+      toast.success('Alumno eliminado')
+      navigate('/')
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
+      <PageHeader
+        breadcrumb={
+          <>
+            <Link to="/" className="hover:text-foreground">
+              Alumnos
+            </Link>
+            <ChevronRightIcon className="size-3.5" />
+            <span className="text-foreground">
+              {student.firstName} {student.lastName}
+            </span>
+          </>
+        }
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {student.firstName} {student.lastName}
+            {detail.categoryName && <Badge variant="outline">Categoría {detail.categoryName}</Badge>}
+            {!student.active && <Badge variant="secondary">Finalizado</Badge>}
+          </span>
+        }
+        description={
+          <span className="flex flex-wrap gap-x-5 gap-y-1">
+            <span>CI {formatCi(student.ci)}</span>
+            <span>{student.phone || <span className="text-warning">Sin celular cargado</span>}</span>
+            {student.notes && <span className="italic">{student.notes}</span>}
+          </span>
+        }
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setEditing(true)}>
+              Editar datos
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="Más opciones">
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setAdding(true)}>
+                  <PlusIcon /> Sumar clases contratadas
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem destructive onSelect={() => setDeletingStudent(true)}>
+                  <Trash2Icon /> Eliminar alumno
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button asChild>
+              <Link to={`/alumnos/${student.ci}/clases/nueva`}>
+                <PlusIcon /> Cargar clase
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-3 gap-4">
+        <Card className="gap-3 py-5">
+          <CardHeader className="px-5">
+            <CardDescription>Clases realizadas</CardDescription>
+            <CardTitle className="text-2xl">
+              {done} <span className="text-sm font-normal text-muted-foreground">de {detail.classesContracted}</span>
+            </CardTitle>
+            <CardAction>
+              <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
+                <PlusIcon /> Sumar
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="px-5">
+            <Progress value={detail.classesContracted ? (done / detail.classesContracted) * 100 : 0} />
+          </CardContent>
+        </Card>
+        <Card className="gap-1.5 py-5">
+          <CardHeader className="px-5">
+            <CardDescription>Última clase</CardDescription>
+            <CardTitle className="text-lg">{last ? `${formatDate(last.date, true)} · ${last.classTypeName ?? 'Clase'}` : '—'}</CardTitle>
+          </CardHeader>
+          <CardContent className="px-5 text-sm text-muted-foreground">{last ? `Clase ${last.number} · ${last.instructorName ?? 'sin instructor'}` : 'Sin clases todavía'}</CardContent>
+        </Card>
+        <Card className="gap-1.5 py-5">
+          <CardHeader className="px-5">
+            <CardDescription>Clases restantes</CardDescription>
+            <CardTitle className={cn('text-lg', remaining < 0 && 'text-warning')}>{remaining >= 0 ? remaining : `${-remaining} de más`}</CardTitle>
+          </CardHeader>
+          <CardContent className="px-5 text-sm text-muted-foreground">
+            {remaining <= 0 ? 'Puede contratar más desde “Sumar”' : `${detail.packages.length} contratación${detail.packages.length === 1 ? '' : 'es'}`}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="gap-4 overflow-hidden pb-0">
+        <CardHeader>
+          <CardTitle>Puntuaciones por clase</CardTitle>
+        </CardHeader>
+        <ScoresTable detail={detail} onDelete={setToDelete} />
+      </Card>
+
+      <Card className="gap-2">
+        <CardHeader>
+          <CardTitle>Comentarios y envíos</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {[...detail.lessons].reverse().map((l) => (
+            <div key={l.id} className="flex items-center gap-4 border-b py-3 last:border-0">
+              <span className="w-36 shrink-0 text-sm text-muted-foreground">
+                Clase {l.number} · {formatDate(l.date, true)}
+              </span>
+              <span className={cn('flex-1 text-sm', !l.comment && 'text-muted-foreground')}>{l.comment || 'Sin comentario'}</span>
+              {l.sends.length ? (
+                <Badge variant="success">Enviado {formatDate(l.sends[l.sends.length - 1].sentAt.slice(0, 10), true)}</Badge>
+              ) : (
+                <Badge variant="warning">Pendiente</Badge>
+              )}
+              <Button variant={l.sends.length ? 'ghost' : 'outline'} size="sm" asChild>
+                <Link to={`/clases/${l.id}/enviar`}>
+                  <SendIcon /> {l.sends.length ? 'Reenviar' : 'Enviar'}
+                </Link>
+              </Button>
+            </div>
+          ))}
+          {!detail.lessons.length && <p className="py-4 text-sm text-muted-foreground">Sin clases todavía.</p>}
+        </CardContent>
+      </Card>
+
+      {detail.packages.length > 0 && (
+        <Card className="gap-2">
+          <CardHeader>
+            <CardTitle>Clases contratadas</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col">
+            {detail.packages.map((p) => (
+              <div key={p.id} className="flex items-center gap-4 border-b py-2.5 text-sm last:border-0">
+                <span className="w-24 text-muted-foreground">{formatDate(p.date)}</span>
+                <span className="w-24 font-medium">
+                  {p.quantity > 0 ? '+' : ''}
+                  {p.quantity} clases
+                </span>
+                <span className="flex-1 text-muted-foreground">{p.note}</span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label="Quitar"
+                  onClick={async () => {
+                    await api.packageDelete(p.id)
+                    reload()
+                  }}
+                >
+                  <Trash2Icon />
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <StudentDialog
+        open={editing}
+        onOpenChange={setEditing}
+        student={student}
+        onSaved={(s) => (s.ci !== student.ci ? navigate(`/alumnos/${s.ci}`, { replace: true }) : reload())}
+      />
+      <AddClassesDialog open={adding} onOpenChange={setAdding} ci={student.ci} onDone={reload} />
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar la clase {toDelete?.number}?</AlertDialogTitle>
+            <AlertDialogDescription>Se borran sus puntuaciones y el historial de envíos. No se puede deshacer.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction destructive onClick={deleteLesson}>
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deletingStudent} onOpenChange={setDeletingStudent}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar a {student.firstName} {student.lastName}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se borran todas sus clases y puntuaciones. No se puede deshacer. Si solo terminó el curso, mejor marcalo como “Finalizado” desde Editar datos.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction destructive onClick={deleteStudent}>
+              Eliminar alumno
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

@@ -1,0 +1,21 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC_DATA_RESET, IPC_INVOKE, IPC_UPDATER_EVENT } from '@shared/api'
+import type { UpdaterStatus } from '@shared/types'
+
+const bridge = {
+  invoke: (method: string, args: unknown[]) => ipcRenderer.invoke(IPC_INVOKE, method, args),
+  onUpdaterStatus: (cb: (s: UpdaterStatus) => void) => {
+    const fn = (_: unknown, s: UpdaterStatus) => cb(s)
+    ipcRenderer.on(IPC_UPDATER_EVENT, fn)
+    return () => ipcRenderer.removeListener(IPC_UPDATER_EVENT, fn)
+  },
+  onDataReset: (cb: () => void) => {
+    const fn = () => cb()
+    ipcRenderer.on(IPC_DATA_RESET, fn)
+    return () => ipcRenderer.removeListener(IPC_DATA_RESET, fn)
+  }
+}
+
+contextBridge.exposeInMainWorld('bridge', bridge)
+
+export type Bridge = typeof bridge

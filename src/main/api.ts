@@ -1,0 +1,173 @@
+// Implementación de la API que usa la interfaz (ver src/shared/api.ts).
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { app, BrowserWindow, clipboard, dialog, nativeTheme, shell } from 'electron'
+import type { Api } from '@shared/api'
+import { IPC_DATA_RESET } from '@shared/api'
+import type { Store } from './db'
+import type { Repo } from './repo'
+import { whatsapp } from './channels'
+import { runBackup } from './backup'
+import { checkForUpdates, downloadUpdate, getUpdaterStatus, installUpdate } from './updater'
+
+export interface ApiDeps {
+  store: Store
+  repo: Repo
+  wasmPath: string
+  backupDir: string
+}
+
+export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
+  const win = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+
+  return {
+    async appInfo() {
+      return { version: app.getVersion(), dataPath: path.dirname(store.file), isPackaged: app.isPackaged }
+    },
+    async setNativeTheme(mode) {
+      nativeTheme.themeSource = mode
+    },
+
+    async settingsGet() {
+      return repo.settingsGet()
+    },
+    async settingsSet(patch) {
+      return repo.settingsSet(patch)
+    },
+
+    async catalogList(kind, includeInactive) {
+      return repo.catalogList(kind, includeInactive)
+    },
+    async catalogSave(kind, item) {
+      return repo.catalogSave(kind, item)
+    },
+    async catalogReorder(kind, ids) {
+      repo.catalogReorder(kind, ids)
+    },
+    async catalogDelete(kind, id) {
+      return repo.catalogDelete(kind, id)
+    },
+
+    async studentsList(q) {
+      return repo.studentsList(q)
+    },
+    async studentGet(ci) {
+      return repo.studentGet(ci)
+    },
+    async studentSave(input, originalCi) {
+      return repo.studentSave(input, originalCi)
+    },
+    async studentDelete(ci) {
+      repo.studentDelete(ci)
+    },
+    async packageAdd(ci, q, note) {
+      repo.packageAdd(ci, q, note)
+    },
+    async packageDelete(id) {
+      repo.packageDelete(id)
+    },
+
+    async lessonGet(id) {
+      return repo.lessonGet(id)
+    },
+    async lessonSave(input) {
+      return repo.lessonSave(input)
+    },
+    async lessonDelete(id) {
+      repo.lessonDelete(id)
+    },
+
+    async templatesList() {
+      return repo.templatesList()
+    },
+    async templateSave(t) {
+      return repo.templateSave(t)
+    },
+    async templateDelete(id) {
+      repo.templateDelete(id)
+    },
+
+    async messageBuild(lessonId, templateId) {
+      return repo.messageBuild(lessonId, templateId)
+    },
+    async pendingSends() {
+      return repo.pendingSends()
+    },
+    async sendWhatsApp(lessonId, text) {
+      const lesson = repo.lessonGet(lessonId)
+      if (!lesson) return { ok: false, error: 'La clase no existe.' }
+      const student = repo.studentGet(lesson.studentCi)!.student
+      const result = await whatsapp.send(student, text, repo.settingsGet())
+      if (result.ok) repo.markSent(lessonId, whatsapp.id, text)
+      return result
+    },
+    async copyText(text) {
+      clipboard.writeText(text)
+    },
+    async markSent(lessonId, channel) {
+      repo.markSent(lessonId, channel)
+    },
+
+    async backupNow() {
+      const s = repo.settingsGet()
+      const r = runBackup(store.file, backupDir, s.backupFolder, s.backupKeep)
+      if (r.externalError) throw new Error(`Se guardó el respaldo local, pero falló la carpeta externa: ${r.externalError}`)
+      return r.local
+    },
+    async backupChooseFolder() {
+      const w = win()
+      const res = await (w
+        ? dialog.showOpenDialog(w, { title: 'Carpeta para respaldos', properties: ['openDirectory', 'createDirectory'] })
+        : dialog.showOpenDialog({ title: 'Carpeta para respaldos', properties: ['openDirectory', 'createDirectory'] }))
+      if (res.canceled || !res.filePaths[0]) return null
+      repo.settingsSet({ backupFolder: res.filePaths[0] })
+      return res.filePaths[0]
+    },
+    async backupExport() {
+      const opts = {
+        title: 'Exportar respaldo',
+        defaultPath: `academia-respaldo-${new Date().toISOString().slice(0, 10)}.db`,
+        filters: [{ name: 'Respaldo', extensions: ['db'] }]
+      }
+      const w = win()
+      const res = await (w ? dialog.showSaveDialog(w, opts) : dialog.showSaveDialog(opts))
+      if (res.canceled || !res.filePath) return null
+      store.save()
+      fs.copyFileSync(store.file, res.filePath)
+      return res.filePath
+    },
+    async backupRestore() {
+      const opts = {
+        title: 'Restaurar respaldo',
+        properties: ['openFile' as const],
+        filters: [{ name: 'Respaldo', extensions: ['db'] }]
+      }
+      const w = win()
+      const res = await (w ? dialog.showOpenDialog(w, opts) : dialog.showOpenDialog(opts))
+      if (res.canceled || !res.filePaths[0]) return false
+      // antes de pisar, se guarda una copia de lo actual
+      runBackup(store.file, path.join(backupDir, 'antes-de-restaurar'), '', 10)
+      await store.replaceWith(new Uint8Array(fs.readFileSync(res.filePaths[0])), wasmPath)
+      repo.onDbReplaced()
+      for (const bw of BrowserWindow.getAllWindows()) bw.webContents.send(IPC_DATA_RESET)
+      return true
+    },
+    async openDataFolder() {
+      await shell.openPath(path.dirname(store.file))
+    },
+
+    async updaterStatus() {
+      return getUpdaterStatus()
+    },
+    async updaterCheck() {
+      await checkForUpdates()
+    },
+    async updaterDownload() {
+      await downloadUpdate()
+    },
+    async updaterInstall() {
+      installUpdate()
+    }
+  }
+}

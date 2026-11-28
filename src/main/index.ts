@@ -1,0 +1,105 @@
+import path from 'node:path'
+import { app, BrowserWindow, ipcMain, Menu, shell, dialog } from 'electron'
+import { API_METHODS, IPC_INVOKE, type Api } from '@shared/api'
+import { Store } from './db'
+import { Repo } from './repo'
+import { createApi } from './api'
+import { initUpdater } from './updater'
+import { runBackup } from './backup'
+
+// Fechas y textos del sistema en español (ej. el selector de fecha muestra dd/mm/aaaa).
+app.commandLine.appendSwitch('lang', 'es-UY')
+
+// Una sola instancia abierta a la vez (evita que dos ventanas escriban la misma base).
+if (!app.requestSingleInstanceLock()) app.quit()
+
+function wasmPath(): string {
+  // En la app instalada el .wasm queda fuera del asar (ver asarUnpack en package.json).
+  const p = require.resolve('sql.js/dist/sql-wasm.wasm')
+  return p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+}
+
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 1000,
+    minHeight: 640,
+    show: false,
+    title: 'Academia Puntuaciones',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
+
+  // Cualquier link externo se abre en el navegador, nunca dentro de la app.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://') && !url.startsWith(process.env.ELECTRON_RENDERER_URL ?? '\0')) e.preventDefault()
+  })
+
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+  }
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  }
+})
+
+app.whenReady().then(async () => {
+  if (app.isPackaged) Menu.setApplicationMenu(null)
+
+  const dataDir = app.getPath('userData')
+  const dbFile = path.join(dataDir, 'academia.db')
+  const backupDir = path.join(dataDir, 'respaldos')
+
+  let store: Store
+  try {
+    store = await Store.open(dbFile, wasmPath())
+  } catch (e) {
+    dialog.showErrorBox('No se pudo abrir la base de datos', String((e as Error).message))
+    app.quit()
+    return
+  }
+  const repo = new Repo(store)
+  const api = createApi({ store, repo, wasmPath: wasmPath(), backupDir })
+
+  ipcMain.handle(IPC_INVOKE, async (_e, method: keyof Api, args: unknown[]) => {
+    if (!API_METHODS.includes(method)) throw new Error(`Método desconocido: ${String(method)}`)
+    const fn = api[method] as (...a: unknown[]) => Promise<unknown>
+    return fn(...(args ?? []))
+  })
+
+  // respaldo diario al abrir
+  const backup = () => {
+    try {
+      const s = repo.settingsGet()
+      runBackup(dbFile, backupDir, s.backupFolder, s.backupKeep)
+    } catch {
+      /* un respaldo fallido no debe impedir usar la app */
+    }
+  }
+  backup()
+  app.on('before-quit', backup)
+
+  createWindow()
+  initUpdater()
+})
+
+app.on('window-all-closed', () => app.quit())
