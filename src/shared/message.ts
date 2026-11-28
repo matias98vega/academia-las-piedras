@@ -27,7 +27,20 @@ export const TEMPLATE_VARIABLES: { key: string; description: string }[] = [
   { key: 'academia', description: 'Nombre de la academia' }
 ]
 
-export const DEFAULT_TEMPLATE = `Hola {nombre}, te compartimos el resumen de tu clase {numero_clase} ({fecha} · {tipo} · instructor {instructor}).
+export const DEFAULT_TEMPLATE = `Hola {nombre} 👋 Te compartimos el resumen de tu clase {numero_clase} 🚗
+📅 {fecha} · {tipo} · instructor {instructor}
+
+📊 *Puntuaciones* (sobre {nota_maxima})
+{puntuaciones}
+[[⏸️ _No se practicó: {no_practicados}._]]
+[[
+💬 *Comentario del instructor*
+{comentario}]]
+
+✅ Llevás {clases_realizadas} de {clases_contratadas} clases. ¡Seguimos! 💪
+[[{academia}]]`
+
+const TEMPLATE_V1 = `Hola {nombre}, te compartimos el resumen de tu clase {numero_clase} ({fecha} · {tipo} · instructor {instructor}).
 
 *Puntuaciones* (sobre {nota_maxima})
 {puntuaciones}
@@ -38,6 +51,9 @@ export const DEFAULT_TEMPLATE = `Hola {nombre}, te compartimos el resumen de tu 
 
 Llevás {clases_realizadas} de {clases_contratadas} clases.
 [[{academia}]]`
+
+/** Plantillas predeterminadas anteriores: si la academia no las editó, se actualizan solas a la nueva. */
+export const LEGACY_DEFAULT_TEMPLATES = [TEMPLATE_V1]
 
 export interface ScoreLine {
   item: string

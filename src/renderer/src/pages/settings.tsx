@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { FolderOpenIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import type { AppInfo, Settings, Template } from '@shared/types'
 import { buildContext, renderTemplate, TEMPLATE_VARIABLES, unknownVariables } from '@shared/message'
+import { parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -10,6 +11,7 @@ import { useUpdater } from '@/hooks/use-updater'
 import { PageHeader } from '@/components/layout'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { Field } from '@/components/field'
+import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -46,20 +48,30 @@ type SectionId = (typeof SECTIONS)[number]['id']
 function GeneralSection() {
   const { settings, saveSettings } = useApp()
   const [form, setForm] = React.useState<Settings>(settings)
-  React.useEffect(() => setForm(settings), [settings])
+  const fmt = (n: number) => String(n).replace('.', ',')
+  const [scale, setScale] = React.useState({ min: fmt(settings.scoreMin), max: fmt(settings.scoreMax), step: fmt(settings.scoreStep) })
+  React.useEffect(() => {
+    setForm(settings)
+    setScale({ min: fmt(settings.scoreMin), max: fmt(settings.scoreMax), step: fmt(settings.scoreStep) })
+  }, [settings])
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setForm((f) => ({ ...f, [k]: v }))
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    if (!(form.scoreMin < form.scoreMax) || !(form.scoreStep > 0)) {
+    const scoreMin = parseNumber(scale.min)
+    const scoreMax = parseNumber(scale.max)
+    const scoreStep = parseNumber(scale.step)
+    if (!(scoreMin >= 0) || !(scoreMin < scoreMax) || !(scoreStep > 0) || scoreMax > 100) {
       toast.error('Revisá la escala: el mínimo tiene que ser menor que el máximo y el paso mayor a 0.')
       return
     }
-    await saveSettings(form)
+    if (!form.countryCode) {
+      toast.error('Falta el código de país.')
+      return
+    }
+    await saveSettings({ ...form, scoreMin, scoreMax, scoreStep })
     toast.success('Configuración guardada')
   }
-
-  const num = (v: string) => Number(v.replace(',', '.'))
 
   return (
     <form onSubmit={save} className="flex flex-col gap-6">
@@ -72,7 +84,7 @@ function GeneralSection() {
             <Input id="an" value={form.academyName} onChange={(e) => set('academyName', e.target.value)} />
           </Field>
           <Field label="Clases contratadas por defecto" htmlFor="dc" hint="Valor inicial al crear un alumno">
-            <Input id="dc" type="number" min={0} value={form.defaultContractedClasses} onChange={(e) => set('defaultContractedClasses', Number(e.target.value))} />
+            <NumberInput id="dc" value={String(form.defaultContractedClasses)} onValueChange={(v) => set('defaultContractedClasses', Number(v.slice(0, 3)) || 0)} />
           </Field>
         </CardContent>
       </Card>
@@ -83,13 +95,13 @@ function GeneralSection() {
         </CardHeader>
         <CardContent className="grid grid-cols-3 gap-4">
           <Field label="Nota mínima" htmlFor="smin">
-            <Input id="smin" inputMode="decimal" value={form.scoreMin} onChange={(e) => set('scoreMin', num(e.target.value))} />
+            <NumberInput id="smin" decimals value={scale.min} onValueChange={(v) => setScale((x) => ({ ...x, min: v }))} />
           </Field>
           <Field label="Nota máxima" htmlFor="smax">
-            <Input id="smax" inputMode="decimal" value={form.scoreMax} onChange={(e) => set('scoreMax', num(e.target.value))} />
+            <NumberInput id="smax" decimals value={scale.max} onValueChange={(v) => setScale((x) => ({ ...x, max: v }))} />
           </Field>
           <Field label="De a cuánto sube" htmlFor="sstep" hint="0,5 permite notas como 2,5">
-            <Input id="sstep" inputMode="decimal" value={form.scoreStep} onChange={(e) => set('scoreStep', num(e.target.value))} />
+            <NumberInput id="sstep" decimals value={scale.step} onValueChange={(v) => setScale((x) => ({ ...x, step: v }))} />
           </Field>
         </CardContent>
       </Card>
@@ -110,7 +122,7 @@ function GeneralSection() {
             </Select>
           </Field>
           <Field label="Código de país" htmlFor="cc" hint="Se agrega a los celulares que no lo tienen (Uruguay: 598)">
-            <Input id="cc" value={form.countryCode} onChange={(e) => set('countryCode', e.target.value.replace(/\D/g, ''))} />
+            <NumberInput id="cc" value={form.countryCode} onValueChange={(v) => set('countryCode', v.slice(0, 3))} />
           </Field>
         </CardContent>
       </Card>
@@ -307,6 +319,8 @@ function BackupSection() {
   const { settings, saveSettings } = useApp()
   const [info, setInfo] = React.useState<AppInfo | null>(null)
   const [confirmRestore, setConfirmRestore] = React.useState(false)
+  const [keep, setKeep] = React.useState(String(settings.backupKeep))
+  React.useEffect(() => setKeep(String(settings.backupKeep)), [settings.backupKeep])
   React.useEffect(() => {
     void api.appInfo().then(setInfo)
   }, [])
@@ -342,7 +356,7 @@ function BackupSection() {
             </div>
           </Field>
           <Field label="Cantidad de copias a guardar" htmlFor="keep" className="w-60">
-            <Input id="keep" type="number" min={3} value={settings.backupKeep} onChange={(e) => saveSettings({ backupKeep: Math.max(3, Number(e.target.value) || 30) })} />
+            <NumberInput id="keep" value={keep} onValueChange={(v) => setKeep(v.slice(0, 3))} onBlur={() => saveSettings({ backupKeep: Math.max(3, Number(keep) || 30) })} />
           </Field>
           <div className="flex gap-2">
             <Button variant="outline" onClick={run(() => api.backupNow(), 'Respaldo guardado')}>
@@ -452,7 +466,7 @@ export function SettingsPage() {
               key={s.id}
               onClick={() => setSection(s.id)}
               className={cn(
-                'rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                'rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
                 section === s.id && 'bg-accent font-medium text-accent-foreground'
               )}
             >
@@ -460,7 +474,7 @@ export function SettingsPage() {
             </button>
           ))}
         </nav>
-        <div className="min-w-0 flex-1">
+        <div key={section} className="min-w-0 flex-1 animate-enter">
           {section === 'general' && <GeneralSection />}
           {section === 'templates' && <TemplatesSection />}
           {(section === 'eval_items' || section === 'instructors' || section === 'class_types' || section === 'categories') && (

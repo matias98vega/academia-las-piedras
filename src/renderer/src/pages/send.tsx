@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { CheckIcon, ChevronRightIcon, CopyIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon } from 'lucide-react'
 import type { Lesson, StudentDetail, Template } from '@shared/types'
-import { formatDate, normalizePhone } from '@shared/format'
+import { formatDate, formatPhone, normalizePhone, validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
+import { AnimatedHeight } from '@/components/animated-height'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
@@ -73,7 +74,7 @@ export function SendPage() {
   if (!lesson || !detail) return null
   const student = detail.student
   const name = `${student.firstName} ${student.lastName}`
-  const phone = normalizePhone(student.phone, settings.countryCode)
+  const phone = validatePhone(student.phone, settings.countryCode) ? null : normalizePhone(student.phone, settings.countryCode)
 
   async function openWhatsApp() {
     setBusy(true)
@@ -157,7 +158,8 @@ export function SendPage() {
               </Button>
             </div>
           </div>
-          <div className="bg-muted/50 p-5">
+          <AnimatedHeight>
+          <div key={editing ? 'edit' : 'preview'} className="animate-fade bg-muted/50 p-5">
             {editing ? (
               <Textarea
                 className="min-h-96 bg-card font-mono text-[13px]"
@@ -171,6 +173,7 @@ export function SendPage() {
               <WhatsAppPreview text={text} />
             )}
           </div>
+          </AnimatedHeight>
           <div className="border-t px-5 py-3 text-xs text-muted-foreground">
             Los cambios valen solo para este envío. Para cambiar el mensaje de todos, editá la plantilla en Configuración.
           </div>
@@ -186,7 +189,7 @@ export function SendPage() {
               <span>
                 WhatsApp
                 <br />
-                <span className="text-muted-foreground">{student.phone || 'Sin celular'}</span>
+                <span className="text-muted-foreground">{student.phone ? formatPhone(student.phone, settings.countryCode) : 'Sin celular'}</span>
               </span>
               {phone ? <Badge variant="success">Listo</Badge> : <Badge variant="warning">Falta el celular</Badge>}
             </CardContent>

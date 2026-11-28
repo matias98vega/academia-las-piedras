@@ -76,3 +76,78 @@ export function todayIso(): string {
 export function fullName(s: { firstName: string; lastName: string }): string {
   return `${s.firstName} ${s.lastName}`.trim()
 }
+
+// ---------- validaciones de entrada ----------
+
+/** Lo que se puede tipear en una cédula: dígitos, puntos y guion (máximo 8 dígitos). */
+export function sanitizeCiInput(raw: string): string {
+  let digits = 0
+  let out = ''
+  for (const ch of raw) {
+    if (/\d/.test(ch)) {
+      if (digits >= 8) continue
+      digits++
+      out += ch
+    } else if (ch === '.' || ch === '-') out += ch
+  }
+  return out
+}
+
+/** Devuelve el error a mostrar, o null si la cédula es válida. */
+export function validateCi(ci: string): string | null {
+  const d = normalizeCi(ci)
+  if (!d) return 'Falta la cédula.'
+  if (d.length < 7) return 'La cédula tiene que tener 7 u 8 dígitos (incluido el verificador).'
+  if (d.length > 8) return 'La cédula tiene como máximo 8 dígitos.'
+  if (!isValidUyCi(d)) return 'El dígito verificador no coincide. Revisá la cédula.'
+  return null
+}
+
+/** Lo que se puede tipear en un celular: dígitos, espacios, guiones y un "+" al principio. */
+export function sanitizePhoneInput(raw: string): string {
+  const plus = raw.trimStart().startsWith('+')
+  const rest = raw.replace(/[^\d\s-]/g, '').replace(/\s{2,}/g, ' ')
+  const digits = rest.replace(/\D/g, '')
+  if (digits.length > 15) return (plus ? '+' : '') + rest.slice(0, rest.length - (digits.length - 15))
+  return (plus ? '+' : '') + rest.trimStart()
+}
+
+/** Devuelve el error a mostrar, o null si el celular sirve para WhatsApp. Vacío es válido (es opcional). */
+export function validatePhone(phone: string, countryCode = '598'): string | null {
+  if (!phone.trim()) return null
+  const n = normalizePhone(phone, countryCode)
+  if (!n) return 'Número incompleto.'
+  if (countryCode === '598' && n.startsWith('598')) {
+    if (!/^9\d{7}$/.test(n.slice(3))) return 'Tiene que ser un celular uruguayo: 09X XXX XXX.'
+    return null
+  }
+  if (n.length < 10 || n.length > 15) return 'Número internacional inválido.'
+  return null
+}
+
+/** Para mostrar: "59898026977" o "098026977" → "098 026 977"; los extranjeros quedan con "+". */
+export function formatPhone(phone: string, countryCode = '598'): string {
+  const n = normalizePhone(phone, countryCode)
+  if (!n) return phone
+  if (countryCode === '598' && /^5989\d{7}$/.test(n)) {
+    const local = '0' + n.slice(3)
+    return `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`
+  }
+  return '+' + n
+}
+
+/** Filtra lo que se tipea en un campo numérico. */
+export function sanitizeNumberInput(raw: string, decimals: boolean): string {
+  if (!decimals) return raw.replace(/\D/g, '')
+  const cleaned = raw.replace(/[^\d.,]/g, '')
+  const i = cleaned.search(/[.,]/)
+  if (i === -1) return cleaned
+  return cleaned.slice(0, i + 1) + cleaned.slice(i + 1).replace(/[.,]/g, '')
+}
+
+/** "2,5" → 2.5; "" → NaN */
+export function parseNumber(raw: string | number): number {
+  if (typeof raw === 'number') return raw
+  if (!raw.trim()) return NaN
+  return Number(raw.replace(',', '.'))
+}

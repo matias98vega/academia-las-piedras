@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import initSqlJs, { type Database, type SqlValue } from 'sql.js'
-import { DEFAULT_TEMPLATE } from '@shared/message'
+import { DEFAULT_TEMPLATE, LEGACY_DEFAULT_TEMPLATES } from '@shared/message'
 
 export type Row = Record<string, SqlValue>
 
@@ -100,7 +100,11 @@ const MIGRATIONS: ((db: Database) => void)[] = [
       'Doblar a la izq. en calle un sentido',
       'Arranque en repecho'
     ])
-    db.run('INSERT INTO templates (name, body, is_default) VALUES (?, ?, 1)', ['Resumen de clase', DEFAULT_TEMPLATE])
+    db.run('INSERT INTO templates (name, body, is_default) VALUES (?, ?, 1)', ['Resumen de clase', LEGACY_DEFAULT_TEMPLATES[0]])
+  },
+  // v2: plantilla con emojis (solo reemplaza la original si nadie la editó)
+  (db) => {
+    for (const old of LEGACY_DEFAULT_TEMPLATES) db.run('UPDATE templates SET body = ? WHERE body = ?', [DEFAULT_TEMPLATE, old])
   }
 ]
 

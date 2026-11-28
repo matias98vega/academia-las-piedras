@@ -3,14 +3,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
-import { formatCi, formatDate, formatScore } from '@shared/format'
+import { formatCi, formatDate, formatPhone, formatScore } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { PageHeader } from '@/components/layout'
+import { AnimatedHeight } from '@/components/animated-height'
 import { StudentDialog } from '@/components/student-dialog'
 import { Field } from '@/components/field'
+import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -83,6 +85,7 @@ function ScoresTable({ detail, onDelete }: { detail: StudentDetail; onDelete: (l
           <TabsTrigger value="sheet">Como la planilla</TabsTrigger>
         </TabsList>
       </div>
+      <AnimatedHeight>
       <TabsContent value="items">
         <Table>
           <TableHeader>
@@ -155,6 +158,7 @@ function ScoresTable({ detail, onDelete }: { detail: StudentDetail; onDelete: (l
           </TableBody>
         </Table>
       </TabsContent>
+      </AnimatedHeight>
     </Tabs>
   )
 }
@@ -188,7 +192,7 @@ function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; o
             <DialogDescription>Para cuando el alumno contrata más clases.</DialogDescription>
           </DialogHeader>
           <Field label="Cantidad" htmlFor="qty">
-            <Input id="qty" type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+            <NumberInput id="qty" value={qty} onValueChange={(v) => setQty(v.slice(0, 3))} autoFocus />
           </Field>
           <Field label="Nota (opcional)" htmlFor="note">
             <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: pago en efectivo" />
@@ -197,7 +201,9 @@ function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; o
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit">Sumar</Button>
+            <Button type="submit" disabled={!(Number(qty) > 0)}>
+              Sumar
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -208,6 +214,7 @@ function AddClassesDialog({ open, onOpenChange, ci, onDone }: { open: boolean; o
 export function StudentPage() {
   const { ci = '' } = useParams()
   const navigate = useNavigate()
+  const { settings } = useApp()
   const { data: detail, loading, reload } = useAsync(() => api.studentGet(ci), [ci])
   const [editing, setEditing] = React.useState(false)
   const [adding, setAdding] = React.useState(false)
@@ -277,7 +284,7 @@ export function StudentPage() {
         description={
           <span className="flex flex-wrap gap-x-5 gap-y-1">
             <span>CI {formatCi(student.ci)}</span>
-            <span>{student.phone || <span className="text-warning">Sin celular cargado</span>}</span>
+            <span>{student.phone ? formatPhone(student.phone, settings.countryCode) : <span className="text-warning">Sin celular cargado</span>}</span>
             {student.notes && <span className="italic">{student.notes}</span>}
           </span>
         }

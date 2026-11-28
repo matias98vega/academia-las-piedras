@@ -1,12 +1,12 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import type { Student } from '@shared/types'
-import { formatCi, isValidUyCi, normalizeCi, normalizePhone } from '@shared/format'
+import { formatCi, normalizePhone, validateCi, validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { CiInput, NameInput, NumberInput, PhoneInput } from '@/components/inputs'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -32,6 +32,8 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   const [active, setActive] = React.useState(true)
   const [classes, setClasses] = React.useState('')
   const [saving, setSaving] = React.useState(false)
+  const [touched, setTouched] = React.useState<Record<string, boolean>>({})
+  const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }))
 
   React.useEffect(() => {
     if (!open) return
@@ -43,14 +45,22 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
     setNotes(student?.notes ?? '')
     setActive(student?.active ?? true)
     setClasses(String(settings.defaultContractedClasses))
+    setTouched({})
   }, [open, student, catalogs.categories, settings.defaultContractedClasses])
 
-  const ciDigits = normalizeCi(ci)
-  const ciWarning = ciDigits.length >= 7 && !isValidUyCi(ciDigits) ? 'El dígito verificador no coincide. Revisala (se puede guardar igual).' : undefined
-  const waPhone = phone.trim() ? normalizePhone(phone, settings.countryCode) : null
+  const ciError = validateCi(ci)
+  const phoneError = validatePhone(phone, settings.countryCode)
+  const waPhone = phone.trim() && !phoneError ? normalizePhone(phone, settings.countryCode) : null
+  const nameError = !firstName.trim() ? 'Falta el nombre.' : undefined
+  const lastNameError = !lastName.trim() ? 'Falta el apellido.' : undefined
+  const invalid = !!(ciError || phoneError || nameError || lastNameError)
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
+    if (invalid) {
+      setTouched({ ci: true, phone: true, fn: true, ln: true })
+      return
+    }
     setSaving(true)
     try {
       const saved = await api.studentSave(
@@ -86,8 +96,8 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             <DialogDescription>La cédula identifica al alumno y sirve para buscarlo.</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Cédula" htmlFor="ci" error={ciWarning} hint="Con o sin puntos y guion">
-              <Input id="ci" autoFocus value={ci} onChange={(e) => setCi(e.target.value)} onBlur={() => setCi(formatCi(ci))} placeholder="1.234.567-8" required />
+            <Field label="Cédula" htmlFor="ci" error={touched.ci ? ciError : undefined} hint="Con o sin puntos y guion">
+              <CiInput id="ci" autoFocus value={ci} onValueChange={setCi} onBlur={() => touch('ci')} placeholder="1.234.567-8" aria-invalid={!!(touched.ci && ciError)} />
             </Field>
             <Field label="Categoría">
               <Select value={categoryId} onValueChange={setCategoryId}>
@@ -106,18 +116,19 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Nombre" htmlFor="fn">
-              <Input id="fn" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
+            <Field label="Nombre" htmlFor="fn" error={touched.fn ? nameError : undefined}>
+              <NameInput id="fn" value={firstName} onValueChange={setFirstName} onBlur={() => touch('fn')} aria-invalid={!!(touched.fn && nameError)} />
             </Field>
-            <Field label="Apellido" htmlFor="ln">
-              <Input id="ln" value={lastName} onChange={(e) => setLastName(e.target.value)} required />
+            <Field label="Apellido" htmlFor="ln" error={touched.ln ? lastNameError : undefined}>
+              <NameInput id="ln" value={lastName} onValueChange={setLastName} onBlur={() => touch('ln')} aria-invalid={!!(touched.ln && lastNameError)} />
             </Field>
             <Field
               label="Celular (WhatsApp)"
               htmlFor="ph"
-              hint={phone.trim() ? (waPhone ? `Se usará +${waPhone}` : 'Número incompleto') : 'Sin celular no se puede enviar por WhatsApp'}
+              error={touched.phone ? (phoneError ?? undefined) : undefined}
+              hint={waPhone ? `Se usará +${waPhone}` : 'Sin celular no se puede enviar por WhatsApp'}
             >
-              <Input id="ph" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="099 123 456" />
+              <PhoneInput id="ph" value={phone} onValueChange={setPhone} onBlur={() => touch('phone')} placeholder="099 123 456" aria-invalid={!!(touched.phone && phoneError)} />
             </Field>
             {editing ? (
               <Field label="Estado" hint={active ? 'Aparece en la lista principal' : 'Queda archivado'}>
@@ -130,7 +141,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
               </Field>
             ) : (
               <Field label="Clases contratadas" htmlFor="cl" hint="Después se pueden sumar más">
-                <Input id="cl" type="number" min={0} value={classes} onChange={(e) => setClasses(e.target.value)} />
+                <NumberInput id="cl" value={classes} onValueChange={(v) => setClasses(v.slice(0, 3))} />
               </Field>
             )}
             <Field label="Notas internas" className="col-span-2" hint="No se envían al alumno">
@@ -141,7 +152,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || (invalid && Object.keys(touched).length > 0)}>
               {editing ? 'Guardar cambios' : 'Crear alumno'}
             </Button>
           </DialogFooter>

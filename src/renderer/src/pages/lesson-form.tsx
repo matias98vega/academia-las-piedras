@@ -3,12 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChevronRightIcon, CopyIcon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
-import { formatScore, scoreOptions, todayIso } from '@shared/format'
+import { formatScore, parseNumber, scoreOptions, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { Field } from '@/components/field'
+import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -80,6 +81,11 @@ export function LessonFormPage() {
   }, [detail, number, editId])
 
   const duplicate = detail?.lessons.some((l) => l.number === Number(number) && l.id !== editId)
+  const numberError = !number || Number(number) < 1 ? 'Poné un número de clase' : duplicate ? 'Ya hay una clase con ese número' : undefined
+  const hoursValue = parseNumber(hours)
+  const hoursError = !(hoursValue > 0) || hoursValue > 12 ? 'Entre 0,5 y 12' : undefined
+  const dateError = !date ? 'Falta la fecha' : undefined
+  const formInvalid = !!(numberError || hoursError || dateError)
   const missing = items.filter((i) => scores[i.id] === undefined).length
 
   function copyPrevious() {
@@ -99,7 +105,7 @@ export function LessonFormPage() {
         date,
         classTypeId: typeId ? Number(typeId) : null,
         instructorId: instructorId ? Number(instructorId) : null,
-        hours: Number(String(hours).replace(',', '.')) || 0,
+        hours: parseNumber(hours),
         comment,
         // los ítems sin elegir se guardan como "no se practicó"
         scores: items.map((i) => ({ itemId: i.id, score: !scores[i.id] || scores[i.id] === SKIP ? null : Number(scores[i.id]) }))
@@ -141,10 +147,10 @@ export function LessonFormPage() {
           <CardTitle>Datos de la clase</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-5 gap-4">
-          <Field label="N° de clase" htmlFor="num" error={duplicate ? 'Ya hay una clase con ese número' : undefined}>
-            <Input id="num" type="number" min={1} value={number} onChange={(e) => setNumber(e.target.value)} />
+          <Field label="N° de clase" htmlFor="num" error={numberError}>
+            <NumberInput id="num" value={number} onValueChange={(v) => setNumber(v.slice(0, 3))} />
           </Field>
-          <Field label="Fecha" htmlFor="date">
+          <Field label="Fecha" htmlFor="date" error={dateError}>
             <Input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="Tipo">
@@ -179,8 +185,8 @@ export function LessonFormPage() {
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Horas" htmlFor="hrs">
-            <Input id="hrs" inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} />
+          <Field label="Horas" htmlFor="hrs" error={hoursError}>
+            <NumberInput id="hrs" decimals value={hours} onValueChange={(v) => setHours(v.slice(0, 4))} />
           </Field>
         </CardContent>
       </Card>
@@ -244,10 +250,10 @@ export function LessonFormPage() {
         <Button variant="outline" asChild>
           <Link to={`/alumnos/${detail.student.ci}`}>Cancelar</Link>
         </Button>
-        <Button variant="outline" disabled={saving} onClick={() => save(false)}>
+        <Button variant="outline" disabled={saving || formInvalid} onClick={() => save(false)}>
           Guardar sin enviar
         </Button>
-        <Button disabled={saving} onClick={() => save(true)}>
+        <Button disabled={saving || formInvalid} onClick={() => save(true)}>
           Guardar y revisar envío
         </Button>
       </div>

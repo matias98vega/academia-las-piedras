@@ -1,7 +1,7 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
 import type { StudentQuery } from '@shared/api'
-import { normalizeCi } from '@shared/format'
+import { normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildContext, renderTemplate, type ScoreLine } from '@shared/message'
 import {
   CATALOG_KINDS,
@@ -225,8 +225,12 @@ export class Repo {
 
   studentSave(input: StudentInput, originalCi?: string): Student {
     const ci = normalizeCi(input.ci)
-    if (ci.length < 6) throw new Error('La cédula tiene que tener al menos 6 dígitos.')
+    const ciError = validateCi(input.ci)
+    if (ciError) throw new Error(ciError)
     if (!input.firstName.trim() || !input.lastName.trim()) throw new Error('Nombre y apellido son obligatorios.')
+    if (/\d/.test(input.firstName + input.lastName)) throw new Error('El nombre y el apellido no pueden tener números.')
+    const phoneError = validatePhone(input.phone, this.settingsGet().countryCode)
+    if (phoneError) throw new Error(`Celular: ${phoneError}`)
     const orig = originalCi ? normalizeCi(originalCi) : undefined
     if (ci !== orig && this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) {
       throw new Error('Ya hay un alumno con esa cédula.')
@@ -324,7 +328,8 @@ export class Repo {
     const ci = normalizeCi(input.studentCi)
     if (!this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) throw new Error('El alumno no existe.')
     if (!input.date) throw new Error('Falta la fecha.')
-    if (!(input.number > 0)) throw new Error('El número de clase tiene que ser mayor a 0.')
+    if (!Number.isInteger(input.number) || input.number < 1) throw new Error('El número de clase tiene que ser un entero mayor a 0.')
+    if (!(input.hours > 0) || input.hours > 12) throw new Error('Las horas tienen que estar entre 0 y 12.')
     const settings = this.settingsGet()
     for (const sc of input.scores) {
       if (sc.score !== null && (sc.score < settings.scoreMin || sc.score > settings.scoreMax)) {

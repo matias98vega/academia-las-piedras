@@ -36,7 +36,7 @@ function UpdateButton() {
     return (
       <Button
         size="sm"
-        className="w-full"
+        className="w-full animate-enter"
         onClick={() => api.updaterDownload().catch((e) => toast.error(errorMessage(e)))}
       >
         <DownloadIcon /> Actualizar a v{status.version}
@@ -44,14 +44,14 @@ function UpdateButton() {
     )
   if (status.state === 'downloading')
     return (
-      <div className="flex flex-col gap-1.5 rounded-md border p-2.5 text-xs text-muted-foreground">
+      <div className="flex animate-fade flex-col gap-1.5 rounded-md border p-2.5 text-xs text-muted-foreground">
         Descargando actualización… {status.percent}%
         <Progress value={status.percent} />
       </div>
     )
   if (status.state === 'downloaded')
     return (
-      <Button size="sm" className="w-full" onClick={() => api.updaterInstall()}>
+      <Button size="sm" className="w-full animate-enter" onClick={() => api.updaterInstall()}>
         <RefreshCwIcon /> Reiniciar e instalar v{status.version}
       </Button>
     )
@@ -88,6 +88,10 @@ export function Layout() {
   const location = useLocation()
   const [pending, setPending] = React.useState(0)
   const [version, setVersion] = React.useState('')
+  const mainRef = React.useRef<HTMLElement>(null)
+  React.useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 })
+  }, [location.pathname])
 
   React.useEffect(() => {
     void api.pendingSends().then((p) => setPending(p.length))
@@ -120,7 +124,11 @@ export function Layout() {
         >
           <SendIcon className="size-4" />
           Envíos pendientes
-          {pending > 0 && <Badge className="ml-auto">{pending}</Badge>}
+          {pending > 0 && (
+            <Badge key={pending} className="ml-auto animate-fade">
+              {pending}
+            </Badge>
+          )}
         </NavLink>
         <NavItem to="/configuracion" icon={SettingsIcon}>
           Configuración
@@ -133,8 +141,10 @@ export function Layout() {
           </div>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <Outlet />
+      <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+        <div key={location.pathname} className="animate-enter">
+          <Outlet />
+        </div>
       </main>
     </div>
   )
