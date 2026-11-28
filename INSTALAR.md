@@ -35,8 +35,8 @@ La app no manda los mensajes sola: **abre el chat del alumno con el mensaje ya e
 
 ## 5. Actualizaciones
 
-Cuando haya una versión nueva, aparece un botón **"Actualizar a vX.Y.Z"** abajo a la izquierda.
-Se hace clic, se descarga, y después **"Reiniciar e instalar"**. Los datos no se tocan.
+La app descarga sola las versiones nuevas. Cuando una está lista, aparece abajo a la izquierda el botón **"Reiniciar para actualizar"**:
+la app se cierra y en unos segundos se vuelve a abrir actualizada, sin pantallas de instalación. Si no se toca el botón, se actualiza sola al cerrarla. Los datos no se tocan.
 
 La notebook no necesita estar prendida todo el tiempo: la app busca actualizaciones cada vez que se abre (si hay internet).
 

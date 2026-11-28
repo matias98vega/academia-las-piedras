@@ -595,12 +595,15 @@ function UpdatesSection() {
     <Card>
       <CardHeader>
         <CardTitle>Versión {info?.version}</CardTitle>
-        <CardDescription>La app busca versiones nuevas sola al abrirse. Cuando haya una, aparece un botón “Actualizar” abajo a la izquierda.</CardDescription>
+        <CardDescription>
+          La app busca y descarga las versiones nuevas sola. Cuando hay una lista, aparece “Reiniciar para actualizar” abajo a la izquierda: la app se cierra y se
+          vuelve a abrir actualizada, sin instalar nada a mano. Si no se toca, se actualiza al cerrarla.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="text-sm">
           {status.state in text && text[status.state]}
-          {status.state === 'available' && `Hay una versión nueva: v${status.version}.`}
+          {status.state === 'available' && `Hay una versión nueva: v${status.version}. Se está descargando…`}
           {status.state === 'downloading' && (
             <div className="flex flex-col gap-2">
               Descargando… {status.percent}% <Progress value={status.percent} />
@@ -614,8 +617,7 @@ function UpdatesSection() {
           <Button variant="outline" disabled={status.state === 'disabled' || status.state === 'checking'} onClick={() => api.updaterCheck()}>
             <RefreshCwIcon /> Buscar ahora
           </Button>
-          {status.state === 'available' && <Button onClick={() => api.updaterDownload()}>Descargar v{status.version}</Button>}
-          {status.state === 'downloaded' && <Button onClick={() => api.updaterInstall()}>Reiniciar e instalar</Button>}
+          {status.state === 'downloaded' && <Button onClick={() => api.updaterInstall()}>Reiniciar para actualizar</Button>}
         </div>
       </CardContent>
     </Card>

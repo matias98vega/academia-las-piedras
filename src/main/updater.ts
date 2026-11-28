@@ -1,5 +1,7 @@
 // Actualizaciones automáticas desde GitHub Releases.
-// La app busca versiones nuevas al abrir y cada 4 horas; la coordinadora decide cuándo instalar.
+// La app busca versiones nuevas al abrir y cada 4 horas y las descarga sola, en segundo plano.
+// Cuando está lista, aparece "Reiniciar para actualizar": la app se cierra, se actualiza sin mostrar
+// ningún instalador y se vuelve a abrir. Si no se toca el botón, se actualiza sola al cerrar la app.
 
 import { app, BrowserWindow } from 'electron'
 import electronUpdater from 'electron-updater'
@@ -24,7 +26,7 @@ export function initUpdater(): void {
     status = { state: 'disabled', message: 'Las actualizaciones solo funcionan en la app instalada.' }
     return
   }
-  autoUpdater.autoDownload = false
+  autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
 
   autoUpdater.on('checking-for-update', () => {
@@ -58,5 +60,6 @@ export async function downloadUpdate(): Promise<void> {
 }
 
 export function installUpdate(): void {
-  if (status.state === 'downloaded') autoUpdater.quitAndInstall(false, true)
+  // isSilent = true: sin pantallas de instalación; isForceRunAfter = true: vuelve a abrir la app sola
+  if (status.state === 'downloaded') autoUpdater.quitAndInstall(true, true)
 }

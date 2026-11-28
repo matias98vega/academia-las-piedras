@@ -39,28 +39,23 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
 
 function UpdateButton() {
   const status = useUpdater()
-  if (status.state === 'available')
-    return (
-      <Button
-        size="sm"
-        className="w-full animate-enter"
-        onClick={() => api.updaterDownload().catch((e) => toast.error(errorMessage(e)))}
-      >
-        <DownloadIcon /> Actualizar a v{status.version}
-      </Button>
-    )
-  if (status.state === 'downloading')
+  if (status.state === 'available' || status.state === 'downloading')
     return (
       <div className="flex animate-fade flex-col gap-1.5 rounded-md border p-2.5 text-xs text-muted-foreground">
-        Descargando actualización… {status.percent}%
-        <Progress value={status.percent} />
+        <span className="flex items-center gap-1.5">
+          <DownloadIcon className="size-3.5" /> Bajando una versión nueva… {status.state === 'downloading' ? `${status.percent}%` : ''}
+        </span>
+        <Progress value={status.state === 'downloading' ? status.percent : 0} />
       </div>
     )
   if (status.state === 'downloaded')
     return (
-      <Button size="sm" className="w-full animate-enter" onClick={() => api.updaterInstall()}>
-        <RefreshCwIcon /> Reiniciar e instalar v{status.version}
-      </Button>
+      <div className="flex animate-enter flex-col gap-1.5">
+        <Button size="sm" className="w-full" onClick={() => api.updaterInstall().catch((e) => toast.error(errorMessage(e)))}>
+          <RefreshCwIcon /> Reiniciar para actualizar
+        </Button>
+        <span className="px-1 text-center text-[11px] text-muted-foreground">v{status.version} lista · tarda unos segundos</span>
+      </div>
     )
   return null
 }
