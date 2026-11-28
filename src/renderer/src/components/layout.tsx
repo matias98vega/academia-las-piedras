@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { CalendarDaysIcon, DownloadIcon, MonitorIcon, MoonIcon, RefreshCwIcon, SendIcon, SettingsIcon, SunIcon, UsersIcon } from 'lucide-react'
-import { nextOpenDay } from '@shared/agenda'
+import { nextOpenDay, toMinutes } from '@shared/agenda'
 import { todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
@@ -98,10 +98,19 @@ export function Layout() {
 
   React.useEffect(() => {
     void api.pendingSends().then((p) => setPending(p.length))
-    const tomorrow = nextOpenDay(todayIso(), settings.workingHours)
-    void api
-      .appointmentsList({ from: tomorrow, to: tomorrow })
-      .then((l) => setReminders(l.filter((a) => a.status === 'scheduled' && !a.reminderSentAt && a.studentPhone).length))
+    // recordatorios pendientes: los de hoy que todavía no empezaron y los del próximo día hábil
+    const today = todayIso()
+    const next = nextOpenDay(today, settings.workingHours)
+    const now = new Date()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
+    void api.appointmentsList({ from: today, to: next }).then((l) =>
+      setReminders(
+        l.filter(
+          (a) =>
+            (a.date === today ? toMinutes(a.start) > nowMin : a.date === next) && a.status === 'scheduled' && !a.reminderSentAt && a.studentPhone
+        ).length
+      )
+    )
   }, [location.pathname, dataVersion, settings.workingHours])
   React.useEffect(() => {
     void api.appInfo().then((i) => setVersion(i.version))

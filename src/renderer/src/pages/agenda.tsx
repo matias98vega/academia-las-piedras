@@ -175,17 +175,24 @@ function DayView({
 
 function Reminders({ date, today, onSend, version }: { date: string; today: string; onSend: (a: Appointment) => void; version: number }) {
   const [list, setList] = React.useState<Appointment[]>([])
+  const now = useNow()
   React.useEffect(() => {
     void api.appointmentsList({ from: date, to: date }).then((l) => setList(l.filter((a) => a.status === 'scheduled')))
   }, [date, version])
-  const pending = list.filter((a) => !a.reminderSentAt).length
+  const isToday = date === today
+  // hoy: lo que ya empezó no necesita recordatorio
+  const passed = (a: Appointment) => isToday && toMinutes(a.start) <= now.getHours() * 60 + now.getMinutes()
+  const pending = list.filter((a) => !a.reminderSentAt && !passed(a)).length
+  const title = isToday ? 'Recordatorios de hoy' : `Recordatorios para ${date === addDays(today, 1) ? 'mañana' : `el ${dayLabel(date)}`}`
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <BellIcon className="size-4" /> Recordatorios para {date === addDays(today, 1) ? 'mañana' : `el ${dayLabel(date)}`}
+          <BellIcon className="size-4" /> {title}
         </CardTitle>
-        <CardDescription>{list.length === 0 ? 'No hay clases agendadas para ese día.' : pending ? `${pending} sin enviar` : 'Todos enviados'}</CardDescription>
+        <CardDescription>
+          {list.length === 0 ? (isToday ? 'No hay clases agendadas para hoy.' : 'No hay clases agendadas para ese día.') : pending ? `${pending} sin enviar` : 'Nada pendiente'}
+        </CardDescription>
       </CardHeader>
       {list.length > 0 && (
         <CardContent className="flex flex-col">
@@ -200,6 +207,8 @@ function Reminders({ date, today, onSend, version }: { date: string; today: stri
                 <Badge variant="success">
                   <CheckIcon /> Enviado
                 </Badge>
+              ) : passed(a) ? (
+                <span className="text-xs text-muted-foreground">Ya empezó</span>
               ) : (
                 <Button size="sm" variant="outline" disabled={!a.studentPhone} onClick={() => onSend(a)}>
                   {a.studentPhone ? 'Enviar' : 'Sin celular'}
@@ -264,6 +273,7 @@ export function AgendaPage() {
               <MonthCalendar month={month} selected={selected} today={today} counts={counts} hours={settings.workingHours} onSelect={select} onMonthChange={setMonth} />
             </CardContent>
           </Card>
+          <Reminders date={today} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} />
           <Reminders date={nextOpenDay(today, settings.workingHours)} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} />
         </div>
 
