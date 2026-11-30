@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import type { Payment } from '@shared/types'
+import type { Payment, StudentSummary } from '@shared/types'
+import { StudentPicker } from '@/components/agenda/student-picker'
 import { PAYMENT_METHODS } from '@shared/types'
 import { parseNumber, todayIso } from '@shared/format'
 import { formatMoney } from '@shared/message'
@@ -16,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 export interface PaymentTarget {
+  /** Vacío = se elige el alumno en el diálogo. */
   ci: string
   name: string
   /** Saldo actual, para sugerir el monto. */
@@ -29,6 +31,11 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
   const [amount, setAmount] = React.useState('')
   const [method, setMethod] = React.useState(PAYMENT_METHODS[0])
   const [note, setNote] = React.useState('')
+  const [student, setStudent] = React.useState<StudentSummary | null>(null)
+  const pickStudent = !!target && !target.ci
+  const ci = target?.ci || student?.ci || ''
+  const balance = target?.ci ? target.balance : student ? student.charged - student.paid : 0
+  const name = target?.ci ? target.name : student ? `${student.firstName} ${student.lastName}` : ''
 
   React.useEffect(() => {
     if (!target) return
@@ -37,14 +44,20 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
     setAmount(p ? String(p.amount).replace('.', ',') : target.balance > 0 ? String(target.balance).replace('.', ',') : '')
     setMethod(p?.method || PAYMENT_METHODS[0])
     setNote(p?.note ?? '')
+    setStudent(null)
   }, [target])
+
+  // al elegir alumno, sugerir lo que debe
+  React.useEffect(() => {
+    if (student && student.charged - student.paid > 0) setAmount(String(student.charged - student.paid).replace('.', ','))
+  }, [student])
 
   const value = parseNumber(amount)
 
   async function save() {
     if (!target) return
     try {
-      await api.paymentSave({ id: target.payment?.id, studentCi: target.ci, date, amount: value, method, note })
+      await api.paymentSave({ id: target.payment?.id, studentCi: ci, date, amount: value, method, note })
       toast.success(target.payment ? 'Pago actualizado' : `Pago de ${formatMoney(value, settings.currency)} registrado`)
       bump()
       onOpenChange(false)
@@ -60,13 +73,19 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
         <DialogHeader>
           <DialogTitle>{target?.payment ? 'Editar pago' : 'Registrar pago'}</DialogTitle>
           <DialogDescription>
-            {target?.name}
-            {target && target.balance > 0 && !target.payment ? ` · debe ${formatMoney(target.balance, settings.currency)}` : ''}
+            {pickStudent && !student ? 'Buscá al alumno por cédula o nombre.' : name}
+            {name && balance > 0 && !target?.payment ? ` · debe ${formatMoney(balance, settings.currency)}` : ''}
+            {name && student && balance <= 0 ? ' · no tiene deuda' : ''}
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-4">
+          {pickStudent && (
+            <Field label="Alumno" className="col-span-2">
+              <StudentPicker value={student} onChange={setStudent} autoFocus />
+            </Field>
+          )}
           <Field label={`Monto (${settings.currency})`} htmlFor="pay-amount">
-            <NumberInput id="pay-amount" decimals autoFocus value={amount} onValueChange={(v) => setAmount(v.slice(0, 10))} />
+            <NumberInput id="pay-amount" decimals autoFocus={!pickStudent} value={amount} onValueChange={(v) => setAmount(v.slice(0, 10))} />
           </Field>
           <Field label="Fecha">
             <DatePicker value={date} onChange={setDate} />
@@ -93,7 +112,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={save} disabled={!(value > 0) || !date}>
+          <Button onClick={save} disabled={!(value > 0) || !date || !ci}>
             Guardar
           </Button>
         </DialogFooter>

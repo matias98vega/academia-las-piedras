@@ -29,7 +29,15 @@ export function PaymentsPage() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
-      <PageHeader title="Pagos" description="Alumnos con saldo pendiente. Los pagos se registran acá o desde la ficha de cada alumno. Clic derecho para más opciones." />
+      <PageHeader
+        title="Pagos"
+        description="Registrá los pagos de cualquier alumno y seguí quién debe."
+        actions={
+          <Button onClick={() => setTarget({ ci: '', name: '', balance: 0 })}>
+            <PlusIcon /> Registrar pago
+          </Button>
+        }
+      />
       <div className="grid grid-cols-3 gap-4">
         <Card className="gap-1 py-5">
           <CardHeader className="px-5">
@@ -39,12 +47,16 @@ export function PaymentsPage() {
         </Card>
         <Card className="gap-1 py-5">
           <CardHeader className="px-5">
-            <CardDescription>Alumnos con saldo</CardDescription>
+            <CardDescription>Alumnos que deben</CardDescription>
             <CardTitle className="text-2xl">{data.length}</CardTitle>
           </CardHeader>
         </Card>
       </div>
-      <div className="rounded-lg border">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold">Deudores</h2>
+        <p className="text-sm text-muted-foreground">Alumnos que todavía deben parte de sus clases. Clic derecho sobre uno para más opciones.</p>
+      </div>
+      <div className="-mt-3 rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
