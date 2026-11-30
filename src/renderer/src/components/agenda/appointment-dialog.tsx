@@ -84,7 +84,10 @@ export function AppointmentDialog({
     setDate(draft.date ?? '')
     setStart(draft.start ?? '')
     setDuration(String(draft.duration ?? settings.defaultDuration))
-    setInstructorId(draft.instructorId ? String(draft.instructorId) : String(catalogs.instructors.find((i) => i.active)?.id ?? NONE))
+    // en una prueba nueva, "Lo acompaña" arranca sin asignar; en una clase, el primer instructor activo
+    setInstructorId(
+      draft.instructorId ? String(draft.instructorId) : draft.kind === 'exam' ? NONE : String(catalogs.instructors.find((i) => i.active)?.id ?? NONE)
+    )
     setVehicleId(draft.vehicleId ? String(draft.vehicleId) : NONE)
     setTypeId(draft.classTypeId ? String(draft.classTypeId) : String(catalogs.class_types.find((c) => c.active)?.id ?? NONE))
     setExamMode(draft.examMode ?? 'theory_practice')

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon, XIcon } from 'lucide-react'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, ChevronDownIcon, PlusIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment } from '@shared/types'
 import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, toMinutes, weekdayIndex } from '@shared/agenda'
@@ -16,6 +16,7 @@ import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-m
 import { CalendarSearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
+import { AnimatedHeight } from '@/components/animated-height'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -237,8 +238,31 @@ function ExamsCard({ today, version, actions }: { today: string; version: number
   )
 }
 
-function Reminders({ date, today, onSend, version, actions }: { date: string; today: string; onSend: (a: Appointment) => void; version: number; actions: AgendaActions }) {
-  const [list, setList] = React.useState<Appointment[]>([])
+/**
+ * Recordatorios de un día. Se pliegan: en la Agenda se muestra abierto uno a la vez (hoy o el
+ * próximo día hábil) para no ocupar tanto alto; el otro queda como un título con su resumen.
+ */
+function Reminders({
+  date,
+  today,
+  onSend,
+  version,
+  actions,
+  open,
+  onToggle,
+  onPending
+}: {
+  date: string
+  today: string
+  onSend: (a: Appointment) => void
+  version: number
+  actions: AgendaActions
+  open: boolean
+  onToggle: () => void
+  /** Avisa cuántos faltan enviar (para elegir cuál abrir de entrada). */
+  onPending?: (n: number) => void
+}) {
+  const [list, setList] = React.useState<Appointment[] | null>(null)
   const now = useNow()
   React.useEffect(() => {
     void api.appointmentsList({ from: date, to: date }).then((l) => setList(l.filter((a) => a.status === 'scheduled')))
@@ -246,21 +270,30 @@ function Reminders({ date, today, onSend, version, actions }: { date: string; to
   const isToday = date === today
   // hoy: lo que ya empezó no necesita recordatorio
   const passed = (a: Appointment) => isToday && toMinutes(a.start) <= now.getHours() * 60 + now.getMinutes()
-  const pending = list.filter((a) => !a.reminderSentAt && !passed(a)).length
+  const items = list ?? []
+  const pending = items.filter((a) => !a.reminderSentAt && !passed(a)).length
+  React.useEffect(() => {
+    if (list) onPending?.(pending)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, pending])
   const title = isToday ? 'Recordatorios de hoy' : `Recordatorios para ${date === addDays(today, 1) ? 'mañana' : `el ${dayLabel(date)}`}`
   return (
-    <Card className="gap-3">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <BellIcon className="size-4" /> {title}
-        </CardTitle>
-        <CardDescription>
-          {list.length === 0 ? (isToday ? 'No hay clases agendadas para hoy.' : 'No hay clases agendadas para ese día.') : pending ? `${pending} sin enviar` : 'Nada pendiente'}
-        </CardDescription>
-      </CardHeader>
-      {list.length > 0 && (
-        <CardContent className="flex flex-col">
-          {list.map((a) => (
+    <Card className="gap-0 py-0">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl px-6 py-4 text-left transition-colors hover:bg-accent/40">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-center gap-2 leading-none font-semibold">
+            <BellIcon className="size-4" /> {title}
+          </span>
+          <span className="text-sm text-muted-foreground">
+            {items.length === 0 ? (isToday ? 'No hay clases agendadas para hoy.' : 'No hay clases agendadas para ese día.') : pending ? `${pending} sin enviar` : 'Nada pendiente'}
+          </span>
+        </span>
+        <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
+      </button>
+      <AnimatedHeight duration={240}>
+      {open && items.length > 0 && (
+        <CardContent className="flex flex-col pb-4">
+          {items.map((a) => (
             <AppointmentContextMenu key={a.id} a={a} actions={actions}>
             <div className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
               <span className="w-11 text-muted-foreground">{a.start}</span>
@@ -292,6 +325,7 @@ function Reminders({ date, today, onSend, version, actions }: { date: string; to
           ))}
         </CardContent>
       )}
+      </AnimatedHeight>
     </Card>
   )
 }
@@ -307,6 +341,9 @@ export function AgendaPage() {
   const [tick, setTick] = React.useState(0)
   const reload = React.useCallback(() => setTick((t) => t + 1), [])
   const dialogs = useAgendaDialogs(reload)
+  // recordatorios: uno abierto a la vez. De entrada, hoy si quedan por mandar; si no, el próximo día.
+  // undefined = todavía no se decidió; null = los dos cerrados.
+  const [openReminders, setOpenReminders] = React.useState<'today' | 'next' | null | undefined>(undefined)
 
   const select = (iso: string) => {
     setParams({ dia: iso }, { replace: true })
@@ -372,13 +409,24 @@ export function AgendaPage() {
               />
             </CardContent>
           </Card>
-          <Reminders date={today} today={today} version={tick + dataVersion} onSend={(a) => dialogs.sendMessage(a, 'reminder')} actions={dialogs} />
+          <Reminders
+            date={today}
+            today={today}
+            version={tick + dataVersion}
+            onSend={(a) => dialogs.sendMessage(a, 'reminder')}
+            actions={dialogs}
+            open={openReminders === 'today'}
+            onToggle={() => setOpenReminders((o) => (o === 'today' ? null : 'today'))}
+            onPending={(n) => setOpenReminders((o) => (o === undefined ? (n > 0 ? 'today' : 'next') : o))}
+          />
           <Reminders
             date={nextOpenDay(today, settings.workingHours)}
             today={today}
             version={tick + dataVersion}
             onSend={(a) => dialogs.sendMessage(a, 'reminder')}
             actions={dialogs}
+            open={openReminders === 'next'}
+            onToggle={() => setOpenReminders((o) => (o === 'next' ? null : 'next'))}
           />
           <ExamsCard today={today} version={tick + dataVersion} actions={dialogs} />
         </div>

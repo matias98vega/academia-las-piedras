@@ -92,6 +92,15 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async templateDelete(id) {
       repo.templateDelete(id)
     },
+    async templateReset(id) {
+      return repo.templateReset(id)
+    },
+    async undo() {
+      store.undo()
+      repo.onDbReplaced() // la conexión es nueva: hay que volver a registrar la función de búsqueda
+      // que todas las pantallas vuelvan a cargar los datos (igual que al restaurar un respaldo)
+      for (const bw of BrowserWindow.getAllWindows()) bw.webContents.send(IPC_DATA_RESET)
+    },
 
     async messageBuild(lessonId, templateId) {
       return repo.messageBuild(lessonId, templateId)

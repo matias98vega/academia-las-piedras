@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, shell, dialog } from 'electron'
-import { API_METHODS, IPC_INVOKE, type Api } from '@shared/api'
+import { API_METHODS, IPC_INVOKE, UNDOABLE_METHODS, type Api } from '@shared/api'
 import { Store } from './db'
 import { Repo } from './repo'
 import { createApi } from './api'
@@ -88,7 +88,12 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC_INVOKE, async (_e, method: keyof Api, args: unknown[]) => {
     if (!API_METHODS.includes(method)) throw new Error(`Método desconocido: ${String(method)}`)
     const fn = api[method] as (...a: unknown[]) => Promise<unknown>
-    return fn(...(args ?? []))
+    // los borrados guardan una copia antes, para poder "Deshacer" desde el aviso
+    if (!UNDOABLE_METHODS.includes(method)) return fn(...(args ?? []))
+    const before = store.checkpoint()
+    const result = await fn(...(args ?? []))
+    store.setUndo(before)
+    return result
   })
 
   // respaldo diario al abrir

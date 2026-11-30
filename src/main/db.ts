@@ -233,20 +233,33 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
       ALTER TABLE appointments ADD COLUMN exam_failed_part TEXT;
     `)
     db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Felicitación', ?, 1, 'exam_passed')", [DEFAULT_EXAM_PASSED_TEMPLATE])
+  },
+  // v8: plantillas de fábrica (no se borran, se restablecen): la primera de cada tipo
+  (db) => {
+    db.exec(`
+      ALTER TABLE templates ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0;
+      UPDATE templates SET builtin = 1 WHERE id IN (SELECT MIN(id) FROM templates GROUP BY kind);
+    `)
   }
 ]
 
 export class Store {
+  /** Cantidad de escrituras hechas (para saber si se puede deshacer). */
+  private writes = 0
+  /** Copia de la base antes del último borrado, para "Deshacer". */
+  private undoPoint: { bytes: Uint8Array; after: number } | null = null
+
   private constructor(
     public db: Database,
-    public readonly file: string
+    public readonly file: string,
+    private readonly SQL: Awaited<ReturnType<typeof initSqlJs>>
   ) {}
 
   static async open(file: string, wasmPath: string): Promise<Store> {
     const SQL = await initSqlJs({ locateFile: () => wasmPath })
     const exists = fs.existsSync(file)
     const db = exists ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database()
-    const store = new Store(db, file)
+    const store = new Store(db, file, SQL)
     store.migrate()
     store.save()
     return store
@@ -280,7 +293,43 @@ export class Store {
   }
 
   run(sql: string, params: SqlValue[] = []): void {
+    this.writes++
     this.db.run(sql, params)
+  }
+
+  // ---------- Deshacer el último borrado ----------
+  // Antes de borrar se guarda una copia de la base. "Deshacer" la vuelve a poner, pero solo si
+  // después del borrado no hubo ninguna otra escritura (así nunca se pierde un cambio posterior).
+
+  /** Guarda el punto al que se vuelve con undo(). Llamar justo antes de borrar. */
+  checkpoint(): Uint8Array {
+    const bytes = this.db.export()
+    this.db.run('PRAGMA foreign_keys = ON') // export() las apaga
+    return bytes
+  }
+
+  /** Después de borrar: deja disponible el "Deshacer" para ese borrado. */
+  setUndo(bytes: Uint8Array): void {
+    this.undoPoint = { bytes, after: this.writes }
+  }
+
+  canUndo(): boolean {
+    return !!this.undoPoint && this.undoPoint.after === this.writes
+  }
+
+  undo(): void {
+    if (!this.undoPoint) throw new Error('No hay nada para deshacer.')
+    if (!this.canUndo()) {
+      this.undoPoint = null
+      throw new Error('Ya hubo otros cambios después del borrado: no se puede deshacer.')
+    }
+    const bytes = this.undoPoint.bytes
+    this.undoPoint = null
+    this.db.close()
+    this.db = new this.SQL.Database(bytes)
+    this.db.run('PRAGMA foreign_keys = ON')
+    this.writes++
+    this.save()
   }
 
   lastId(): number {
@@ -289,6 +338,7 @@ export class Store {
 
   /** Ejecuta fn dentro de una transacción y guarda en disco al terminar. */
   transaction<T>(fn: () => T, persist = true): T {
+    this.writes++
     this.db.run('BEGIN')
     try {
       const result = fn()

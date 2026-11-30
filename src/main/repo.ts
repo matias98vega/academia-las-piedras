@@ -2,7 +2,7 @@
 
 import type { StudentQuery } from '@shared/api'
 import { normalizeCi, validateCi, validatePhone } from '@shared/format'
-import { buildAppointmentContext, buildContext, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
+import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
 import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry } from '@shared/agenda'
 import {
   CATALOG_KINDS,
@@ -462,7 +462,25 @@ export class Repo {
   templatesList(kind: TemplateKind = 'lesson'): Template[] {
     return this.s
       .all<Row>('SELECT * FROM templates WHERE kind = ? ORDER BY is_default DESC, name', [kind])
-      .map((r) => ({ id: Number(r.id), kind: String(r.kind) as TemplateKind, name: String(r.name), body: String(r.body), isDefault: !!r.is_default }))
+      .map((r) => ({
+        id: Number(r.id),
+        kind: String(r.kind) as TemplateKind,
+        name: String(r.name),
+        body: String(r.body),
+        isDefault: !!r.is_default,
+        builtin: !!r.builtin
+      }))
+  }
+
+  /** Vuelve una plantilla de fábrica a su nombre y texto originales. */
+  templateReset(id: number): Template {
+    const row = this.s.get<{ kind: string; builtin: number }>('SELECT kind, builtin FROM templates WHERE id = ?', [id])
+    if (!row) throw new Error('La plantilla no existe.')
+    if (!row.builtin) throw new Error('Solo se pueden restablecer las plantillas que vienen con la app.')
+    const kind = row.kind as TemplateKind
+    const factory = FACTORY_TEMPLATES[kind]
+    this.s.transaction(() => this.s.run('UPDATE templates SET name = ?, body = ? WHERE id = ?', [factory.name, factory.body, id]))
+    return this.templatesList(kind).find((t) => t.id === id)!
   }
 
   templateSave(t: { id?: number; kind: TemplateKind; name: string; body: string; isDefault: boolean }): Template {
@@ -482,8 +500,9 @@ export class Repo {
   }
 
   templateDelete(id: number): void {
-    const row = this.s.get<{ kind: string }>('SELECT kind FROM templates WHERE id = ?', [id])
+    const row = this.s.get<{ kind: string; builtin: number }>('SELECT kind, builtin FROM templates WHERE id = ?', [id])
     if (!row) return
+    if (row.builtin) throw new Error('Esta plantilla viene con la app: no se puede borrar, pero se puede restablecer.')
     const kind = row.kind as TemplateKind
     if (this.templatesList(kind).length <= 1) throw new Error('Tiene que quedar al menos una plantilla de este tipo.')
     this.s.transaction(() => this.s.run('DELETE FROM templates WHERE id = ?', [id]))
@@ -539,7 +558,8 @@ export class Repo {
       category: lesson.categoryName ?? '',
       instructor: lesson.instructorName ?? '',
       hours: lesson.hours,
-      comment: lesson.comment,
+      // apagado: el comentario es de uso interno y no va en el mensaje
+      comment: settings.shareInstructorComment ? lesson.comment : '',
       lessonsDone,
       classesContracted: course?.contracted ?? detail.classesContracted,
       scoreMax: settings.scoreMax,

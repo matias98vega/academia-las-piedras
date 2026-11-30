@@ -3,6 +3,8 @@ import { BellIcon, FileBadgeIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucid
 import { daysBetween } from '@shared/agenda'
 import { formatDate, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { Button } from '@/components/ui/button'
@@ -20,6 +22,7 @@ export function PermitSection({ detail, course }: StudentSectionProps) {
   const { data: permits = [], reload } = useAsync(() => api.permitsList(ci), [ci])
   const [editing, setEditing] = React.useState(false)
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
+  const [confirm, confirmElement] = useConfirm()
   const categoryId = course?.categoryId || detail.student.categoryId || null
   const permit = permits.find((p) => p.categoryId === categoryId) ?? (detail.courses.length <= 1 ? permits[0] : undefined) ?? null
   const days = permit ? daysBetween(todayIso(), permit.expires) : null
@@ -63,7 +66,9 @@ export function PermitSection({ detail, course }: StudentSectionProps) {
                 className="ml-auto size-7"
                 aria-label="Quitar permiso"
                 onClick={async () => {
+                  if (!(await confirm({ title: `¿Quitar el permiso de la categoría ${permit.categoryName}?`, description: 'La app deja de avisar cuando esté por vencer.', action: 'Quitar' }))) return
                   await api.permitDelete(ci, permit.categoryId)
+                  notifyDeleted('Permiso quitado')
                   bump()
                   reload()
                 }}
@@ -78,6 +83,7 @@ export function PermitSection({ detail, course }: StudentSectionProps) {
       </CardContent>
       <PermitDialog open={editing} onOpenChange={setEditing} ci={ci} courses={detail.courses} defaultCategory={categoryId} permit={permit} onSaved={reload} />
       <StudentMessageDialog target={msg} onOpenChange={(o) => !o && setMsg(null)} onSent={reload} />
+      {confirmElement}
     </Card>
   )
 }

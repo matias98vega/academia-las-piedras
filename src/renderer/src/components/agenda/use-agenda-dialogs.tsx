@@ -2,6 +2,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import type { Appointment, AppointmentInput, AppointmentStatus } from '@shared/types'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import {
@@ -153,7 +154,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
               onClick={async () => {
                 if (!toDelete) return
                 await api.appointmentDelete(toDelete.id)
-                toast.success('Turno eliminado')
+                notifyDeleted('Turno eliminado')
                 setToDelete(null)
                 changed()
               }}

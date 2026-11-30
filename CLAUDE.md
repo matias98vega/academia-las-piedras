@@ -44,10 +44,13 @@ tests/          vitest: repo.test.ts (base en memoria) y format.test.ts
 ## Convenciones
 
 - **Agregar un método de datos**: implementarlo en `Repo` (`src/main/repo.ts`), declararlo en la interfaz `Api` y en `API_METHODS` (`src/shared/api.ts`), conectarlo en `src/main/api.ts`. El renderer lo llama con `api.metodo(...)`.
-- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 7). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
+- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 8). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
 - **Módulos**: cada `AppModule` aporta entradas de menú (con badge), rutas, secciones de configuración, tarjetas en la ficha del alumno y tipos de plantilla. Para saber si está prendido: `useModuleEnabled` de `modules/enabled.ts` (está separado para evitar ciclos de import).
 - **Validaciones**: CI con pesos 2,9,8,7,6,3,4; celular uruguayo `09X XXX XXX`, se guarda con código `598`. Los inputs no aceptan letras donde no corresponde.
 - Estilo visual shadcn, transiciones suaves, nada de alerts del navegador (usar diálogos y toasts de sonner).
+- **Borrar**: todo borrado pasa por `UNDOABLE_METHODS` (`src/shared/api.ts`): antes se guarda una copia de la base y el aviso trae "Deshacer" (`notifyDeleted` en `lib/undo.ts`), que la restaura solo si no hubo otra escritura después (`Store.undo`). Lo importante pide confirmación con `useConfirm` (`components/confirm.tsx`). Un método nuevo que borre o pise datos va en esa lista.
+- **Plantillas de fábrica** (`builtin`, una por tipo, textos en `FACTORY_TEMPLATES`): no se borran, se restablecen. Las que crea la academia sí se borran.
+- **Comentario del instructor**: por defecto es de uso interno (`shareInstructorComment` apagado) y `{comentario}` queda vacío en el mensaje.
 
 ## Comandos
 

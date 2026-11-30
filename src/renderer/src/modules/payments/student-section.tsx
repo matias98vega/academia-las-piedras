@@ -3,6 +3,8 @@ import { BellIcon, PencilIcon, PlusIcon, Trash2Icon, WalletIcon } from 'lucide-r
 import { formatDate } from '@shared/format'
 import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { cn } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
@@ -21,6 +23,7 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
   const { data: payments = [], reload } = useAsync(() => api.paymentsList(ci), [ci])
   const [target, setTarget] = React.useState<PaymentTarget | null>(null)
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
+  const [confirm, confirmElement] = useConfirm()
 
   const charged = detail.packages.reduce((a, p) => a + (p.price ?? 0), 0)
   const paid = payments.reduce((a, p) => a + p.amount, 0)
@@ -84,7 +87,9 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
                   className="size-7"
                   aria-label="Borrar pago"
                   onClick={async () => {
+                    if (!(await confirm({ title: `¿Borrar el pago de ${money(p.amount)} del ${formatDate(p.date)}?`, description: 'Lo que debe el alumno vuelve a subir.' }))) return
                     await api.paymentDelete(p.id)
+                    notifyDeleted('Pago borrado')
                     bump()
                     reload()
                   }}
@@ -97,6 +102,7 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
           {!payments.length && <p className="text-sm text-muted-foreground">Todavía no hay pagos registrados.</p>}
         </div>
       </CardContent>
+      {confirmElement}
       <PaymentDialog
         target={target}
         onOpenChange={(o) => !o && setTarget(null)}

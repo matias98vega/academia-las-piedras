@@ -244,6 +244,45 @@ describe('pruebas y vehículos', () => {
     expect(repo.examSetResult(second.id, null).status).toBe('scheduled')
   })
 
+  it('plantillas de fábrica: no se borran, se restablecen; las nuevas sí se borran', () => {
+    const [factory] = repo.templatesList('lesson')
+    expect(factory.builtin).toBe(true)
+    expect(() => repo.templateDelete(factory.id)).toThrow()
+    repo.templateSave({ ...factory, body: 'Hola {nombre}' })
+    expect(repo.templateReset(factory.id).body).toContain('Te compartimos el resumen de tu clase')
+    const mine = repo.templateSave({ kind: 'lesson', name: 'Corta', body: 'Hola {nombre}', isDefault: false })
+    expect(mine.builtin).toBe(false)
+    repo.templateDelete(mine.id)
+    expect(repo.templatesList('lesson').some((t) => t.id === mine.id)).toBe(false)
+  })
+
+  it('deshacer un borrado solo si no hubo otros cambios después', async () => {
+    addStudent()
+    const store = (repo as unknown as { s: Store }).s
+    const before = store.checkpoint()
+    repo.studentDelete('45123370')
+    store.setUndo(before)
+    expect(store.canUndo()).toBe(true)
+    store.undo()
+    repo.onDbReplaced()
+    expect(repo.studentGet('45123370')).not.toBeNull()
+    // con un cambio en el medio ya no se puede
+    const again = store.checkpoint()
+    repo.studentDelete('45123370')
+    store.setUndo(again)
+    repo.settingsSet({ academyName: 'Otra' })
+    expect(() => store.undo()).toThrow()
+    expect(repo.studentGet('45123370')).toBeNull()
+  })
+
+  it('el comentario del instructor es interno salvo que se active', () => {
+    addStudent()
+    const id = repo.lessonSave({ studentCi: '45123370', number: 1, date: '2026-11-20', categoryId: 1, classTypeId: 1, instructorId: 1, hours: 1, comment: 'Solo para la academia', scores: [] })
+    expect(repo.messageBuild(id)).not.toContain('Solo para la academia')
+    repo.settingsSet({ shareInstructorComment: true })
+    expect(repo.messageBuild(id)).toContain('Solo para la academia')
+  })
+
   it('los vehículos de fábrica quedan asociados a sus categorías', () => {
     const cats = Object.fromEntries(repo.catalogList('categories').map((c) => [c.name, c.id]))
     const v = Object.fromEntries(repo.catalogList('vehicles').map((x) => [x.name, x.categoryIds]))

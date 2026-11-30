@@ -9,12 +9,15 @@ import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { useConfirm } from '@/components/confirm'
+import { notifyDeleted } from '@/lib/undo'
 
 function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem; kind: CatalogKind; first: boolean; last: boolean; onMove: (dir: -1 | 1) => void; onChanged: () => void }) {
   const [name, setName] = React.useState(item.name)
   React.useEffect(() => setName(item.name), [item.name])
 
   const { catalogs } = useApp()
+  const [confirm, confirmElement] = useConfirm()
   async function save(patch: Partial<CatalogItem>) {
     try {
       await api.catalogSave(kind, { id: item.id, name: patch.name ?? item.name, active: patch.active ?? item.active, categoryIds: patch.categoryIds })
@@ -26,9 +29,10 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
   }
 
   async function remove() {
+    if (!(await confirm({ title: `¿Eliminar «${item.name}»?`, description: 'Si ya se usó en clases o turnos guardados, queda desactivado en lugar de borrarse.' }))) return
     try {
       const r = await api.catalogDelete(kind, item.id)
-      toast.success(r === 'deleted' ? 'Eliminado' : 'Ya se usó en datos guardados, así que quedó desactivado en lugar de borrarse.')
+      notifyDeleted(r === 'deleted' ? `«${item.name}» eliminado` : 'Ya se usó en datos guardados, así que quedó desactivado en lugar de borrarse.')
       onChanged()
     } catch (e) {
       toast.error(errorMessage(e))
@@ -42,6 +46,7 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
 
   return (
     <div className={cn('flex flex-col gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
+    {confirmElement}
     <div className="flex items-center gap-2">
       <div className="flex flex-col">
         <Hint label="Subir en la lista" side="left">

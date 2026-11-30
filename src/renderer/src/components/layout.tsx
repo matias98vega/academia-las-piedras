@@ -155,7 +155,7 @@ function UpdateButton() {
 }
 
 export function Layout() {
-  const { settings, dataVersion } = useApp()
+  const { settings, dataVersion, resetVersion } = useApp()
   const location = useLocation()
   const [pending, setPending] = React.useState(0)
 
@@ -255,7 +255,7 @@ export function Layout() {
             </div>
           </aside>
           <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
-            <div key={location.pathname} className="animate-enter">
+            <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
               <Outlet />
             </div>
           </main>

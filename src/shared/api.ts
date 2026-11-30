@@ -66,6 +66,8 @@ export interface Api {
   templatesList(kind?: TemplateKind): Promise<Template[]>
   templateSave(t: { id?: number; kind: TemplateKind; name: string; body: string; isDefault: boolean }): Promise<Template>
   templateDelete(id: number): Promise<void>
+  /** Vuelve una plantilla de fábrica a su texto original. */
+  templateReset(id: number): Promise<Template>
 
   messageBuild(lessonId: number, templateId?: number): Promise<string>
   pendingSends(): Promise<PendingSend[]>
@@ -119,6 +121,9 @@ export interface Api {
   updaterCheck(): Promise<void>
   updaterDownload(): Promise<void>
   updaterInstall(): Promise<void>
+
+  /** Deshace el último borrado (si después no hubo otros cambios). */
+  undo(): Promise<void>
 }
 
 export type ApiMethod = keyof Api
@@ -144,6 +149,7 @@ export const API_METHODS: ApiMethod[] = [
   'templatesList',
   'templateSave',
   'templateDelete',
+  'templateReset',
   'messageBuild',
   'pendingSends',
   'sendWhatsApp',
@@ -187,9 +193,24 @@ export const API_METHODS: ApiMethod[] = [
   'updaterStatus',
   'updaterCheck',
   'updaterDownload',
-  'updaterInstall'
+  'updaterInstall',
+  'undo'
 ]
 
 export const IPC_INVOKE = 'api:invoke'
 export const IPC_UPDATER_EVENT = 'updater:status'
 export const IPC_DATA_RESET = 'data:reset'
+
+/** Métodos que borran o pisan datos: antes se guarda una copia para poder "Deshacer". */
+export const UNDOABLE_METHODS: ApiMethod[] = [
+  'catalogDelete',
+  'studentDelete',
+  'packageDelete',
+  'lessonDelete',
+  'templateDelete',
+  'templateReset',
+  'appointmentDelete',
+  'paymentDelete',
+  'permitDelete',
+  'pricePackageDelete'
+]

@@ -7,6 +7,7 @@ import { EXAM_MODE_LABELS } from '@shared/types'
 import { endTime, longDayLabel } from '@shared/agenda'
 import { formatCi, formatPhone, formatDate, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Badge } from '@/components/ui/badge'
@@ -87,7 +88,7 @@ export function AppointmentDetails({
   async function remove() {
     if (!a) return
     await api.appointmentDelete(a.id)
-    toast.success('Turno eliminado')
+    notifyDeleted('Turno eliminado')
     bump()
     onChanged()
     onOpenChange(false)

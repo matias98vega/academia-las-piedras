@@ -19,6 +19,8 @@ interface AppContextValue {
   refreshCatalogs: () => Promise<void>
   /** Cambia cuando se restaura un respaldo: las pantallas recargan sus datos. */
   dataVersion: number
+  /** Sube cuando la base se reemplaza entera (deshacer, restaurar respaldo): las pantallas se vuelven a armar. */
+  resetVersion: number
   /** Avisar que cambiaron turnos/clases para refrescar contadores (barra lateral, calendario). */
   bump: () => void
   ready: boolean
@@ -37,6 +39,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = React.useState<Settings>(DEFAULT_SETTINGS)
   const [catalogs, setCatalogs] = React.useState<Catalogs>(EMPTY)
   const [dataVersion, setDataVersion] = React.useState(0)
+  const [resetVersion, setResetVersion] = React.useState(0)
   const [ready, setReady] = React.useState(false)
 
   const refreshCatalogs = React.useCallback(async () => {
@@ -57,6 +60,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return window.bridge.onDataReset(() => {
       void load()
       setDataVersion((v) => v + 1)
+      setResetVersion((v) => v + 1)
     })
   }, [load])
 
@@ -77,7 +81,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   return (
-    <AppContext.Provider value={{ settings, saveSettings, catalogs, refreshCatalogs, dataVersion, bump, ready }}>{children}</AppContext.Provider>
+    <AppContext.Provider value={{ settings, saveSettings, catalogs, refreshCatalogs, dataVersion, resetVersion, bump, ready }}>{children}</AppContext.Provider>
   )
 }
 

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { FolderOpenIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
+import { FolderOpenIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import type { AppInfo, Settings, Template } from '@shared/types'
 import { buildAppointmentContext, buildContext, renderTemplate, TEMPLATE_KINDS, unknownVariablesFor } from '@shared/message'
 import type { TemplateKind, WorkDay } from '@shared/types'
@@ -10,6 +10,8 @@ import { useModules, useTemplateKinds } from '@/modules'
 import { MODULE_IDS, MODULE_INFO } from '@shared/types'
 import { parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useUpdater } from '@/hooks/use-updater'
@@ -171,6 +173,19 @@ function GeneralSection() {
           <Field label="Código de país" htmlFor="cc" hint="Se agrega a los celulares que no lo tienen (Uruguay: 598)">
             <NumberInput id="cc" value={form.countryCode} onValueChange={(v) => set('countryCode', v.slice(0, 3))} />
           </Field>
+          <Field
+            label="Comentario del instructor"
+            hint={
+              form.shareInstructorComment
+                ? 'Va en el resumen de la clase que se le manda al alumno.'
+                : 'Queda para uso interno: se ve en la ficha, pero no se manda al alumno.'
+            }
+          >
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={form.shareInstructorComment} onCheckedChange={(v) => set('shareInstructorComment', v)} />
+              {form.shareInstructorComment ? 'Se manda al alumno' : 'Solo uso interno'}
+            </label>
+          </Field>
         </CardContent>
       </Card>
       <Card>
@@ -224,6 +239,7 @@ const SAMPLE = buildContext({
 
 const SAMPLE_PAYMENT = { nombre: 'Lucía', apellido: 'Fernández', saldo: '$ 2.400', total: '$ 12.000', pagado: '$ 9.600' }
 const SAMPLE_PERMIT = { nombre: 'Lucía', apellido: 'Fernández', categoria: 'A', vence: '07/12/2026', cuando_vence: 'vence en 9 días' }
+const SAMPLE_PASSED = { nombre: 'Lucía', apellido: 'Fernández', categoria: 'A', fecha: '28/11/2026' }
 
 const SAMPLE_APPOINTMENT = buildAppointmentContext(
   { date: '2026-11-29', start: '10:00', duration: 60, instructorName: 'Enzo', vehicleName: 'Auto', classTypeName: 'Normal', categoryName: 'A', notes: '', firstName: 'Lucía', lastName: 'Fernández' },
@@ -237,9 +253,9 @@ function TemplatesSection() {
   return (
     <div className="flex flex-col gap-4">
       <Tabs value={kind} onValueChange={(v) => setKind(v as TemplateKind)}>
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           {kinds.map((k) => (
-            <TabsTrigger key={k} value={k}>
+            <TabsTrigger key={k} value={k} className="flex-none">
               {TEMPLATE_KINDS[k].label}
             </TabsTrigger>
           ))}
@@ -261,6 +277,7 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
   const [body, setBody] = React.useState('')
   const [isDefault, setIsDefault] = React.useState(false)
   const ref = React.useRef<HTMLTextAreaElement>(null)
+  const [confirm, confirmElement] = useConfirm()
 
   const load = React.useCallback(async () => {
     const t = await api.templatesList(kind)
@@ -314,22 +331,54 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
 
   async function remove() {
     if (typeof selected !== 'number') return
+    if (!(await confirm({ title: `¿Eliminar la plantilla «${name}»?` }))) return
     try {
       await api.templateDelete(selected)
       const t = await load()
       if (t[0]) pick(t[0])
-      toast.success('Plantilla eliminada')
+      notifyDeleted('Plantilla eliminada')
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  /** Las plantillas que vienen con la app no se borran: se vuelven a su texto original. */
+  async function reset() {
+    if (typeof selected !== 'number') return
+    const ok = await confirm({
+      title: '¿Restablecer la plantilla original?',
+      description: 'Se pierden los cambios que le hicieron a esta plantilla y vuelve al texto que trae la app.',
+      action: 'Restablecer'
+    })
+    if (!ok) return
+    try {
+      const t = await api.templateReset(selected)
+      await load()
+      pick(t)
+      notifyDeleted('Plantilla restablecida')
     } catch (e) {
       toast.error(errorMessage(e))
     }
   }
 
   const unknown = unknownVariablesFor(kind, body)
-  const sample = kind === 'lesson' ? SAMPLE : kind === 'payment' ? SAMPLE_PAYMENT : kind === 'permit' ? SAMPLE_PERMIT : SAMPLE_APPOINTMENT
+  const sample =
+    kind === 'lesson'
+      ? // si el comentario es de uso interno, la vista previa lo muestra como le llega al alumno: sin él
+        { ...SAMPLE, comentario: settings.shareInstructorComment ? SAMPLE.comentario : '' }
+      : kind === 'payment'
+        ? SAMPLE_PAYMENT
+        : kind === 'permit'
+          ? SAMPLE_PERMIT
+          : kind === 'exam_passed'
+            ? SAMPLE_PASSED
+            : SAMPLE_APPOINTMENT
   const preview = renderTemplate(body, { ...sample, academia: settings.academyName })
+  const builtin = typeof selected === 'number' && !!list.find((t) => t.id === selected)?.builtin
 
   return (
     <div className="flex flex-col gap-4">
+      {confirmElement}
       <div className="flex flex-wrap items-center gap-2">
         {list.map((t) => (
           <Button key={t.id} variant={selected === t.id ? 'secondary' : 'ghost'} size="sm" onClick={() => pick(t)}>
@@ -369,11 +418,18 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
                 <Switch checked={isDefault} onCheckedChange={setIsDefault} /> Usar por defecto
               </label>
               <div className="flex gap-2">
-                {typeof selected === 'number' && (
-                  <Button variant="ghost" onClick={remove}>
-                    <Trash2Icon /> Eliminar
-                  </Button>
-                )}
+                {typeof selected === 'number' &&
+                  (builtin ? (
+                    <Hint label="Viene con la app: no se puede borrar, pero se puede volver a su texto original">
+                      <Button variant="ghost" onClick={reset}>
+                        <RotateCcwIcon /> Restablecer
+                      </Button>
+                    </Hint>
+                  ) : (
+                    <Button variant="ghost" onClick={remove}>
+                      <Trash2Icon /> Eliminar
+                    </Button>
+                  ))}
                 <Button onClick={save}>Guardar plantilla</Button>
               </div>
             </div>

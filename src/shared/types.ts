@@ -56,6 +56,8 @@ export interface Settings {
   defaultDuration: number // minutos
   agendaStep: number // minutos entre horarios posibles
   showCopyButton: boolean // botón "Copiar texto" junto a "Abrir chat de WhatsApp"
+  /** Si el comentario del instructor va en el resumen al alumno. Apagado = queda para uso interno. */
+  shareInstructorComment: boolean
   modules: Record<ModuleId, boolean>
   permitDays: number // validez del permiso desde el certificado médico
   permitWarnDays: number // avisar cuando falten estos días
@@ -86,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultDuration: 60,
   agendaStep: 30,
   showCopyButton: false,
+  shareInstructorComment: false,
   modules: { agenda: true, permits: true, payments: true },
   permitDays: 180,
   permitWarnDays: 20,
@@ -269,6 +272,8 @@ export interface Template {
   name: string
   body: string
   isDefault: boolean
+  /** Viene con la app: no se puede borrar, solo restablecer. */
+  builtin: boolean
 }
 
 export type AppointmentStatus = 'scheduled' | 'done' | 'cancelled'

@@ -4,6 +4,8 @@ import { PlusIcon, Trash2Icon } from 'lucide-react'
 import type { PricePackage } from '@shared/types'
 import { parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { NumberInput } from '@/components/inputs'
@@ -19,6 +21,7 @@ function Row({ pkg, onChanged }: { pkg: PricePackage; onChanged: () => void }) {
   const [name, setName] = React.useState(pkg.name)
   const [qty, setQty] = React.useState(String(pkg.quantity))
   const [price, setPrice] = React.useState(String(pkg.price).replace('.', ','))
+  const [confirm, confirmElement] = useConfirm()
   React.useEffect(() => {
     setName(pkg.name)
     setQty(String(pkg.quantity))
@@ -71,7 +74,9 @@ function Row({ pkg, onChanged }: { pkg: PricePackage; onChanged: () => void }) {
             size="icon"
             aria-label={`Borrar ${pkg.name}`}
             onClick={async () => {
+              if (!(await confirm({ title: `¿Borrar el paquete «${pkg.name}»?`, description: 'Las clases que ya se vendieron con este paquete no cambian.' }))) return
               await api.pricePackageDelete(pkg.id)
+              notifyDeleted('Paquete borrado')
               bump()
               onChanged()
             }}
@@ -79,6 +84,7 @@ function Row({ pkg, onChanged }: { pkg: PricePackage; onChanged: () => void }) {
             <Trash2Icon />
           </Button>
         </Hint>
+        {confirmElement}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         Para:

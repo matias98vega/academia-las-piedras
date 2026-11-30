@@ -303,6 +303,17 @@ Fue un gusto acompañarte en el camino. ¡Manejá con cuidado! 🙌
 
 TEMPLATE_KINDS.exam_passed = { label: 'Felicitación por aprobar', description: 'Se manda cuando el alumno aprueba la prueba de manejo.', variables: EXAM_PASSED_VARIABLES }
 
+/** Plantillas que vienen con la app: no se pueden borrar, solo restablecer a este texto. */
+export const FACTORY_TEMPLATES: Record<TemplateKind, { name: string; body: string }> = {
+  lesson: { name: 'Resumen de clase', body: DEFAULT_TEMPLATE },
+  appointment: { name: 'Confirmación de turno', body: DEFAULT_APPOINTMENT_TEMPLATE },
+  exam: { name: 'Confirmación de prueba', body: DEFAULT_EXAM_TEMPLATE },
+  reminder: { name: 'Recordatorio', body: DEFAULT_REMINDER_TEMPLATE },
+  payment: { name: 'Recordatorio de pago', body: DEFAULT_PAYMENT_TEMPLATE },
+  permit: { name: 'Vencimiento de permiso', body: DEFAULT_PERMIT_TEMPLATE },
+  exam_passed: { name: 'Felicitación', body: DEFAULT_EXAM_PASSED_TEMPLATE }
+}
+
 /** "$ 2.400" (sin decimales si no hacen falta). */
 export function formatMoney(amount: number, currency = '$'): string {
   const abs = Math.abs(amount)

@@ -5,6 +5,8 @@ import { CalendarPlusIcon, ClipboardCheckIcon, ChevronRightIcon, MoreHorizontalI
 import type { Lesson, StudentDetail } from '@shared/types'
 import { formatCi, formatDate, formatPhone, formatScore, parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
+import { notifyDeleted } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
@@ -322,6 +324,7 @@ export function StudentPage() {
   const agendaOn = useModuleEnabled('agenda')
   const paymentsOn = useModuleEnabled('payments')
   const agenda = useAgendaDialogs(() => undefined)
+  const [confirm, confirmElement] = useConfirm()
 
   // ?sumar=<categoría>: viene de "No aprobó la prueba → Sumar clases": abre el diálogo de sumar clases
   const [params, setParams] = useSearchParams()
@@ -359,7 +362,7 @@ export function StudentPage() {
     if (!toDelete) return
     try {
       await api.lessonDelete(toDelete.id)
-      toast.success(`Clase ${toDelete.number} eliminada`)
+      notifyDeleted(`Clase ${toDelete.number} eliminada`)
       reload()
     } catch (e) {
       toast.error(errorMessage(e))
@@ -370,7 +373,7 @@ export function StudentPage() {
   async function deleteStudent() {
     try {
       await api.studentDelete(student.ci)
-      toast.success('Alumno eliminado')
+      notifyDeleted('Alumno eliminado', () => navigate(`/alumnos/${student.ci}`))
       navigate('/')
     } catch (e) {
       toast.error(errorMessage(e))
@@ -567,7 +570,14 @@ export function StudentPage() {
                     className="size-7"
                     aria-label="Quitar"
                     onClick={async () => {
+                      const ok = await confirm({
+                        title: `¿Quitar estas ${p.quantity} clases contratadas?`,
+                        description: paymentsOn && p.price ? 'También se descuenta su precio de lo que debe el alumno.' : undefined,
+                        action: 'Quitar'
+                      })
+                      if (!ok) return
                       await api.packageDelete(p.id)
+                      notifyDeleted('Clases quitadas')
                       reload()
                     }}
                   >
@@ -580,6 +590,7 @@ export function StudentPage() {
         </Card>
       )}
 
+      {confirmElement}
       <StudentDialog
         open={editing}
         onOpenChange={setEditing}

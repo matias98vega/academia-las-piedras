@@ -308,7 +308,11 @@ export function LessonFormPage() {
       <Card>
         <CardHeader>
           <CardTitle>Comentario del instructor</CardTitle>
-          <CardDescription>Se incluye en el mensaje al alumno.</CardDescription>
+          <CardDescription>
+            {settings.shareInstructorComment
+              ? 'Se incluye en el mensaje al alumno.'
+              : 'Uso interno: no se manda al alumno (se cambia en Configuración → General → WhatsApp).'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <Textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Ej.: Mejoró el control en arranque. Seguir practicando cambio de frente." />
