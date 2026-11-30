@@ -7,6 +7,7 @@ import { EXAM_MODE_LABELS } from '@shared/types'
 import { endTime, longDayLabel } from '@shared/agenda'
 import { formatCi, formatPhone, formatDate, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
+import { useSticky } from '@/hooks/use-sticky'
 import { notifyDeleted } from '@/lib/undo'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -27,7 +28,7 @@ import {
 export function StatusBadge({ a }: { a: Appointment }) {
   if (a.status === 'cancelled') return <Badge variant="secondary">Cancelado</Badge>
   if (a.kind === 'exam' && a.examResult === 'passed') return <Badge variant="success">Aprobó</Badge>
-  if (a.kind === 'exam' && a.examResult === 'failed') return <Badge className="border-destructive/30 bg-destructive/10 text-destructive">No aprobó</Badge>
+  if (a.kind === 'exam' && a.examResult === 'failed') return <Badge variant="destructive">No aprobó</Badge>
   if (a.kind === 'exam' && a.date < todayIso()) return <Badge variant="warning">Falta el resultado</Badge>
   if (a.status === 'done') return <Badge variant="success">Clase cargada</Badge>
   return <Badge variant="outline">Agendado</Badge>
@@ -70,7 +71,7 @@ export function AppointmentDetails({
   const navigate = useNavigate()
   const { settings, bump } = useApp()
   const [confirmDelete, setConfirmDelete] = React.useState(false)
-  const a = appointment
+  const a = useSticky(appointment) // al cerrar sigue mostrando el turno hasta que termina la animación
 
   async function setStatus(status: Appointment['status']) {
     if (!a) return
@@ -98,7 +99,7 @@ export function AppointmentDetails({
 
   return (
     <>
-      <Dialog open={!!a} onOpenChange={onOpenChange}>
+      <Dialog open={!!appointment} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-lg">
           {a && (
             <>

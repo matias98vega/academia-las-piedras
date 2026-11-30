@@ -5,6 +5,7 @@ import type { StudentMessageKind } from '@shared/types'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
+import { useSticky } from '@/hooks/use-sticky'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { AnimatedHeight } from '@/components/animated-height'
 import { Button } from '@/components/ui/button'
@@ -31,19 +32,32 @@ export function StudentMessageDialog({ target, onOpenChange, onSent }: { target:
   const [text, setText] = React.useState('')
   const [editing, setEditing] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
+  // se abre recién con el mensaje listo (si no, aparece vacío y crece); al cerrar mantiene lo último
+  const [loadedFor, setLoadedFor] = React.useState<StudentMessageTarget | null>(null)
 
   React.useEffect(() => {
     if (!target) return
-    setEditing(false)
+    let alive = true
     api
       .studentMessage(target.kind, target.ci, target.ref)
-      .then(setText)
+      .then((t) => {
+        if (!alive) return
+        setEditing(false)
+        setText(t)
+        setLoadedFor(target)
+      })
       .catch((e) => {
         toast.error(errorMessage(e))
         onOpenChange(false)
       })
+    return () => {
+      alive = false
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target])
+
+  const open = !!target && loadedFor === target
+  const shown = useSticky(open ? target : null)
 
   const done = () => {
     bump()
@@ -66,12 +80,12 @@ export function StudentMessageDialog({ target, onOpenChange, onSent }: { target:
   }
 
   return (
-    <Dialog open={!!target} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-x-hidden sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{target ? TITLES[target.kind] : ''}</DialogTitle>
+          <DialogTitle>{shown ? TITLES[shown.kind] : ''}</DialogTitle>
           <DialogDescription>
-            Para {target?.name} · se abre {settings.whatsappTarget === 'desktop' ? 'la app de WhatsApp' : 'WhatsApp Web'} con este mensaje escrito.
+            Para {shown?.name} · se abre {settings.whatsappTarget === 'desktop' ? 'la app de WhatsApp' : 'WhatsApp Web'} con este mensaje escrito.
           </DialogDescription>
         </DialogHeader>
         <AnimatedHeight>

@@ -5,6 +5,7 @@ import type { Appointment, ExamFailedPart, ExamResult } from '@shared/types'
 import { EXAM_FAILED_PART_LABELS } from '@shared/types'
 import { longDayLabel } from '@shared/agenda'
 import { api } from '@/lib/api'
+import { useSticky } from '@/hooks/use-sticky'
 import { cn, errorMessage } from '@/lib/utils'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
@@ -32,7 +33,7 @@ export function ExamResultDialog({
   onOpenChange: (o: boolean) => void
   onSaved: (r: ExamResultSaved) => void
 }) {
-  const a = appointment
+  const a = useSticky(appointment) // al cerrar sigue mostrando la prueba hasta que termina la animación
   const [result, setResult] = React.useState<ExamResult | null>(null)
   const [part, setPart] = React.useState<ExamFailedPart>('practice')
   const [finish, setFinish] = React.useState(true)
@@ -81,7 +82,7 @@ export function ExamResultDialog({
   const bothParts = a?.examMode === 'theory_practice'
 
   return (
-    <Dialog open={!!a} onOpenChange={onOpenChange}>
+    <Dialog open={!!appointment} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         {a && (
           <>

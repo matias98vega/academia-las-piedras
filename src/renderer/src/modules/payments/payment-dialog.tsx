@@ -8,6 +8,7 @@ import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
+import { useSticky } from '@/hooks/use-sticky'
 import { Field } from '@/components/field'
 import { DatePicker } from '@/components/date-picker'
 import { NumberInput } from '@/components/inputs'
@@ -32,10 +33,12 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
   const [method, setMethod] = React.useState(PAYMENT_METHODS[0])
   const [note, setNote] = React.useState('')
   const [student, setStudent] = React.useState<StudentSummary | null>(null)
-  const pickStudent = !!target && !target.ci
-  const ci = target?.ci || student?.ci || ''
-  const balance = target?.ci ? target.balance : student ? student.charged - student.paid : 0
-  const name = target?.ci ? target.name : student ? `${student.firstName} ${student.lastName}` : ''
+  // lo que se muestra sigue igual mientras el diálogo se cierra (si no, el título cambia y el cuadro salta)
+  const shown = useSticky(target)
+  const pickStudent = !!shown && !shown.ci
+  const ci = shown?.ci || student?.ci || ''
+  const balance = shown?.ci ? shown.balance : student ? student.charged - student.paid : 0
+  const name = shown?.ci ? shown.name : student ? `${student.firstName} ${student.lastName}` : ''
 
   React.useEffect(() => {
     if (!target) return
@@ -71,10 +74,10 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
     <Dialog open={!!target} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{target?.payment ? 'Editar pago' : 'Registrar pago'}</DialogTitle>
+          <DialogTitle>{shown?.payment ? 'Editar pago' : 'Registrar pago'}</DialogTitle>
           <DialogDescription>
             {pickStudent && !student ? 'Buscá al alumno por cédula o nombre.' : name}
-            {name && balance > 0 && !target?.payment ? ` · debe ${formatMoney(balance, settings.currency)}` : ''}
+            {name && balance > 0 && !shown?.payment ? ` · debe ${formatMoney(balance, settings.currency)}` : ''}
             {name && student && balance <= 0 ? ' · no tiene deuda' : ''}
           </DialogDescription>
         </DialogHeader>

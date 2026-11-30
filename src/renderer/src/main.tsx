@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
+import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from 'lucide-react'
 import './index.css'
 import { AppProvider, useApp } from '@/hooks/app-context'
 import { Layout } from '@/components/layout'
@@ -13,9 +14,36 @@ import { PendingPage } from '@/pages/pending'
 import { SettingsPage } from '@/pages/settings'
 import { useModules } from '@/modules'
 
+/**
+ * Avisos con el estilo del Sonner de shadcn/ui: tarjeta neutra con borde, ícono, título y
+ * descripción en gris (como el componente Alert), en lugar de fondos de color.
+ */
 function ThemedToaster() {
   const { settings } = useApp()
-  return <Toaster position="bottom-right" theme={settings.theme} richColors closeButton />
+  return (
+    <Toaster
+      position="bottom-right"
+      theme={settings.theme}
+      closeButton
+      className="toaster group"
+      style={{ '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)', '--normal-border': 'var(--border)', '--border-radius': 'var(--radius)' } as React.CSSProperties}
+      icons={{
+        success: <CircleCheckIcon className="size-4" />,
+        info: <InfoIcon className="size-4" />,
+        warning: <TriangleAlertIcon className="size-4" />,
+        error: <OctagonXIcon className="size-4" />,
+        loading: <Loader2Icon className="size-4 animate-spin" />
+      }}
+      toastOptions={{
+        classNames: {
+          title: 'font-medium',
+          description: '!text-muted-foreground',
+          actionButton: '!bg-primary !text-primary-foreground !font-medium',
+          error: '!text-destructive [&_[data-description]]:!text-destructive/90'
+        }
+      }}
+    />
+  )
 }
 
 function App() {

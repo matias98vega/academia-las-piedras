@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { AlertTriangleIcon, MessageCircleIcon } from 'lucide-react'
+import { AlertTriangleIcon, CircleAlertIcon, MessageCircleIcon } from 'lucide-react'
 import type { Appointment, AppointmentInput, AppointmentKind, CatalogItem, ExamMode, StudentSummary } from '@shared/types'
 import { EXAM_MODE_LABELS, nextExamMode } from '@shared/types'
 import { conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex } from '@shared/agenda'
@@ -10,6 +10,7 @@ import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -353,24 +354,26 @@ export function AppointmentDialog({
           </Field>
         </div>
 
-        {(conflicts.length > 0 || hoursWarning || permitWarning) && (
-          <div className="flex animate-fade flex-col gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm text-warning">
-            {conflicts.map((c) => (
-              <span key={c} className="flex items-start gap-2">
-                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" /> {c}
-              </span>
-            ))}
-            {permitWarning && (
-              <span className="flex items-start gap-2">
-                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" /> {permitWarning} Se puede agendar igual.
-              </span>
-            )}
-            {hoursWarning && (
-              <span className="flex items-start gap-2">
-                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" /> {hoursWarning} Se puede agendar igual.
-              </span>
-            )}
-          </div>
+        {conflicts.length > 0 && (
+          <Alert variant="destructive" className="animate-fade">
+            <CircleAlertIcon />
+            <AlertTitle>Ese horario no está libre</AlertTitle>
+            <AlertDescription>
+              {conflicts.map((c) => (
+                <p key={c}>{c}</p>
+              ))}
+            </AlertDescription>
+          </Alert>
+        )}
+        {(hoursWarning || permitWarning) && (
+          <Alert variant="warning" className="animate-fade">
+            <AlertTriangleIcon />
+            <AlertTitle>Se puede agendar igual</AlertTitle>
+            <AlertDescription>
+              {permitWarning && <p>{permitWarning}</p>}
+              {hoursWarning && <p>{hoursWarning}</p>}
+            </AlertDescription>
+          </Alert>
         )}
 
         <DialogFooter className="items-center">

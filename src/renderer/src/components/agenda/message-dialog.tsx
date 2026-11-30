@@ -5,6 +5,7 @@ import type { Appointment } from '@shared/types'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
+import { useSticky } from '@/hooks/use-sticky'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { AnimatedHeight } from '@/components/animated-height'
 import { Button } from '@/components/ui/button'
@@ -29,12 +30,33 @@ export function MessageDialog({
   const [text, setText] = React.useState('')
   const [editing, setEditing] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
+  // el diálogo se abre recién cuando el mensaje está listo: si no, aparece vacío y crece (y salta)
+  const [loadedFor, setLoadedFor] = React.useState<Appointment | null>(null)
 
   React.useEffect(() => {
     if (!appointment) return
-    setEditing(false)
-    void api.appointmentMessage(appointment.id, kind).then(setText)
+    let alive = true
+    api
+      .appointmentMessage(appointment.id, kind)
+      .then((t) => {
+        if (!alive) return
+        setEditing(false)
+        setText(t)
+        setLoadedFor(appointment)
+      })
+      .catch((e) => {
+        toast.error(errorMessage(e))
+        onOpenChange(false)
+      })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appointment, kind])
+
+  const open = !!appointment && loadedFor === appointment
+  // al cerrar se sigue mostrando lo último hasta que termina la animación
+  const shown = useSticky(open ? appointment : null)
 
   async function send() {
     if (!appointment) return
@@ -63,15 +85,15 @@ export function MessageDialog({
     onSent()
   }
 
-  const isExam = appointment?.kind === 'exam'
+  const isExam = shown?.kind === 'exam'
   const title = kind === 'appointment' ? (isExam ? 'Confirmación de la prueba' : 'Confirmación de la clase') : 'Recordatorio'
   return (
-    <Dialog open={!!appointment} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-x-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Para {appointment?.studentName} · se abre {settings.whatsappTarget === 'desktop' ? 'la app de WhatsApp' : 'WhatsApp Web'} con este mensaje escrito.
+            Para {shown?.studentName} · se abre {settings.whatsappTarget === 'desktop' ? 'la app de WhatsApp' : 'WhatsApp Web'} con este mensaje escrito.
           </DialogDescription>
         </DialogHeader>
         <AnimatedHeight>

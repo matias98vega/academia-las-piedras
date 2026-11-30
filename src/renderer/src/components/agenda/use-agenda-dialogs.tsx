@@ -5,6 +5,7 @@ import { api } from '@/lib/api'
 import { notifyDeleted } from '@/lib/undo'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
+import { useSticky } from '@/hooks/use-sticky'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,6 +44,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
   const [detail, setDetail] = React.useState<Appointment | null>(null)
   const [msg, setMsg] = React.useState<{ a: Appointment; kind: AppointmentMessageKind } | null>(null)
   const [toDelete, setToDelete] = React.useState<Appointment | null>(null)
+  const deleting = useSticky(toDelete) // para que el título no desaparezca mientras se cierra
   const [resultFor, setResultFor] = React.useState<Appointment | null>(null)
   const [congrats, setCongrats] = React.useState<StudentMessageTarget | null>(null)
   const navigate = useNavigate()
@@ -144,7 +146,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Eliminar el turno de {toDelete?.studentName}?</AlertDialogTitle>
+            <AlertDialogTitle>¿Eliminar el turno de {deleting?.studentName}?</AlertDialogTitle>
             <AlertDialogDescription>Si el alumno no va a venir, es mejor “Cancelar turno”, así queda registrado. Eliminar lo borra del todo.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useSticky } from '@/hooks/use-sticky'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +28,7 @@ export interface ConfirmOptions {
 export function useConfirm(): [(o: ConfirmOptions) => Promise<boolean>, React.ReactNode] {
   const [opts, setOpts] = React.useState<ConfirmOptions | null>(null)
   const resolver = React.useRef<((v: boolean) => void) | null>(null)
+  const shown = useSticky(opts) // mientras se cierra sigue mostrando el mismo texto
 
   const confirm = React.useCallback((o: ConfirmOptions) => {
     setOpts(o)
@@ -45,13 +47,13 @@ export function useConfirm(): [(o: ConfirmOptions) => Promise<boolean>, React.Re
     <AlertDialog open={!!opts} onOpenChange={(o) => !o && close(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{opts?.title}</AlertDialogTitle>
-          {opts?.description && <AlertDialogDescription>{opts.description}</AlertDialogDescription>}
+          <AlertDialogTitle>{shown?.title}</AlertDialogTitle>
+          {shown?.description && <AlertDialogDescription>{shown.description}</AlertDialogDescription>}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={() => close(false)}>Volver</AlertDialogCancel>
-          <AlertDialogAction destructive={opts?.destructive ?? true} onClick={() => close(true)}>
-            {opts?.action ?? 'Eliminar'}
+          <AlertDialogAction destructive={shown?.destructive ?? true} onClick={() => close(true)}>
+            {shown?.action ?? 'Eliminar'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

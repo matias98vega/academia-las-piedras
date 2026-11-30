@@ -7,6 +7,7 @@ import { formatCi, formatDate, formatPhone, formatScore, parseNumber } from '@sh
 import { api } from '@/lib/api'
 import { notifyDeleted } from '@/lib/undo'
 import { useConfirm } from '@/components/confirm'
+import { useSticky } from '@/hooks/use-sticky'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
@@ -318,6 +319,7 @@ export function StudentPage() {
   const [editing, setEditing] = React.useState(false)
   const [adding, setAdding] = React.useState(false)
   const [toDelete, setToDelete] = React.useState<Lesson | null>(null)
+  const lessonToDelete = useSticky(toDelete) // el título no desaparece mientras se cierra
   const [deletingStudent, setDeletingStudent] = React.useState(false)
   const [courseId, setCourseId] = React.useState<number | null>(null)
   const modules = useModules()
@@ -612,8 +614,8 @@ export function StudentPage() {
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Eliminar la clase {toDelete?.number}?</AlertDialogTitle>
-            <AlertDialogDescription>Se borran sus puntuaciones y el historial de envíos. No se puede deshacer.</AlertDialogDescription>
+            <AlertDialogTitle>¿Eliminar la clase {lessonToDelete?.number}?</AlertDialogTitle>
+            <AlertDialogDescription>Se borran sus puntuaciones y el historial de envíos. Si fue un error, se puede deshacer enseguida desde el aviso.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
@@ -629,7 +631,7 @@ export function StudentPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>¿Eliminar a {student.firstName} {student.lastName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Se borran todas sus clases y puntuaciones. No se puede deshacer. Si solo terminó el curso, mejor marcalo como “Finalizado” desde Editar datos.
+              Se borran todas sus clases y puntuaciones. Si solo terminó el curso, mejor marcalo como “Finalizado” desde Editar datos.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

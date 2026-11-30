@@ -13,6 +13,7 @@ import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
 import { DatePicker } from '@/components/date-picker'
 import { Button } from '@/components/ui/button'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -256,9 +257,11 @@ export function LessonFormPage() {
       </Card>
 
       {permitWarning && (
-        <div className="flex animate-fade items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
-          <AlertTriangleIcon className="size-4 shrink-0" /> {permitWarning} Para esa fecha ya no estaba vigente.
-        </div>
+        <Alert variant="warning" className="animate-fade">
+          <AlertTriangleIcon />
+          <AlertTitle>El permiso de práctica estaba vencido</AlertTitle>
+          <AlertDescription>{permitWarning} Para esa fecha ya no estaba vigente.</AlertDescription>
+        </Alert>
       )}
 
       <Card>

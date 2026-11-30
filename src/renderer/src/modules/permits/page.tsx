@@ -4,6 +4,7 @@ import { BellIcon, ExternalLinkIcon, PencilIcon } from 'lucide-react'
 import type { PermitAlert } from '@shared/types'
 import { formatCi, formatDate } from '@shared/format'
 import { api } from '@/lib/api'
+import { useSticky } from '@/hooks/use-sticky'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { PageHeader } from '@/components/layout'
@@ -20,6 +21,7 @@ export function PermitsPage() {
   const { data = [], loading, reload } = useAsync(() => api.permitAlerts(), [])
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
   const [editing, setEditing] = React.useState<PermitAlert | null>(null)
+  const editingShown = useSticky(editing) // el diálogo mantiene los datos mientras se cierra
 
   const notify = (p: PermitAlert) => setMsg({ kind: 'permit', ci: p.studentCi, name: p.studentName, ref: String(p.categoryId) })
 
@@ -93,10 +95,10 @@ export function PermitsPage() {
       <PermitDialog
         open={!!editing}
         onOpenChange={(o) => !o && setEditing(null)}
-        ci={editing?.studentCi ?? ''}
+        ci={editingShown?.studentCi ?? ''}
         courses={[]}
-        defaultCategory={editing?.categoryId ?? null}
-        permit={editing}
+        defaultCategory={editingShown?.categoryId ?? null}
+        permit={editingShown}
         onSaved={reload}
       />
     </div>
