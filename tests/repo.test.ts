@@ -244,6 +244,39 @@ describe('pruebas y vehículos', () => {
     expect(repo.examSetResult(second.id, null).status).toBe('scheduled')
   })
 
+  it('resumen del mes: clases por instructor, vehículos, alumnos nuevos, pruebas, faltas y cobrado', () => {
+    addStudent()
+    const [i1, i2] = repo.catalogList('instructors')
+    let n = 0
+    const lesson = (date: string, instructorId: number, hours: number) =>
+      repo.lessonSave({ studentCi: '45123370', number: ++n, date, categoryId: 1, classTypeId: 1, instructorId, hours, comment: '', scores: [] })
+    lesson('2026-11-03', i1.id, 1)
+    lesson('2026-11-10', i1.id, 1.5)
+    lesson('2026-11-12', i2.id, 1)
+    lesson('2026-10-30', i1.id, 1) // otro mes: no cuenta
+    const turno = (date: string, start: string, duration: number) =>
+      repo.appointmentSave({ studentCi: '45123370', date, start, duration, categoryId: 1, instructorId: i1.id, vehicleId: 1, classTypeId: 1, notes: '' })
+    turno('2026-11-03', '09:00', 60)
+    turno('2026-11-10', '09:00', 90)
+    repo.appointmentMarkNoShow(turno('2026-11-17', '09:00', 60).id, false, '2026-11-30') // falta: no usa el auto
+    turno('2026-11-29', '09:00', 60) // todavía no pasó: no cuenta
+    repo.paymentSave({ studentCi: '45123370', date: '2026-11-05', amount: 3000, method: 'Efectivo', note: '' })
+    repo.paymentSave({ studentCi: '45123370', date: '2026-10-05', amount: 1000, method: 'Efectivo', note: '' })
+
+    const r = repo.monthSummary('2026-11', '2026-11-20')
+    expect(r.lessons).toBe(3)
+    expect(r.hours).toBe(3.5)
+    expect(r.byInstructor).toEqual([
+      { name: i1.name, lessons: 2, hours: 2.5 },
+      { name: i2.name, lessons: 1, hours: 1 }
+    ])
+    expect(r.byVehicle).toEqual([{ name: 'Auto', turns: 2, hours: 2.5 }])
+    expect(r.noShows).toBe(1)
+    expect(r.collected).toBe(3000)
+    expect(r.exams).toEqual({ passed: 0, failed: 0 })
+    expect(r.newStudents.map((s) => s.name)).toEqual(repo.studentsList({}).filter((s) => s.createdAt.startsWith('2026-11')).map((s) => `${s.firstName} ${s.lastName}`))
+  })
+
   it('faltas: "no vino" cuenta por alumno y, si se elige, descuenta una clase', () => {
     addStudent()
     const turno = (date: string, start: string) =>

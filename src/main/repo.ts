@@ -32,7 +32,8 @@ import {
   type PricePackage,
   type ExamResult,
   type ExamFailedPart,
-  type StudentMessageKind
+  type StudentMessageKind,
+  type MonthSummary
 } from '@shared/types'
 import type { Row, Store } from './db'
 
@@ -773,6 +774,56 @@ export class Repo {
       if (result === 'passed' && finish) this.s.run('UPDATE students SET active = 0, updated_at = ? WHERE ci = ?', [now(), a.studentCi])
     })
     return this.appointmentGet(id)!
+  }
+
+  /**
+   * Resumen de un mes: clases por instructor (para pagarles), uso de vehículos, alumnos nuevos,
+   * pruebas, faltas y lo cobrado. `today` limita el uso de vehículos a turnos que ya pasaron.
+   */
+  monthSummary(month: string, today = dateToIso(new Date())): MonthSummary {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Mes inválido.')
+    const from = `${month}-01`
+    const to = `${month}-31` // alcanza para comparar fechas ISO dentro del mes
+    const upTo = today < to ? today : to
+    const byInstructor = this.s
+      .all<{ name: string | null; lessons: number; hours: number }>(
+        `SELECT i.name AS name, COUNT(*) AS lessons, COALESCE(SUM(l.hours), 0) AS hours
+         FROM lessons l LEFT JOIN instructors i ON i.id = l.instructor_id
+         WHERE l.date >= ? AND l.date <= ?
+         GROUP BY l.instructor_id ORDER BY lessons DESC, i.name`,
+        [from, to]
+      )
+      .map((r) => ({ name: r.name ?? 'Sin instructor', lessons: Number(r.lessons), hours: Number(r.hours) }))
+    const byVehicle = this.s
+      .all<{ name: string; turns: number; minutes: number }>(
+        `SELECT v.name AS name, COUNT(*) AS turns, COALESCE(SUM(a.duration), 0) AS minutes
+         FROM appointments a JOIN vehicles v ON v.id = a.vehicle_id
+         WHERE a.date >= ? AND a.date <= ? AND a.status IN ('scheduled', 'done')
+         GROUP BY a.vehicle_id ORDER BY turns DESC, v.name`,
+        [from, upTo]
+      )
+      .map((r) => ({ name: r.name, turns: Number(r.turns), hours: Number(r.minutes) / 60 }))
+    const newStudents = this.s
+      .all<{ ci: string; first_name: string; last_name: string; created_at: string }>(
+        'SELECT ci, first_name, last_name, created_at FROM students WHERE substr(created_at, 1, 7) = ? ORDER BY created_at',
+        [month]
+      )
+      .map((r) => ({ ci: String(r.ci), name: `${r.first_name} ${r.last_name}`, date: String(r.created_at).slice(0, 10) }))
+    const noShows = Number(
+      this.s.get<{ n: number }>("SELECT COUNT(*) AS n FROM appointments WHERE status = 'no_show' AND date >= ? AND date <= ?", [from, to])?.n ?? 0
+    )
+    const collected = Number(this.s.get<{ t: number }>('SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE date >= ? AND date <= ?', [from, to])?.t ?? 0)
+    return {
+      month,
+      lessons: byInstructor.reduce((a, r) => a + r.lessons, 0),
+      hours: byInstructor.reduce((a, r) => a + r.hours, 0),
+      byInstructor,
+      byVehicle,
+      newStudents,
+      exams: this.examStats(from, to),
+      noShows,
+      collected
+    }
   }
 
   /** Cuántas pruebas aprobaron y cuántas no, entre dos fechas (para el porcentaje de aprobados). */

@@ -164,6 +164,9 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async examStats(from, to) {
       return repo.examStats(from, to)
     },
+    async monthSummary(month) {
+      return repo.monthSummary(month)
+    },
 
     async paymentsList(ci) {
       return repo.paymentsList(ci)

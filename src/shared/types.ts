@@ -400,3 +400,21 @@ export interface ChannelResult {
   ok: boolean
   error?: string
 }
+
+/** Resumen de un mes (pantalla "Resumen"). */
+export interface MonthSummary {
+  /** YYYY-MM */
+  month: string
+  /** Clases cargadas (con notas) en el mes y sus horas. */
+  lessons: number
+  hours: number
+  /** Para pagarle a cada instructor: clases y horas cargadas. */
+  byInstructor: { name: string; lessons: number; hours: number }[]
+  /** Turnos (clases y pruebas) que ya pasaron, sin cancelados ni faltas, por vehículo. */
+  byVehicle: { name: string; turns: number; hours: number }[]
+  newStudents: { ci: string; name: string; date: string }[]
+  exams: { passed: number; failed: number }
+  noShows: number
+  /** Total cobrado en el mes (suma de pagos). */
+  collected: number
+}

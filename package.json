@@ -15,8 +15,8 @@
     "test": "vitest run",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish never",
-    "publicar:parche": "npm version patch --no-git-tag-version && git commit -am \"Versión $npm_package_version\" && git push",
-    "publicar:menor": "npm version minor --no-git-tag-version && git commit -am \"Versión $npm_package_version\" && git push"
+    "publicar:parche": "node scripts/publicar.mjs patch",
+    "publicar:menor": "node scripts/publicar.mjs minor"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { NavLink, Outlet, useLocation, useMatch, useNavigate, useResolvedPath } from 'react-router-dom'
-import { DownloadIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { ChartColumnIcon, DownloadIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -68,7 +68,8 @@ const NAV_SHORTCUTS: Record<string, string> = {
   '/permisos': '3',
   '/pagos': '4',
   '/envios': '5',
-  '/configuracion': '6'
+  '/resumen': '6',
+  '/configuracion': '7'
 }
 
 function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number }) {
@@ -170,7 +171,8 @@ export function Layout() {
   }, [location.pathname, dataVersion])
   const modules = useModules()
   React.useEffect(() => {
-    void api.appInfo().then((i) => setVersion(i.version))
+    // en modo desarrollo se aclara, para no confundirla con la app instalada (tienen el mismo número)
+    void api.appInfo().then((i) => setVersion(i.isPackaged ? `v${i.version}` : `v${i.version} · desarrollo`))
   }, [])
 
   const [collapsed, setCollapsed] = React.useState(readCollapsed)
@@ -184,9 +186,9 @@ export function Layout() {
       return !c
     })
   }, [])
-  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…6 va a cada pantalla (solo las que están prendidas).
+  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…7 va a cada pantalla (solo las que están prendidas).
   const navigate = useNavigate()
-  const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/configuracion'], [modules])
+  const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/resumen', '/configuracion'], [modules])
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
@@ -234,6 +236,9 @@ export function Layout() {
             <NavItem to="/envios" icon={SendIcon} count={pending}>
               Envíos pendientes
             </NavItem>
+            <NavItem to="/resumen" icon={ChartColumnIcon}>
+              Resumen del mes
+            </NavItem>
             <NavItem to="/configuracion" icon={SettingsIcon}>
               Configuración
             </NavItem>
@@ -245,7 +250,7 @@ export function Layout() {
                   va alineado a la derecha, acompaña al borde mientras la barra se achica. */}
               {/* sin gap: colapsada, el botón ocupa justo el ancho que queda */}
               <div className="flex items-center justify-between">
-                <span className={cn('truncate indent-1 text-xs whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>v{version}</span>
+                <span className={cn('truncate indent-1 text-xs whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>{version}</span>
                 <Hint label={toggleLabel} shortcut="Ctrl+B" side={collapsed ? 'right' : 'top'}>
                   <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
                     <ToggleIcon />

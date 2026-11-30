@@ -12,6 +12,7 @@ import { LessonFormPage } from '@/pages/lesson-form'
 import { SendPage } from '@/pages/send'
 import { PendingPage } from '@/pages/pending'
 import { SettingsPage } from '@/pages/settings'
+import { SummaryPage } from '@/pages/summary'
 import { useModules } from '@/modules'
 
 /**
@@ -63,6 +64,7 @@ function App() {
           {modules.flatMap((m) => m.routes ?? []).map((r) => (
             <Route key={r.path} path={r.path} element={r.element} />
           ))}
+          <Route path="resumen" element={<SummaryPage />} />
           <Route path="configuracion" element={<SettingsPage />} />
         </Route>
       </Routes>

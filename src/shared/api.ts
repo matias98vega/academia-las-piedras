@@ -12,6 +12,7 @@ import type {
   ExamFailedPart,
   ExamResult,
   StudentMessageKind,
+  MonthSummary,
   TemplateKind,
   DebtRow,
   Payment,
@@ -89,6 +90,8 @@ export interface Api {
   /** Resultado de una prueba; null lo borra. finish = marcar al alumno como finalizado. */
   examSetResult(id: number, result: ExamResult | null, failedPart?: ExamFailedPart | null, finish?: boolean): Promise<Appointment>
   examStats(from: string, to: string): Promise<{ passed: number; failed: number }>
+  /** Resumen del mes (YYYY-MM): clases por instructor, vehículos, alumnos nuevos, pruebas, faltas, cobrado. */
+  monthSummary(month: string): Promise<MonthSummary>
 
   paymentsList(ci: string): Promise<Payment[]>
   paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
@@ -169,6 +172,7 @@ export const API_METHODS: ApiMethod[] = [
   'appointmentMarkNoShow',
   'examSetResult',
   'examStats',
+  'monthSummary',
   'packageSetPrice',
   'paymentsList',
   'paymentSave',

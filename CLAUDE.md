@@ -13,6 +13,7 @@ Toda la interfaz, los textos y los mensajes están en **español rioplatense** (
 - **Plantillas de mensaje** con `{variable}` y bloques opcionales `[[...]]` (se omiten si alguna variable de adentro está vacía). Tipos: lesson, appointment, exam, reminder, payment, permit, exam_passed.
 - **Módulos que se prenden y apagan** sin perder datos (Configuración → Módulos):
   - **Agenda**: clases y pruebas (teórico+práctico o solo práctico), una columna por instructor, vehículo según categoría, horarios por día, recordatorios de hoy y de mañana.
+    - **Resumen del mes** (`/resumen`, `SummaryPage`, `Repo.monthSummary`): clases cargadas por instructor (para pagarles) con horas, uso de vehículos (turnos pasados sin cancelados ni faltas), alumnos nuevos, pruebas aprobadas, faltas y lo cobrado. Las tarjetas de pruebas/faltas/vehículos dependen del módulo Agenda y "Cobrado" del de Pagos.
     - **Faltas ("no vino")**: en un turno que ya pasó, "No vino…" (clic derecho o detalle) lo marca `no_show` y pregunta si descuenta la clase (`no_show_charged`; el valor de entrada está en Configuración → Agenda y horarios, `noShowChargesClass`). Las faltas descontadas suman en `Course.done` y se informan en `Course.missed`; las pruebas no descuentan. "Quitar la falta" lo vuelve a agendado. Contador de faltas en la ficha y en la lista de alumnos.
     - **Sin próxima clase**: tarjeta plegable en la Agenda con los alumnos activos que tienen clases contratadas sin usar y ningún turno agendado en esa categoría (`studentsWithoutNextClass` en `src/shared/agenda.ts`), con su teléfono y "Agendar".
     - **Resultado de la prueba**: en una prueba que ya pasó, "Cargar el resultado" (clic derecho, detalle, ficha o la tarjeta "Pruebas" de la Agenda). Aprobó: felicitación por WhatsApp (plantilla `exam_passed`) y opción de finalizar al alumno. No aprobó: se guarda qué parte (teórico/práctico/los dos) y **no se reagenda** (primero suele tomar más clases; se ofrece "Sumar clases"). La próxima prueba sale sola como "solo práctico" si el teórico ya lo aprobó (`nextExamMode`). La Agenda muestra el % de aprobados del año.
@@ -71,12 +72,15 @@ El instalador de Windows no se arma en Linux (Wine falla); lo arma GitHub Action
 ## Publicar una versión
 
 1. Typecheck, tests y build en verde.
-2. Subir la versión **sin tag**: `npm version patch --no-git-tag-version` (o `minor` para funciones nuevas).
-3. Commit y push a `main`.
-4. El workflow **"Publicar versión"** (`.github/workflows/release.yml`, en `windows-latest`) se dispara cuando cambia `package.json`: arma el instalador `Academia-Las-Piedras-Setup-<versión>.exe` y lo sube con `gh release` junto con `latest.yml`.
-5. Comprobar: `https://github.com/matias98vega/academia-las-piedras/releases/latest/download/latest.yml` debe mostrar la versión nueva. La app de la academia se actualiza sola al cerrarla y abrirla.
+2. Desde `main` y sin cambios pendientes: `npm run publicar:parche` (arreglos) o `npm run publicar:menor` (funciones nuevas). El script (`scripts/publicar.mjs`) sube la versión sin tag, hace el commit "Versión X.Y.Z" y el push. (Antes era una línea de `package.json` que en Windows escribía mal el mensaje.)
+3. El workflow **"Publicar versión"** (`.github/workflows/release.yml`, en `windows-latest`) se dispara cuando cambia `package.json`: arma el instalador `Academia-Las-Piedras-Setup-<versión>.exe` y lo sube con `gh release` junto con `latest.yml`.
+4. Comprobar: `https://github.com/matias98vega/academia-las-piedras/releases/latest/download/latest.yml` debe mostrar la versión nueva. La app de la academia se actualiza sola al cerrarla y abrirla.
 
 No se usan tags pusheados a mano (el proxy de las sesiones en la nube los bloquea); la versión en `package.json` es lo que dispara la publicación. El workflow `ci.yml` ("Verificación") corre en cada push.
+
+En modo desarrollo la versión se muestra como "vX.Y.Z · desarrollo" (abajo del menú) para no confundirla con la instalada.
+
+`npm audit` avisa de 6 vulnerabilidades moderadas en `minimatch`, pero están todas dentro de `electron-builder` (solo arma el instalador en GitHub). `npm audit --omit=dev` (lo que va dentro de la app) da 0. El arreglo automático baja `electron-builder` a la v24 y rompe más de lo que arregla: no aplicarlo.
 
 ## Historial de versiones relevantes
 
