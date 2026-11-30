@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { NavLink, Outlet, useLocation, useMatch, useResolvedPath } from 'react-router-dom'
-import { DownloadIcon, MonitorIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, SunIcon, UsersIcon } from 'lucide-react'
+import { DownloadIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -10,7 +10,6 @@ import { useUpdater } from '@/hooks/use-updater'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
@@ -143,38 +142,6 @@ function UpdateButton() {
   return null
 }
 
-const THEME_LABEL = { light: 'Tema claro', dark: 'Tema oscuro', system: 'Tema del sistema' } as const
-
-function ThemeMenu() {
-  const { settings, saveSettings } = useApp()
-  const collapsed = React.useContext(SidebarContext)
-  const Icon = settings.theme === 'dark' ? MoonIcon : settings.theme === 'light' ? SunIcon : MonitorIcon
-  const label = THEME_LABEL[settings.theme] ?? 'Tema'
-  return (
-    <DropdownMenu>
-      <SidebarTip label={label}>
-        <DropdownMenuTrigger asChild>
-          <button type="button" className={itemClass()} aria-label={collapsed ? label : undefined}>
-            <Icon />
-            <ItemLabel>{label}</ItemLabel>
-          </button>
-        </DropdownMenuTrigger>
-      </SidebarTip>
-      <DropdownMenuContent align="start" side={collapsed ? 'right' : 'top'}>
-        <DropdownMenuItem onSelect={() => saveSettings({ theme: 'light' })}>
-          <SunIcon /> Claro
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => saveSettings({ theme: 'dark' })}>
-          <MoonIcon /> Oscuro
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => saveSettings({ theme: 'system' })}>
-          <MonitorIcon /> Según el sistema
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
 export function Layout() {
   const { settings, dataVersion } = useApp()
   const location = useLocation()
@@ -233,7 +200,7 @@ export function Layout() {
               <img src={logo} alt="" className="size-9 shrink-0 rounded-full" />
               <div className={cn('flex min-w-0 flex-col whitespace-nowrap', fade, collapsed && 'opacity-0')}>
                 <span className="truncate text-sm leading-tight font-semibold">{settings.academyName || 'Academia'}</span>
-                <span className="truncate text-xs text-muted-foreground">Gestión de la academia{version && ` · v${version}`}</span>
+                <span className="truncate text-xs text-muted-foreground">Gestión de la academia</span>
               </div>
             </div>
             <NavItem to="/" icon={UsersIcon} end>
@@ -248,25 +215,26 @@ export function Layout() {
             <NavItem to="/configuracion" icon={SettingsIcon}>
               Configuración
             </NavItem>
-            <div className="mt-auto flex flex-col gap-1">
-              <div className="pb-2 empty:hidden">
+            <div className="mt-auto flex flex-col gap-3">
+              <div className="empty:hidden">
                 <UpdateButton />
               </div>
-              <ThemeMenu />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button type="button" className={itemClass()} aria-label={toggleLabel} onClick={toggle}>
-                    <ToggleIcon />
-                    <ItemLabel>{toggleLabel}</ItemLabel>
-                    <kbd className={cn('ml-auto font-sans text-xs text-muted-foreground/70', fade, collapsed && 'opacity-0')}>Ctrl+B</kbd>
-                  </button>
-                </TooltipTrigger>
-                {collapsed && (
-                  <TooltipContent side="right">
+              {/* Versión a la izquierda y botón de colapsar pegado a la derecha. Como el botón
+                  va alineado a la derecha, acompaña al borde mientras la barra se achica. */}
+              {/* sin gap: colapsada, el botón ocupa justo el ancho que queda */}
+              <div className="flex items-center justify-between">
+                <span className={cn('truncate indent-1 text-xs whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>v{version}</span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
+                      <ToggleIcon />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side={collapsed ? 'right' : 'top'}>
                     {toggleLabel} <span className="ml-1 opacity-60">Ctrl+B</span>
                   </TooltipContent>
-                )}
-              </Tooltip>
+                </Tooltip>
+              </div>
             </div>
           </aside>
           <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
