@@ -58,6 +58,8 @@ npm test            # vitest
 npm run build
 ```
 
+En modo desarrollo (`!app.isPackaged`) la app usa su propia carpeta de datos, `%APPDATA%\Academia Las Piedras (dev)`, y no la de la app instalada (ver `src/main/index.ts`). Así no se toca la base real y las dos pueden estar abiertas a la vez, porque el bloqueo de instancia única depende de esa carpeta. La base de desarrollo arranca vacía; se cargan datos de prueba desde Configuración → Respaldos.
+
 El instalador de Windows no se arma en Linux (Wine falla); lo arma GitHub Actions.
 
 ## Publicar una versión
