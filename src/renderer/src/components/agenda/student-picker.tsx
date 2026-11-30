@@ -1,14 +1,18 @@
 import * as React from 'react'
-import { SearchIcon, XIcon } from 'lucide-react'
+import { ChevronsUpDownIcon, CheckIcon } from 'lucide-react'
 import type { StudentSummary } from '@shared/types'
 import { formatCi } from '@shared/format'
 import { api } from '@/lib/api'
-import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
-import { Hint } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 
-/** Buscador de alumnos por cédula o nombre, para elegir uno. */
+/**
+ * Elegir un alumno (Combobox de shadcn: Popover + Command). Busca por cédula o nombre, sin
+ * importar tildes (la búsqueda la hace la base), y se maneja con flechas y Enter.
+ * Con autoFocus y sin alumno elegido, se abre solo para poder escribir enseguida.
+ */
 export function StudentPicker({
   value,
   onChange,
@@ -18,97 +22,85 @@ export function StudentPicker({
   onChange: (s: StudentSummary | null) => void
   autoFocus?: boolean
 }) {
+  const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
   const [results, setResults] = React.useState<StudentSummary[]>([])
-  const [open, setOpen] = React.useState(false)
-  const [active, setActive] = React.useState(0)
 
   React.useEffect(() => {
-    if (value) return
+    if (autoFocus && !value) {
+      const t = setTimeout(() => setOpen(true), 150) // después de que termine de abrirse el diálogo
+      return () => clearTimeout(t)
+    }
+    return undefined
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  React.useEffect(() => {
+    if (!open) return
     let alive = true
     const t = setTimeout(() => {
-      void api.studentsList({ search: query, status: 'active' }).then((r) => {
-        if (!alive) return
-        setResults(r.slice(0, 6))
-        setActive(0)
-      })
+      void api.studentsList({ search: query, status: 'active' }).then((r) => alive && setResults(r.slice(0, 8)))
     }, 120)
     return () => {
       alive = false
       clearTimeout(t)
     }
-  }, [query, value])
-
-  if (value) {
-    return (
-      <div className="flex h-9 items-center justify-between rounded-md border bg-muted/40 px-3 text-sm">
-        <span>
-          <span className="font-medium">
-            {value.firstName} {value.lastName}
-          </span>
-          <span className="text-muted-foreground"> · CI {formatCi(value.ci)}</span>
-        </span>
-        <Hint label="Elegir otro alumno">
-          <Button type="button" variant="ghost" size="icon" className="size-6" aria-label="Cambiar alumno" onClick={() => onChange(null)}>
-            <XIcon className="size-3.5" />
-          </Button>
-        </Hint>
-      </div>
-    )
-  }
+  }, [query, open])
 
   return (
-    <div className="relative">
-      <SearchIcon className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
-      <Input
-        autoFocus={autoFocus}
-        className="pl-9"
-        placeholder="Buscar por cédula o nombre…"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setOpen(true)
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault()
-            setActive((a) => Math.min(a + 1, results.length - 1))
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault()
-            setActive((a) => Math.max(a - 1, 0))
-          } else if (e.key === 'Enter' && results[active]) {
-            e.preventDefault()
-            onChange(results[active])
-          }
-        }}
-        role="combobox"
-        aria-expanded={open}
-      />
-      {open && query.trim() !== '' && results.length > 0 && (
-        <div className="absolute top-full right-0 left-0 z-50 mt-1 animate-fade overflow-hidden rounded-md border bg-popover p-1 shadow-md" role="listbox">
-          {results.map((s, i) => (
-            <button
-              key={s.ci}
-              type="button"
-              role="option"
-              aria-selected={i === active}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => onChange(s)}
-              className={cn('flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left text-sm', i === active && 'bg-accent')}
-            >
-              <span>
-                {s.firstName} {s.lastName}
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setQuery('')
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between px-3 font-normal active:scale-100">
+          {value ? (
+            <span className="truncate">
+              <span className="font-medium">
+                {value.firstName} {value.lastName}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {formatCi(s.ci)} · {s.courses.map((c) => c.categoryName).join(', ') || s.categoryName || ''}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+              <span className="text-muted-foreground"> · CI {formatCi(value.ci)}</span>
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Buscar por cédula o nombre…</span>
+          )}
+          <ChevronsUpDownIcon className="opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+        {/* el filtro lo hace la base (sin tildes), por eso shouldFilter={false} */}
+        <Command shouldFilter={false}>
+          <CommandInput placeholder="Cédula o nombre…" value={query} onValueChange={setQuery} />
+          <CommandList>
+            <CommandEmpty>{query.trim() ? 'No hay alumnos activos con ese nombre o cédula.' : 'Escribí para buscar.'}</CommandEmpty>
+            <CommandGroup>
+              {results.map((s) => (
+                <CommandItem
+                  key={s.ci}
+                  value={s.ci}
+                  onSelect={() => {
+                    onChange(s)
+                    setOpen(false)
+                    setQuery('')
+                  }}
+                >
+                  <CheckIcon className={cn('size-4', value?.ci === s.ci ? 'opacity-100' : 'opacity-0')} />
+                  <span className="truncate">
+                    {s.firstName} {s.lastName}
+                  </span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {formatCi(s.ci)}
+                    {(s.courses.map((c) => c.categoryName).join(', ') || s.categoryName) && ` · ${s.courses.map((c) => c.categoryName).join(', ') || s.categoryName}`}
+                  </span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   )
 }

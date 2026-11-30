@@ -10,6 +10,7 @@ import { cn, errorMessage } from '@/lib/utils'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 export interface ExamResultSaved {
@@ -94,26 +95,28 @@ export function ExamResultDialog({
               </DialogDescription>
             </DialogHeader>
 
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                aria-pressed={result === 'passed'}
-                className={cn('h-12', result === 'passed' && 'border-success bg-success/10 text-success hover:bg-success/15 hover:text-success')}
-                onClick={() => setResult('passed')}
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="lg"
+              className="grid w-full grid-cols-2"
+              value={result ?? ''}
+              onValueChange={(v) => v && setResult(v as ExamResult)}
+              aria-label="Resultado"
+            >
+              <ToggleGroupItem
+                value="passed"
+                className="data-[state=on]:border-success data-[state=on]:bg-success/10 data-[state=on]:text-success data-[state=on]:hover:bg-success/15 data-[state=on]:hover:text-success"
               >
                 <CheckIcon /> Aprobó
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                aria-pressed={result === 'failed'}
-                className={cn('h-12', result === 'failed' && 'border-destructive bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive')}
-                onClick={() => setResult('failed')}
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="failed"
+                className="data-[state=on]:border-destructive data-[state=on]:bg-destructive/10 data-[state=on]:text-destructive data-[state=on]:hover:bg-destructive/15 data-[state=on]:hover:text-destructive"
               >
                 <XIcon /> No aprobó
-              </Button>
-            </div>
+              </ToggleGroupItem>
+            </ToggleGroup>
 
             {result === 'passed' && (
               <div className="flex animate-fade flex-col gap-3 rounded-md border p-3">
@@ -144,13 +147,21 @@ export function ExamResultDialog({
               <div className="flex animate-fade flex-col gap-3 rounded-md border p-3">
                 {bothParts && (
                   <Field label="¿Qué no aprobó?">
-                    <div className="grid grid-cols-3 gap-2">
+                    <ToggleGroup
+                      type="single"
+                      variant="outline"
+                      size="sm"
+                      className="grid w-full grid-cols-3"
+                      value={part}
+                      onValueChange={(v) => v && setPart(v as ExamFailedPart)}
+                      aria-label="Qué no aprobó"
+                    >
                       {(Object.keys(EXAM_FAILED_PART_LABELS) as ExamFailedPart[]).map((p) => (
-                        <Button key={p} type="button" size="sm" variant={part === p ? 'default' : 'outline'} aria-pressed={part === p} onClick={() => setPart(p)}>
+                        <ToggleGroupItem key={p} value={p} className={TOGGLE_ON_PRIMARY}>
                           {EXAM_FAILED_PART_LABELS[p]}
-                        </Button>
+                        </ToggleGroupItem>
                       ))}
-                    </div>
+                    </ToggleGroup>
                   </Field>
                 )}
                 <p className="text-sm text-muted-foreground">

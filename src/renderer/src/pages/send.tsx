@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { CheckIcon, ChevronRightIcon, CopyIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon } from 'lucide-react'
 import type { Lesson, StudentDetail, Template } from '@shared/types'
 import { formatDate, formatPhone, normalizePhone, validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
+import { PageSkeleton } from '@/components/page-skeleton'
 import { PageHeader } from '@/components/layout'
 import { AnimatedHeight } from '@/components/animated-height'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
@@ -54,7 +55,7 @@ export function SendPage() {
     void regenerate()
   }, [regenerate])
 
-  if (!lesson || !detail) return null
+  if (!lesson || !detail) return <PageSkeleton />
   const student = detail.student
   const name = `${student.firstName} ${student.lastName}`
   const phone = validatePhone(student.phone, settings.countryCode) ? null : normalizePhone(student.phone, settings.countryCode)
@@ -94,19 +95,7 @@ export function SendPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader
-        breadcrumb={
-          <>
-            <Link to="/" className="hover:text-foreground">
-              Alumnos
-            </Link>
-            <ChevronRightIcon className="size-3.5" />
-            <Link to={`/alumnos/${student.ci}`} className="hover:text-foreground">
-              {name}
-            </Link>
-            <ChevronRightIcon className="size-3.5" />
-            <span className="text-foreground">Envío · Clase {lesson.number}</span>
-          </>
-        }
+        breadcrumb={[{ label: 'Alumnos', to: '/' }, { label: name, to: `/alumnos/${student.ci}` }, { label: `Envío · Clase ${lesson.number}` }]}
         title="Revisar y enviar"
         description={[`Clase ${lesson.number} del ${formatDate(lesson.date)}`, lesson.categoryName && `Categoría ${lesson.categoryName}`, lesson.classTypeName, lesson.instructorName].filter(Boolean).join(' · ')}
       />

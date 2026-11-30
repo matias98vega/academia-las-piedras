@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, ChevronDownIcon, PlusIcon, UserRoundSearchIcon, UserXIcon, XIcon } from 'lucide-react'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon, UserRoundSearchIcon, UserXIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment } from '@shared/types'
 import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
@@ -16,7 +16,7 @@ import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-m
 import { CalendarSearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
-import { AnimatedHeight } from '@/components/animated-height'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -254,10 +254,30 @@ function agoLabel(days: number): string {
 }
 
 /**
+ * Panel plegable de la columna de la Agenda (Accordion de shadcn con aspecto de tarjeta).
+ * Los paneles van dentro de un mismo <Accordion type="single">: se abre uno a la vez.
+ */
+function AgendaPanel({ value, icon: Icon, title, summary, children }: { value: string; icon: React.ElementType; title: string; summary: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <AccordionItem value={value} disabled={!children} className="rounded-xl border bg-card text-card-foreground shadow-sm last:border-b">
+      <AccordionTrigger className="items-center rounded-xl px-6 py-4 hover:bg-accent/40 hover:no-underline disabled:opacity-100 [&:disabled>svg]:hidden">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-center gap-2 leading-none font-semibold">
+            <Icon className="size-4" /> {title}
+          </span>
+          <span className="text-sm font-normal text-muted-foreground">{summary}</span>
+        </span>
+      </AccordionTrigger>
+      {children && <AccordionContent className="flex flex-col px-6 pb-4">{children}</AccordionContent>}
+    </AccordionItem>
+  )
+}
+
+/**
  * Alumnos con clases contratadas sin usar y ningún turno agendado: para llamarlos y agendar.
  * Se pliega junto con los recordatorios (uno abierto a la vez). No aparece si no hay nadie.
  */
-function WaitingCard({ today, version, actions, open, onToggle }: { today: string; version: number; actions: AgendaActions; open: boolean; onToggle: () => void }) {
+function WaitingCard({ today, version, actions }: { today: string; version: number; actions: AgendaActions }) {
   const { settings } = useApp()
   const [rows, setRows] = React.useState<WaitingCourse[]>([])
   React.useEffect(() => {
@@ -268,21 +288,12 @@ function WaitingCard({ today, version, actions, open, onToggle }: { today: strin
   if (!rows.length) return null
   const people = new Set(rows.map((r) => r.student.ci)).size
   return (
-    <Card className="gap-0 py-0">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl px-6 py-4 text-left transition-colors hover:bg-accent/40">
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center gap-2 leading-none font-semibold">
-            <UserRoundSearchIcon className="size-4" /> Sin próxima clase
-          </span>
-          <span className="text-sm text-muted-foreground">
-            {people === 1 ? '1 alumno tiene' : `${people} alumnos tienen`} clases contratadas y nada agendado
-          </span>
-        </span>
-        <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
-      </button>
-      <AnimatedHeight duration={240}>
-        {open && (
-          <CardContent className="flex flex-col pb-4">
+    <AgendaPanel
+      value="waiting"
+      icon={UserRoundSearchIcon}
+      title="Sin próxima clase"
+      summary={`${people === 1 ? '1 alumno tiene' : `${people} alumnos tienen`} clases contratadas y nada agendado`}
+    >
             {rows.map((r) => (
               <div key={`${r.student.ci}-${r.course.categoryId}`} className="flex items-center gap-3 border-b py-2 text-sm last:border-0">
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -302,10 +313,7 @@ function WaitingCard({ today, version, actions, open, onToggle }: { today: strin
                 </Hint>
               </div>
             ))}
-          </CardContent>
-        )}
-      </AnimatedHeight>
-    </Card>
+    </AgendaPanel>
   )
 }
 
@@ -319,8 +327,7 @@ function Reminders({
   onSend,
   version,
   actions,
-  open,
-  onToggle,
+  value,
   onPending
 }: {
   date: string
@@ -328,8 +335,8 @@ function Reminders({
   onSend: (a: Appointment) => void
   version: number
   actions: AgendaActions
-  open: boolean
-  onToggle: () => void
+  /** Clave del panel en el Accordion ("today", "next"). */
+  value: string
   /** Avisa cuántos faltan enviar (para elegir cuál abrir de entrada). */
   onPending?: (n: number) => void
 }) {
@@ -349,22 +356,14 @@ function Reminders({
   }, [list, pending])
   const title = isToday ? 'Recordatorios de hoy' : `Recordatorios para ${date === addDays(today, 1) ? 'mañana' : `el ${dayLabel(date)}`}`
   return (
-    <Card className="gap-0 py-0">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl px-6 py-4 text-left transition-colors hover:bg-accent/40">
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center gap-2 leading-none font-semibold">
-            <BellIcon className="size-4" /> {title}
-          </span>
-          <span className="text-sm text-muted-foreground">
-            {items.length === 0 ? (isToday ? 'No hay clases agendadas para hoy.' : 'No hay clases agendadas para ese día.') : pending ? `${pending} sin enviar` : 'Nada pendiente'}
-          </span>
-        </span>
-        <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
-      </button>
-      <AnimatedHeight duration={240}>
-      {open && items.length > 0 && (
-        <CardContent className="flex flex-col pb-4">
-          {items.map((a) => (
+    <AgendaPanel
+      value={value}
+      icon={BellIcon}
+      title={title}
+      summary={items.length === 0 ? (isToday ? 'No hay clases agendadas para hoy.' : 'No hay clases agendadas para ese día.') : pending ? `${pending} sin enviar` : 'Nada pendiente'}
+    >
+      {items.length > 0 &&
+          items.map((a) => (
             <AppointmentContextMenu key={a.id} a={a} actions={actions}>
             <div className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
               <span className="w-11 text-muted-foreground">{a.start}</span>
@@ -394,10 +393,7 @@ function Reminders({
             </div>
             </AppointmentContextMenu>
           ))}
-        </CardContent>
-      )}
-      </AnimatedHeight>
-    </Card>
+    </AgendaPanel>
   )
 }
 
@@ -480,32 +476,32 @@ export function AgendaPage() {
               />
             </CardContent>
           </Card>
-          <Reminders
-            date={today}
-            today={today}
-            version={tick + dataVersion}
-            onSend={(a) => dialogs.sendMessage(a, 'reminder')}
-            actions={dialogs}
-            open={openReminders === 'today'}
-            onToggle={() => setOpenReminders((o) => (o === 'today' ? null : 'today'))}
-            onPending={(n) => setOpenReminders((o) => (o === undefined ? (n > 0 ? 'today' : 'next') : o))}
-          />
-          <Reminders
-            date={nextOpenDay(today, settings.workingHours)}
-            today={today}
-            version={tick + dataVersion}
-            onSend={(a) => dialogs.sendMessage(a, 'reminder')}
-            actions={dialogs}
-            open={openReminders === 'next'}
-            onToggle={() => setOpenReminders((o) => (o === 'next' ? null : 'next'))}
-          />
-          <WaitingCard
-            today={today}
-            version={tick + dataVersion}
-            actions={dialogs}
-            open={openReminders === 'waiting'}
-            onToggle={() => setOpenReminders((o) => (o === 'waiting' ? null : 'waiting'))}
-          />
+          <Accordion
+            type="single"
+            collapsible
+            value={openReminders ?? ''}
+            onValueChange={(v) => setOpenReminders((v || null) as 'today' | 'next' | 'waiting' | null)}
+            className="flex flex-col gap-4"
+          >
+            <Reminders
+              date={today}
+              today={today}
+              version={tick + dataVersion}
+              onSend={(a) => dialogs.sendMessage(a, 'reminder')}
+              actions={dialogs}
+              value="today"
+              onPending={(n) => setOpenReminders((o) => (o === undefined ? (n > 0 ? 'today' : 'next') : o))}
+            />
+            <Reminders
+              date={nextOpenDay(today, settings.workingHours)}
+              today={today}
+              version={tick + dataVersion}
+              onSend={(a) => dialogs.sendMessage(a, 'reminder')}
+              actions={dialogs}
+              value="next"
+            />
+            <WaitingCard today={today} version={tick + dataVersion} actions={dialogs} />
+          </Accordion>
           <ExamsCard today={today} version={tick + dataVersion} actions={dialogs} />
         </div>
 

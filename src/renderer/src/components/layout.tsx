@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { NavLink, Outlet, useLocation, useMatch, useNavigate, useResolvedPath } from 'react-router-dom'
-import { ChartColumnIcon, DownloadIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
+import { ArrowLeftIcon, ChartColumnIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -11,6 +11,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
+import { Kbd } from '@/components/ui/kbd'
+import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
 
@@ -161,10 +164,37 @@ export function Layout() {
   const [pending, setPending] = React.useState(0)
 
   const [version, setVersion] = React.useState('')
+  // Scroll: al ir a una pantalla nueva, arriba de todo; al volver (Volver, Alt+←, botón del mouse),
+  // donde estaba. Se recuerda por entrada del historial (location.key).
   const mainRef = React.useRef<HTMLElement>(null)
-  React.useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0 })
-  }, [location.pathname])
+  const navType = useNavigationType()
+  const scrolls = React.useRef(new Map<string, number>())
+  const keyRef = React.useRef(location.key)
+  React.useLayoutEffect(() => {
+    const main = mainRef.current
+    if (!main) return
+    keyRef.current = location.key
+    const target = navType === 'POP' ? (scrolls.current.get(location.key) ?? 0) : 0
+    main.scrollTop = target
+    if (!target) return
+    // la pantalla carga sus datos un instante después: se reintenta hasta que haya alto para llegar
+    let frame = 0
+    const t0 = performance.now()
+    const tick = () => {
+      main.scrollTop = target
+      if (Math.abs(main.scrollTop - target) > 1 && performance.now() - t0 < 1500) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    const stop = () => cancelAnimationFrame(frame)
+    main.addEventListener('wheel', stop, { once: true }) // si la usuaria scrollea, no pelearle
+    return () => {
+      stop()
+      main.removeEventListener('wheel', stop)
+    }
+  }, [location.key, navType])
+  const onScroll = React.useCallback((e: React.UIEvent<HTMLElement>) => {
+    scrolls.current.set(keyRef.current, e.currentTarget.scrollTop)
+  }, [])
 
   React.useEffect(() => {
     void api.pendingSends().then((p) => setPending(p.length))
@@ -191,7 +221,18 @@ export function Layout() {
   const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/resumen', '/configuracion'], [modules])
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Alt+← : volver a la pantalla anterior (como en el navegador)
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key === 'ArrowLeft') {
+        e.preventDefault()
+        navigate(-1)
+        return
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((o) => !o)
+        return
+      }
       if (e.key.toLowerCase() === 'b') {
         e.preventDefault()
         toggle()
@@ -203,9 +244,30 @@ export function Layout() {
         navigate(to)
       }
     }
+    // botón "atrás" del mouse (el lateral)
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault()
+        navigate(-1)
+      }
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
   }, [toggle, navigate, navPaths])
+
+  // buscador general (Ctrl+K): las mismas pantallas del menú, con sus atajos
+  const [paletteOpen, setPaletteOpen] = React.useState(false)
+  const screens: PaletteScreen[] = [
+    { to: '/', label: 'Alumnos', icon: UsersIcon },
+    ...modules.flatMap((m) => m.nav ?? []).map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
+    { to: '/envios', label: 'Envíos pendientes', icon: SendIcon },
+    { to: '/resumen', label: 'Resumen del mes', icon: ChartColumnIcon },
+    { to: '/configuracion', label: 'Configuración', icon: SettingsIcon }
+  ].map((s) => ({ ...s, shortcut: NAV_SHORTCUTS[s.to] && `Ctrl+${NAV_SHORTCUTS[s.to]}` }))
 
   const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon
   const toggleLabel = collapsed ? 'Expandir menú' : 'Colapsar menú'
@@ -227,6 +289,13 @@ export function Layout() {
                 <span className="truncate text-xs text-muted-foreground">Gestión de la academia</span>
               </div>
             </div>
+            <Hint side="right" label="Buscar un alumno o una pantalla" shortcut="Ctrl+K">
+              <button type="button" className={itemClass()} onClick={() => setPaletteOpen(true)} aria-label={collapsed ? 'Buscar' : undefined}>
+                <SearchIcon />
+                <ItemLabel>Buscar…</ItemLabel>
+                <Kbd className={cn('ml-auto', fade, collapsed && 'opacity-0')}>Ctrl+K</Kbd>
+              </button>
+            </Hint>
             <NavItem to="/" icon={UsersIcon} end>
               Alumnos
             </NavItem>
@@ -259,7 +328,8 @@ export function Layout() {
               </div>
             </div>
           </aside>
-          <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} screens={screens} />
+          <main ref={mainRef} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto">
             <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
               <Outlet />
             </div>
@@ -270,10 +340,58 @@ export function Layout() {
   )
 }
 
-export function PageHeader({ title, description, actions, breadcrumb }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; breadcrumb?: React.ReactNode }) {
+/** Hay una pantalla anterior dentro de la app (el historial del router guarda en qué paso va). */
+function useCanGoBack(): boolean {
+  useLocation() // vuelve a calcular en cada cambio de pantalla
+  return ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0
+}
+
+/** "Volver": a la pantalla anterior, aunque no esté en el breadcrumb (Alt+← o el botón "atrás" del mouse). */
+function BackButton() {
+  const navigate = useNavigate()
+  if (!useCanGoBack()) return null
+  return (
+    <Hint label="Volver a la pantalla anterior" shortcut="Alt+←">
+      <Button variant="ghost" size="sm" className="-ml-2.5 h-7 gap-1 px-2 text-muted-foreground" onClick={() => navigate(-1)}>
+        <ArrowLeftIcon /> Volver
+      </Button>
+    </Hint>
+  )
+}
+
+export interface Crumb {
+  label: React.ReactNode
+  /** Sin `to` es la pantalla actual. */
+  to?: string
+}
+
+export function PageHeader({ title, description, actions, breadcrumb }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; breadcrumb?: Crumb[] }) {
   return (
     <div className="flex flex-col gap-3">
-      {breadcrumb && <nav className="flex items-center gap-1.5 text-sm text-muted-foreground">{breadcrumb}</nav>}
+      {/* fila de arriba: Volver y, si hay, dónde estoy (breadcrumb) */}
+      <div className="flex min-h-7 items-center gap-3 empty:hidden">
+        <BackButton />
+        {breadcrumb && (
+          <Breadcrumb>
+            <BreadcrumbList>
+              {breadcrumb.map((c, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && <BreadcrumbSeparator />}
+                  <BreadcrumbItem>
+                    {c.to ? (
+                      <BreadcrumbLink asChild>
+                        <Link to={c.to}>{c.label}</Link>
+                      </BreadcrumbLink>
+                    ) : (
+                      <BreadcrumbPage>{c.label}</BreadcrumbPage>
+                    )}
+                  </BreadcrumbItem>
+                </React.Fragment>
+              ))}
+            </BreadcrumbList>
+          </Breadcrumb>
+        )}
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

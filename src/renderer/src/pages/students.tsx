@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { PlusIcon, SearchIcon } from 'lucide-react'
+import { PlusIcon, SearchIcon, UsersIcon } from 'lucide-react'
 import type { StudentQuery } from '@shared/api'
 import { formatCi, formatDate, formatPhone } from '@shared/format'
 import { api } from '@/lib/api'
@@ -9,7 +9,8 @@ import { useAsync } from '@/hooks/use-async'
 import { PageHeader } from '@/components/layout'
 import { StudentDialog } from '@/components/student-dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -125,11 +126,12 @@ export function StudentsPage() {
         }
       />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-72 flex-1">
-          <SearchIcon className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
-          <Input
+        <InputGroup className="min-w-72 flex-1">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
             autoFocus
-            className="pl-9"
             placeholder="Buscar por cédula o nombre…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -137,7 +139,7 @@ export function StudentsPage() {
               if (e.key === 'Enter' && students.length === 1) navigate(`/alumnos/${students[0].ci}`)
             }}
           />
-        </div>
+        </InputGroup>
         <Select value={category} onValueChange={setCategory}>
           <SelectTrigger className="w-44">
             <SelectValue />
@@ -300,8 +302,14 @@ export function StudentsPage() {
             })}
             {!loading && students.length === 0 && (
               <TableRow>
-                <TableCell colSpan={paymentsOn ? 7 : 6} className="h-32 text-center text-muted-foreground">
-                  {debounced ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos. Creá el primero con “Nuevo alumno”.'}
+                <TableCell colSpan={paymentsOn ? 7 : 6} className="hover:bg-transparent">
+                  <Empty className="py-10">
+                    <EmptyHeader>
+                      <EmptyMedia>{debounced ? <SearchIcon /> : <UsersIcon />}</EmptyMedia>
+                      <EmptyTitle>{debounced ? 'No hay alumnos que coincidan' : 'Todavía no hay alumnos'}</EmptyTitle>
+                      <EmptyDescription>{debounced ? 'Probá con otra parte del nombre o con la cédula.' : 'Creá el primero con “Nuevo alumno”.'}</EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
                 </TableCell>
               </TableRow>
             )}

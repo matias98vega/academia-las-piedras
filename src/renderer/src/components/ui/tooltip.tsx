@@ -1,6 +1,7 @@
 import * as React from 'react'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import { cn } from '@/lib/utils'
+import { Kbd } from '@/components/ui/kbd'
 
 const TooltipProvider = TooltipPrimitive.Provider
 const Tooltip = TooltipPrimitive.Root
@@ -26,6 +27,7 @@ function TooltipContent({ className, sideOffset = 6, ...props }: React.Component
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
+        data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(
           'bg-primary text-primary-foreground origin-(--radix-tooltip-content-transform-origin) data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-[0.97] data-[state=delayed-open]:duration-100 z-50 rounded-md px-2.5 py-1.5 text-xs',
@@ -37,10 +39,6 @@ function TooltipContent({ className, sideOffset = 6, ...props }: React.Component
   )
 }
 
-/** Atajo de teclado dentro de un tooltip (ej. "Ctrl+B"). */
-function Kbd({ children }: { children: React.ReactNode }) {
-  return <kbd className="ml-1.5 font-sans opacity-60">{children}</kbd>
-}
 
 /**
  * Texto que aparece al pasar el mouse. Para botones de solo ícono y para aclarar
@@ -62,7 +60,7 @@ function Hint({
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side={side} className="max-w-72">
         {label}
-        {shortcut && <Kbd>{shortcut}</Kbd>}
+        {shortcut && <Kbd className="ml-2">{shortcut}</Kbd>}
       </TooltipContent>
     </Tooltip>
   )
@@ -71,4 +69,4 @@ function Hint({
 /** Clase para un texto que tiene explicación al pasar el mouse (subrayado punteado). */
 const hintText = 'cursor-help underline decoration-dotted decoration-muted-foreground/50 underline-offset-4'
 
-export { Hint, hintText, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }
+export { Hint, hintText, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }

@@ -1,13 +1,14 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { AlertTriangleIcon, ChevronRightIcon, CopyIcon } from 'lucide-react'
+import { AlertTriangleIcon, CopyIcon } from 'lucide-react'
 import { useModuleEnabled } from '@/modules/enabled'
 import type { Lesson, StudentDetail } from '@shared/types'
 import { formatScore, parseNumber, scoreOptions, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
+import { PageSkeleton } from '@/components/page-skeleton'
 import { PageHeader } from '@/components/layout'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
@@ -155,25 +156,17 @@ export function LessonFormPage() {
     }
   }
 
-  if (!detail) return null
+  if (!detail) return <PageSkeleton cards={3} />
   const name = `${detail.student.firstName} ${detail.student.lastName}`
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
       <PageHeader
-        breadcrumb={
-          <>
-            <Link to="/" className="hover:text-foreground">
-              Alumnos
-            </Link>
-            <ChevronRightIcon className="size-3.5" />
-            <Link to={`/alumnos/${detail.student.ci}`} className="hover:text-foreground">
-              {name}
-            </Link>
-            <ChevronRightIcon className="size-3.5" />
-            <span className="text-foreground">{editId ? `Editar clase ${lesson?.number ?? ''}` : 'Cargar clase'}</span>
-          </>
-        }
+        breadcrumb={[
+          { label: 'Alumnos', to: '/' },
+          { label: name, to: `/alumnos/${detail.student.ci}` },
+          { label: editId ? `Editar clase ${lesson?.number ?? ''}` : 'Cargar clase' }
+        ]}
         title={editId ? `Editar clase ${lesson?.number ?? ''}` : 'Cargar clase'}
         description={(() => {
           const c = detail.courses.find((x) => String(x.categoryId) === categoryId)

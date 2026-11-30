@@ -10,6 +10,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useConfirm } from '@/components/confirm'
+import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { notifyDeleted } from '@/lib/undo'
 
 function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem; kind: CatalogKind; first: boolean; last: boolean; onMove: (dir: -1 | 1) => void; onChanged: () => void }) {
@@ -39,10 +40,6 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
     }
   }
 
-  const toggleCategory = (id: number) => {
-    const current = item.categoryIds ?? []
-    void save({ categoryIds: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] })
-  }
 
   return (
     <div className={cn('flex flex-col gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
@@ -80,25 +77,23 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
     {kind === 'vehicles' && (
       <div className="flex flex-wrap items-center gap-1.5 pl-7 text-xs text-muted-foreground">
         Se usa para:
-        {catalogs.categories
-          .filter((c) => c.active)
-          .map((c) => {
-            const on = (item.categoryIds ?? []).includes(c.id)
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => toggleCategory(c.id)}
-                aria-pressed={on}
-                className={cn(
-                  'rounded-md border px-2 py-0.5 font-medium transition-colors',
-                  on ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent hover:text-accent-foreground'
-                )}
-              >
+        <ToggleGroup
+          type="multiple"
+          variant="outline"
+          size="sm"
+          className="gap-1"
+          value={(item.categoryIds ?? []).map(String)}
+          onValueChange={(v) => void save({ categoryIds: v.map(Number) })}
+          aria-label="Categorías en que se usa"
+        >
+          {catalogs.categories
+            .filter((c) => c.active)
+            .map((c) => (
+              <ToggleGroupItem key={c.id} value={String(c.id)} className={cn('h-6 min-w-6 px-2 text-xs', TOGGLE_ON_PRIMARY)}>
                 {c.name}
-              </button>
-            )
-          })}
+              </ToggleGroupItem>
+            ))}
+        </ToggleGroup>
         {!(item.categoryIds ?? []).length && <span>(todas las categorías)</span>}
       </div>
     )}

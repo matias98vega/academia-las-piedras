@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { CalendarPlusIcon, ClipboardCheckIcon, ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { CalendarPlusIcon, ClipboardCheckIcon, ListChecksIcon, MoreHorizontalIcon, UserXIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
 import { formatCi, formatDate, formatPhone, formatScore, parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
@@ -11,6 +11,8 @@ import { useSticky } from '@/hooks/use-sticky'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
+import { PageSkeleton } from '@/components/page-skeleton'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { PageHeader } from '@/components/layout'
 import { AnimatedHeight } from '@/components/animated-height'
 import { StudentDialog } from '@/components/student-dialog'
@@ -110,7 +112,17 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
   }
 
   if (!lessons.length) {
-    return <p className="px-6 py-10 text-center text-sm text-muted-foreground">Todavía no hay clases cargadas.</p>
+    return (
+      <Empty className="py-10">
+        <EmptyHeader>
+          <EmptyMedia>
+            <ListChecksIcon />
+          </EmptyMedia>
+          <EmptyTitle>Todavía no hay clases cargadas</EmptyTitle>
+          <EmptyDescription>Cuando cargues la primera, acá vas a ver sus puntajes y cómo va mejorando.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
   }
 
   return (
@@ -338,15 +350,23 @@ export function StudentPage() {
     setParams({}, { replace: true })
   }, [params, setParams])
 
-  if (loading && !detail) return null
+  if (loading && !detail) return <PageSkeleton cards={3} />
   if (!detail) {
     return (
-      <div className="flex flex-col items-center gap-4 py-24 text-muted-foreground">
-        No se encontró el alumno.
-        <Button variant="outline" asChild>
-          <Link to="/">Volver a alumnos</Link>
-        </Button>
-      </div>
+      <Empty className="py-24">
+        <EmptyHeader>
+          <EmptyMedia>
+            <UserXIcon />
+          </EmptyMedia>
+          <EmptyTitle>No se encontró el alumno</EmptyTitle>
+          <EmptyDescription>Puede que se haya borrado o que la cédula haya cambiado.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" asChild>
+            <Link to="/">Volver a alumnos</Link>
+          </Button>
+        </EmptyContent>
+      </Empty>
     )
   }
 
@@ -387,17 +407,7 @@ export function StudentPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader
-        breadcrumb={
-          <>
-            <Link to="/" className="hover:text-foreground">
-              Alumnos
-            </Link>
-            <ChevronRightIcon className="size-3.5" />
-            <span className="text-foreground">
-              {student.firstName} {student.lastName}
-            </span>
-          </>
-        }
+        breadcrumb={[{ label: 'Alumnos', to: '/' }, { label: `${student.firstName} ${student.lastName}` }]}
         title={
           <span className="flex flex-wrap items-center gap-3">
             {student.firstName} {student.lastName}

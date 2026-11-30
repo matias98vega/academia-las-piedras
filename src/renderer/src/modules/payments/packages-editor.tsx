@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 type Draft = Omit<PricePackage, 'id' | 'sort'> & { id?: number }
 
@@ -88,25 +89,23 @@ function Row({ pkg, onChanged }: { pkg: PricePackage; onChanged: () => void }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         Para:
-        {catalogs.categories
-          .filter((c) => c.active)
-          .map((c) => {
-            const on = pkg.categoryIds.includes(c.id)
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => save({ categoryIds: on ? pkg.categoryIds.filter((x) => x !== c.id) : [...pkg.categoryIds, c.id] })}
-                className={cn(
-                  'rounded-md border px-2 py-0.5 font-medium transition-colors',
-                  on ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent hover:text-accent-foreground'
-                )}
-              >
+        <ToggleGroup
+          type="multiple"
+          variant="outline"
+          size="sm"
+          className="gap-1"
+          value={pkg.categoryIds.map(String)}
+          onValueChange={(v) => void save({ categoryIds: v.map(Number) })}
+          aria-label="Categorías del paquete"
+        >
+          {catalogs.categories
+            .filter((c) => c.active)
+            .map((c) => (
+              <ToggleGroupItem key={c.id} value={String(c.id)} className={cn('h-6 min-w-6 px-2 text-xs', TOGGLE_ON_PRIMARY)}>
                 {c.name}
-              </button>
-            )
-          })}
+              </ToggleGroupItem>
+            ))}
+        </ToggleGroup>
         {!pkg.categoryIds.length && <span>(todas las categorías)</span>}
       </div>
     </div>

@@ -11,6 +11,7 @@ import { useApp } from '@/hooks/app-context'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -235,13 +236,20 @@ export function AppointmentDialog({
 
           {isExam && (
             <Field label="Prueba" className="col-span-6" hint="La primera vez es teórico y práctico; si ya rindió, solo práctico.">
-              <div className="grid grid-cols-2 gap-2">
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                className="grid w-full grid-cols-2"
+                value={examMode}
+                onValueChange={(v) => v && setExamMode(v as ExamMode)}
+                aria-label="Qué prueba rinde"
+              >
                 {(Object.keys(EXAM_MODE_LABELS) as ExamMode[]).map((m) => (
-                  <Button key={m} type="button" variant={examMode === m ? 'default' : 'outline'} onClick={() => setExamMode(m)} aria-pressed={examMode === m}>
+                  <ToggleGroupItem key={m} value={m} className={TOGGLE_ON_PRIMARY}>
                     {EXAM_MODE_LABELS[m]}
-                  </Button>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             </Field>
           )}
 
