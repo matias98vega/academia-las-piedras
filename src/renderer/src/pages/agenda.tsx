@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon } from 'lucide-react'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment } from '@shared/types'
 import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, toMinutes, weekdayIndex } from '@shared/agenda'
@@ -49,7 +49,8 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
       )}
     >
       <span className={cn('flex items-center gap-1 font-medium', compact && 'truncate')}>
-        {a.status === 'done' && <CheckIcon className="size-3 shrink-0 text-success" />}
+        {a.status === 'done' && a.examResult !== 'failed' && <CheckIcon className="size-3 shrink-0 text-success" />}
+        {a.examResult === 'failed' && <XIcon className="size-3 shrink-0 text-destructive" aria-label="No aprobó" />}
         {a.kind === 'exam' && <ClipboardCheckIcon className="size-3 shrink-0 text-amber-700 dark:text-amber-300" />}
         <span className="truncate">{a.studentName}</span>
         {a.status === 'scheduled' && !a.confirmationSentAt && (
@@ -186,6 +187,53 @@ function DayView({
         )}
       </div>
     </div>
+  )
+}
+
+/**
+ * Pruebas: las que ya pasaron y todavía no tienen resultado (para no olvidarse de cargarlo)
+ * y el porcentaje de aprobados del año. Si no hay nada de eso, no aparece.
+ */
+function ExamsCard({ today, version, actions }: { today: string; version: number; actions: AgendaActions }) {
+  const [pending, setPending] = React.useState<Appointment[]>([])
+  const [stats, setStats] = React.useState({ passed: 0, failed: 0 })
+  React.useEffect(() => {
+    void api
+      .appointmentsList({ from: addDays(today, -180), to: today })
+      .then((l) => setPending(l.filter((a) => a.kind === 'exam' && a.status === 'scheduled' && !a.examResult).reverse()))
+    void api.examStats(`${today.slice(0, 4)}-01-01`, today).then(setStats)
+  }, [today, version])
+  const total = stats.passed + stats.failed
+  if (!pending.length && !total) return null
+  return (
+    <Card className="gap-3">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ClipboardCheckIcon className="size-4" /> Pruebas
+        </CardTitle>
+        <CardDescription>
+          {total
+            ? `En ${today.slice(0, 4)}: ${stats.passed} aprobada${stats.passed === 1 ? '' : 's'} de ${total} (${Math.round((stats.passed / total) * 100)}%)`
+            : 'Todavía no hay resultados cargados este año.'}
+        </CardDescription>
+      </CardHeader>
+      {pending.length > 0 && (
+        <CardContent className="flex flex-col">
+          <span className="pb-1 text-xs font-medium text-muted-foreground">Falta cargar el resultado</span>
+          {pending.map((a) => (
+            <AppointmentContextMenu key={a.id} a={a} actions={actions}>
+              <div className="flex items-center gap-3 border-b py-2 text-sm last:border-0">
+                <span className="w-16 shrink-0 text-muted-foreground">{a.date === today ? 'Hoy' : a.date.slice(5).split('-').reverse().join('/')}</span>
+                <span className="min-w-0 flex-1 truncate">{a.studentName}</span>
+                <Button size="sm" variant="outline" onClick={() => actions.examResult(a)}>
+                  Cargar
+                </Button>
+              </div>
+            </AppointmentContextMenu>
+          ))}
+        </CardContent>
+      )}
+    </Card>
   )
 }
 
@@ -332,6 +380,7 @@ export function AgendaPage() {
             onSend={(a) => dialogs.sendMessage(a, 'reminder')}
             actions={dialogs}
           />
+          <ExamsCard today={today} version={tick + dataVersion} actions={dialogs} />
         </div>
 
         <Card className="min-w-0 flex-1 gap-0 overflow-hidden py-0">

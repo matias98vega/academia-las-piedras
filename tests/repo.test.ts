@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import initSqlJs from 'sql.js'
 import { MIGRATIONS, Store } from '../src/main/db'
 import { Repo } from '../src/main/repo'
+import { nextExamMode } from '../src/shared/types'
 
 const require = createRequire(import.meta.url)
 const wasm = require.resolve('sql.js/dist/sql-wasm.wasm')
@@ -207,6 +208,40 @@ describe('pruebas y vehículos', () => {
     expect(repo.appointmentMessage(a.id, 'reminder', undefined, '2026-11-30')).toContain('mañana tenés prueba teórica y práctica')
     // una prueba también ocupa al instructor
     expect(() => repo.appointmentSave({ studentCi: '45123370', date: '2026-12-01', start: '09:30', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 2, classTypeId: 1, notes: '' })).toThrow()
+  })
+
+  it('registra el resultado de la prueba, felicita y sabe qué prueba le toca después', () => {
+    addStudent()
+    const exam = (date: string, examMode: 'theory_practice' | 'practice') =>
+      repo.appointmentSave({ kind: 'exam', examMode, studentCi: '45123370', date, start: '09:00', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: null, notes: '' })
+    const first = exam('2026-11-20', 'theory_practice')
+    // no se puede cargar el resultado de una prueba que todavía no pasó
+    expect(() => repo.examSetResult(first.id, 'failed', 'practice', false, '2026-11-19')).toThrow()
+    const failed = repo.examSetResult(first.id, 'failed', 'practice', false, '2026-11-21')
+    expect(failed.examResult).toBe('failed')
+    expect(failed.examFailedPart).toBe('practice')
+    expect(failed.status).toBe('done')
+    // aprobó el teórico: la próxima es solo práctica; si no aprobó el teórico, vuelve a rendir los dos
+    expect(nextExamMode([failed])).toBe('practice')
+    expect(nextExamMode([{ ...failed, examFailedPart: 'theory' }])).toBe('theory_practice')
+    expect(nextExamMode([])).toBe('theory_practice')
+
+    const second = exam('2026-11-27', 'practice')
+    // en una prueba solo práctica no se guarda "qué parte"
+    expect(repo.examSetResult(second.id, 'failed', 'theory', false, '2026-11-28').examFailedPart).toBeNull()
+    const passed = repo.examSetResult(second.id, 'passed', null, true, '2026-11-28')
+    expect(passed.examResult).toBe('passed')
+    expect(repo.studentGet('45123370')!.student.active).toBe(false)
+    expect(repo.examStats('2026-11-01', '2026-11-30')).toEqual({ passed: 1, failed: 1 })
+
+    const msg = repo.studentMessage('exam_passed', '45123370', String(passed.id))
+    expect(msg).toContain('¡Felicitaciones, Lucía!')
+    expect(msg).toContain('de la categoría A')
+    repo.studentMarkSent('45123370', 'exam_passed', String(passed.id))
+    expect(repo.appointmentGet(passed.id)!.congratsSentAt).not.toBeNull()
+
+    // borrar el resultado lo vuelve a agendado
+    expect(repo.examSetResult(second.id, null).status).toBe('scheduled')
   })
 
   it('los vehículos de fábrica quedan asociados a sus categorías', () => {

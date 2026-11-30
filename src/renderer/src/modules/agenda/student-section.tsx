@@ -2,7 +2,9 @@ import * as React from 'react'
 import { CalendarPlusIcon, ClipboardCheckIcon } from 'lucide-react'
 import { dayLabel, endTime } from '@shared/agenda'
 import { todayIso } from '@shared/format'
+import { EXAM_MODE_LABELS } from '@shared/types'
 import { api } from '@/lib/api'
+import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,6 +62,52 @@ export function UpcomingAppointments({ detail, course }: StudentSectionProps) {
             </AppointmentContextMenu>
           ))}
           {!upcoming.length && <p className="py-2 text-sm text-muted-foreground">No tiene clases agendadas.</p>}
+        </CardContent>
+      </Card>
+      {agenda.element}
+    </>
+  )
+}
+
+/** Ficha del alumno: todas sus pruebas con el resultado. Solo aparece si rindió o tiene alguna agendada. */
+export function ExamHistory({ detail }: StudentSectionProps) {
+  const student = detail.student
+  const { dataVersion } = useApp()
+  const { data: all = [], reload } = useAsync(
+    () => api.appointmentsList({ from: '2000-01-01', to: '2999-12-31', studentCi: student.ci }),
+    [student.ci, dataVersion]
+  )
+  const agenda = useAgendaDialogs(reload)
+  const exams = all.filter((a) => a.kind === 'exam').reverse()
+  if (!exams.length) return null
+  const today = todayIso()
+  return (
+    <>
+      <Card className="gap-2">
+        <CardHeader>
+          <CardTitle>Pruebas</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {exams.map((a) => (
+            <AppointmentContextMenu key={a.id} a={a} actions={agenda}>
+              <div className="flex items-center gap-4 border-b px-1 py-2.5 text-sm last:border-0">
+                <span className="w-32 shrink-0 capitalize">{dayLabel(a.date)}</span>
+                <span className="flex-1 text-muted-foreground">
+                  {a.examMode ? EXAM_MODE_LABELS[a.examMode] : 'Prueba'}
+                  {a.categoryName && ` · Cat. ${a.categoryName}`}
+                  {a.examResult === 'failed' &&
+                    a.examFailedPart &&
+                    ` · le faltó ${a.examFailedPart === 'both' ? 'el teórico y el práctico' : a.examFailedPart === 'theory' ? 'el teórico' : 'el práctico'}`}
+                </span>
+                <StatusBadge a={a} />
+                {a.date <= today && a.status !== 'cancelled' && (
+                  <Button variant={a.examResult ? 'ghost' : 'outline'} size="sm" onClick={() => agenda.examResult(a)}>
+                    {a.examResult ? 'Cambiar' : 'Cargar resultado'}
+                  </Button>
+                )}
+              </div>
+            </AppointmentContextMenu>
+          ))}
         </CardContent>
       </Card>
       {agenda.element}

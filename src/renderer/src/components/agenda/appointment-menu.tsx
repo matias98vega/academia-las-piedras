@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  AwardIcon,
   BellIcon,
   CalendarPlusIcon,
   CarIcon,
@@ -122,6 +123,11 @@ export function AppointmentContextMenu({ a, actions, children }: { a: Appointmen
               <PencilIcon /> Editar…
             </ContextMenuItem>
           </>
+        )}
+        {isExam && a.status !== 'cancelled' && a.date <= todayIso() && (
+          <ContextMenuItem onSelect={() => actions.examResult(a)}>
+            <AwardIcon /> {a.examResult ? 'Cambiar el resultado…' : 'Cargar el resultado…'}
+          </ContextMenuItem>
         )}
         <ContextMenuItem onSelect={() => navigate(`/alumnos/${a.studentCi}`)}>
           <ExternalLinkIcon /> Ver ficha del alumno

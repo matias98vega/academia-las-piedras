@@ -211,7 +211,8 @@ export const TEMPLATE_KINDS: Record<TemplateKind, { label: string; description: 
   reminder: { label: 'Recordatorio', description: 'Se manda el día anterior a la clase o a la prueba.', variables: APPOINTMENT_VARIABLES },
   // se completan más abajo (sus variables se definen después)
   payment: { label: '', description: '', variables: [] },
-  permit: { label: '', description: '', variables: [] }
+  permit: { label: '', description: '', variables: [] },
+  exam_passed: { label: '', description: '', variables: [] }
 }
 
 function durationLabel(min: number): string {
@@ -285,6 +286,22 @@ Para seguir con las clases vas a necesitar renovar el certificado médico. Si te
 
 TEMPLATE_KINDS.payment = { label: 'Recordatorio de pago', description: 'Se manda a los alumnos con saldo pendiente.', variables: PAYMENT_VARIABLES }
 TEMPLATE_KINDS.permit = { label: 'Vencimiento de permiso', description: 'Se manda cuando el permiso de práctica está por vencer o venció.', variables: PERMIT_VARIABLES }
+
+// ---------- Resultado de la prueba ----------
+
+export const EXAM_PASSED_VARIABLES: { key: string; description: string }[] = [
+  { key: 'nombre', description: 'Nombre del alumno' },
+  { key: 'apellido', description: 'Apellido del alumno' },
+  { key: 'categoria', description: 'Categoría de la libreta (ej.: A, G1)' },
+  { key: 'fecha', description: 'Fecha de la prueba (dd/mm/aaaa)' },
+  { key: 'academia', description: 'Nombre de la academia' }
+]
+
+export const DEFAULT_EXAM_PASSED_TEMPLATE = `¡Felicitaciones, {nombre}! 🎉 Aprobaste la prueba[[ de la categoría {categoria}]] 🚗
+Fue un gusto acompañarte en el camino. ¡Manejá con cuidado! 🙌
+[[{academia}]]`
+
+TEMPLATE_KINDS.exam_passed = { label: 'Felicitación por aprobar', description: 'Se manda cuando el alumno aprueba la prueba de manejo.', variables: EXAM_PASSED_VARIABLES }
 
 /** "$ 2.400" (sin decimales si no hacen falta). */
 export function formatMoney(amount: number, currency = '$'): string {

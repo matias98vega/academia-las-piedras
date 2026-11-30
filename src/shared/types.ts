@@ -219,7 +219,10 @@ export interface StudentDetail {
   lessons: Lesson[] // ordenadas por número de clase
 }
 
-export type TemplateKind = 'lesson' | 'appointment' | 'exam' | 'reminder' | 'payment' | 'permit'
+export type TemplateKind = 'lesson' | 'appointment' | 'exam' | 'reminder' | 'payment' | 'permit' | 'exam_passed'
+
+/** Avisos al alumno que no son de una clase ni de un turno. */
+export type StudentMessageKind = 'payment' | 'permit' | 'exam_passed'
 
 export interface Payment {
   id: number
@@ -280,6 +283,29 @@ export const EXAM_MODE_LABELS: Record<ExamMode, string> = {
   practice: 'Solo práctico'
 }
 
+export type ExamResult = 'passed' | 'failed'
+/** Qué parte no aprobó (solo en una prueba de teórico y práctico). */
+export type ExamFailedPart = 'theory' | 'practice' | 'both'
+
+export const EXAM_FAILED_PART_LABELS: Record<ExamFailedPart, string> = {
+  theory: 'El teórico',
+  practice: 'El práctico',
+  both: 'Los dos'
+}
+
+/**
+ * Qué prueba le toca la próxima vez en una categoría, según la última que rindió:
+ * - nunca rindió, o no aprobó el teórico → teórico y práctico;
+ * - si no, solo práctico (el teórico ya lo tiene aprobado).
+ */
+export function nextExamMode(previous: Pick<Appointment, 'kind' | 'examMode' | 'examResult' | 'examFailedPart' | 'status' | 'date'>[]): ExamMode {
+  const exams = previous.filter((a) => a.kind === 'exam' && a.status !== 'cancelled')
+  const last = [...exams].sort((x, y) => x.date.localeCompare(y.date)).pop()
+  if (!last) return 'theory_practice'
+  if (last.examResult === 'failed' && last.examMode === 'theory_practice' && last.examFailedPart !== 'practice') return 'theory_practice'
+  return 'practice'
+}
+
 export interface Appointment {
   id: number
   kind: AppointmentKind
@@ -303,6 +329,11 @@ export interface Appointment {
   lessonId: number | null
   confirmationSentAt: string | null
   reminderSentAt: string | null
+  /** Solo pruebas: resultado registrado (null = todavía no se cargó). */
+  examResult: ExamResult | null
+  examFailedPart: ExamFailedPart | null
+  /** Solo pruebas aprobadas: cuándo se le mandó la felicitación. */
+  congratsSentAt: string | null
 }
 
 export interface AppointmentInput {

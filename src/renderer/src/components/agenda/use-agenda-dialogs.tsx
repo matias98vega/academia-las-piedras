@@ -17,6 +17,9 @@ import {
 import { AppointmentDialog, type AppointmentDraft } from './appointment-dialog'
 import { AppointmentDetails } from './appointment-details'
 import { MessageDialog, type AppointmentMessageKind } from './message-dialog'
+import { ExamResultDialog } from './exam-result-dialog'
+import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
+import { useNavigate } from 'react-router-dom'
 
 export interface AgendaActions {
   newAppointment: (d: AppointmentDraft) => void
@@ -27,6 +30,8 @@ export interface AgendaActions {
   /** Cambio rápido (instructor, vehículo…) sin abrir el formulario. */
   quickChange: (a: Appointment, patch: Partial<AppointmentInput>) => Promise<void>
   confirmDelete: (a: Appointment) => void
+  /** Cargar (o cambiar) si aprobó la prueba. */
+  examResult: (a: Appointment) => void
 }
 
 /** Agrupa los diálogos y acciones de la agenda (nuevo/editar turno, detalle, WhatsApp, cancelar, eliminar). */
@@ -37,6 +42,9 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
   const [detail, setDetail] = React.useState<Appointment | null>(null)
   const [msg, setMsg] = React.useState<{ a: Appointment; kind: AppointmentMessageKind } | null>(null)
   const [toDelete, setToDelete] = React.useState<Appointment | null>(null)
+  const [resultFor, setResultFor] = React.useState<Appointment | null>(null)
+  const [congrats, setCongrats] = React.useState<StudentMessageTarget | null>(null)
+  const navigate = useNavigate()
 
   const changed = React.useCallback(() => {
     bump()
@@ -87,7 +95,11 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
         toast.error(errorMessage(e))
       }
     },
-    confirmDelete: (a) => setToDelete(a)
+    confirmDelete: (a) => setToDelete(a),
+    examResult: (a) => {
+      setDetail(null)
+      setResultFor(a)
+    }
   }
 
   const element = (
@@ -109,8 +121,24 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
           setDetail(null)
           setMsg({ a, kind })
         }}
+        onExamResult={actions.examResult}
         onChanged={onChanged}
       />
+      <ExamResultDialog
+        appointment={resultFor}
+        onOpenChange={(o) => !o && setResultFor(null)}
+        onSaved={({ a, congratulate }) => {
+          changed()
+          if (congratulate) setCongrats({ kind: 'exam_passed', ci: a.studentCi, name: a.studentName, ref: String(a.id) })
+          else if (a.examResult === 'failed')
+            // no se reagenda: primero suele tomar más clases
+            toast('¿Le sumás clases de repaso?', {
+              description: 'La próxima prueba la podés agendar cuando esté listo.',
+              action: { label: 'Sumar clases', onClick: () => navigate(`/alumnos/${a.studentCi}?sumar=${a.categoryId ?? ''}`) }
+            })
+        }}
+      />
+      <StudentMessageDialog target={congrats} onOpenChange={(o) => !o && setCongrats(null)} onSent={onChanged} />
       <MessageDialog appointment={msg?.a ?? null} kind={msg?.kind ?? 'appointment'} onOpenChange={(o) => !o && setMsg(null)} onSent={onChanged} />
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>
         <AlertDialogContent>

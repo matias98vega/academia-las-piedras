@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XCircleIcon } from 'lucide-react'
+import { AwardIcon, BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XCircleIcon } from 'lucide-react'
 import type { Appointment } from '@shared/types'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import { endTime, longDayLabel } from '@shared/agenda'
@@ -25,8 +25,19 @@ import {
 
 export function StatusBadge({ a }: { a: Appointment }) {
   if (a.status === 'cancelled') return <Badge variant="secondary">Cancelado</Badge>
+  if (a.kind === 'exam' && a.examResult === 'passed') return <Badge variant="success">Aprobó</Badge>
+  if (a.kind === 'exam' && a.examResult === 'failed') return <Badge className="border-destructive/30 bg-destructive/10 text-destructive">No aprobó</Badge>
+  if (a.kind === 'exam' && a.date < todayIso()) return <Badge variant="warning">Falta el resultado</Badge>
   if (a.status === 'done') return <Badge variant="success">Clase cargada</Badge>
   return <Badge variant="outline">Agendado</Badge>
+}
+
+/** "No aprobó el práctico", "No aprobó" o "Aprobó". */
+export function examResultLabel(a: Appointment): string {
+  if (a.examResult === 'passed') return 'Aprobó'
+  if (a.examResult !== 'failed') return 'Sin cargar'
+  if (!a.examFailedPart) return 'No aprobó'
+  return a.examFailedPart === 'both' ? 'No aprobó ninguna de las dos partes' : `No aprobó el ${a.examFailedPart === 'theory' ? 'teórico' : 'práctico'}`
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -45,12 +56,14 @@ export function AppointmentDetails({
   onOpenChange,
   onEdit,
   onMessage,
+  onExamResult,
   onChanged
 }: {
   appointment: Appointment | null
   onOpenChange: (o: boolean) => void
   onEdit: (a: Appointment) => void
   onMessage: (a: Appointment, kind: 'appointment' | 'reminder') => void
+  onExamResult: (a: Appointment) => void
   onChanged: () => void
 }) {
   const navigate = useNavigate()
@@ -104,6 +117,7 @@ export function AppointmentDetails({
                 <Row label="Celular">{a.studentPhone ? formatPhone(a.studentPhone, settings.countryCode) : <span className="text-warning">Sin celular</span>}</Row>
                 <Row label="Categoría">{a.categoryName ?? '—'}</Row>
                 {a.kind === 'exam' && <Row label="Prueba">{a.examMode ? EXAM_MODE_LABELS[a.examMode] : '—'}</Row>}
+                {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && <Row label="Resultado">{examResultLabel(a)}</Row>}
                 <Row label={a.kind === 'exam' ? 'Lo acompaña' : 'Instructor'}>{a.instructorName ?? 'Sin asignar'}</Row>
                 <Row label="Vehículo">{a.vehicleName ?? 'Sin vehículo'}</Row>
                 {a.kind !== 'exam' && <Row label="Tipo">{a.classTypeName ?? '—'}</Row>}
@@ -129,6 +143,11 @@ export function AppointmentDetails({
                     </Button>
                   )}
                 </div>
+              )}
+              {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && (
+                <Button variant={a.examResult ? 'outline' : 'default'} onClick={() => onExamResult(a)}>
+                  <AwardIcon /> {a.examResult ? 'Cambiar el resultado' : 'Cargar el resultado'}
+                </Button>
               )}
               {a.status === 'done' && a.lessonId && (
                 <Button variant="outline" onClick={() => navigate(`/clases/${a.lessonId}/enviar`)}>

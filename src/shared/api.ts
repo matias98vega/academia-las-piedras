@@ -9,6 +9,9 @@ import type {
   Appointment,
   AppointmentInput,
   AppointmentStatus,
+  ExamFailedPart,
+  ExamResult,
+  StudentMessageKind,
   TemplateKind,
   DebtRow,
   Payment,
@@ -79,6 +82,9 @@ export interface Api {
   appointmentMessage(id: number, kind: 'appointment' | 'reminder', templateId?: number): Promise<string>
   appointmentSendWhatsApp(id: number, kind: 'appointment' | 'reminder', text: string): Promise<ChannelResult>
   appointmentMarkSent(id: number, kind: 'appointment' | 'reminder'): Promise<void>
+  /** Resultado de una prueba; null lo borra. finish = marcar al alumno como finalizado. */
+  examSetResult(id: number, result: ExamResult | null, failedPart?: ExamFailedPart | null, finish?: boolean): Promise<Appointment>
+  examStats(from: string, to: string): Promise<{ passed: number; failed: number }>
 
   paymentsList(ci: string): Promise<Payment[]>
   paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
@@ -91,9 +97,9 @@ export interface Api {
   permitAlerts(): Promise<PermitAlert[]>
   permitWarning(ci: string, categoryId: number | null, date: string): Promise<string | null>
 
-  studentMessage(kind: 'payment' | 'permit', ci: string, ref?: string): Promise<string>
-  studentSendWhatsApp(kind: 'payment' | 'permit', ci: string, text: string, ref?: string): Promise<ChannelResult>
-  studentMarkSent(kind: 'payment' | 'permit', ci: string, ref?: string): Promise<void>
+  studentMessage(kind: StudentMessageKind, ci: string, ref?: string): Promise<string>
+  studentSendWhatsApp(kind: StudentMessageKind, ci: string, text: string, ref?: string): Promise<ChannelResult>
+  studentMarkSent(kind: StudentMessageKind, ci: string, ref?: string): Promise<void>
 
   pricePackagesList(includeInactive?: boolean): Promise<PricePackage[]>
   pricePackageSave(p: Omit<PricePackage, 'id' | 'sort'> & { id?: number }): Promise<PricePackage>
@@ -152,6 +158,8 @@ export const API_METHODS: ApiMethod[] = [
   'appointmentMessage',
   'appointmentSendWhatsApp',
   'appointmentMarkSent',
+  'examSetResult',
+  'examStats',
   'packageSetPrice',
   'paymentsList',
   'paymentSave',

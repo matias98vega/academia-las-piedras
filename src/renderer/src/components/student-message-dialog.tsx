@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { CheckIcon, CopyIcon, MessageCircleIcon, PencilIcon } from 'lucide-react'
+import type { StudentMessageKind } from '@shared/types'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -11,14 +12,18 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 export interface StudentMessageTarget {
-  kind: 'payment' | 'permit'
+  kind: StudentMessageKind
   ci: string
   name: string
-  /** Para permisos: la categoría. */
+  /** Para permisos: la categoría. Para la felicitación: el id del turno de la prueba. */
   ref?: string
 }
 
-const TITLES = { payment: 'Recordatorio de pago', permit: 'Aviso de vencimiento del permiso' }
+const TITLES: Record<StudentMessageKind, string> = {
+  payment: 'Recordatorio de pago',
+  permit: 'Aviso de vencimiento del permiso',
+  exam_passed: 'Felicitación por aprobar'
+}
 
 /** Revisar y mandar por WhatsApp un aviso al alumno que no es de una clase (pago, permiso…). */
 export function StudentMessageDialog({ target, onOpenChange, onSent }: { target: StudentMessageTarget | null; onOpenChange: (o: boolean) => void; onSent?: () => void }) {

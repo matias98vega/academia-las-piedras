@@ -29,7 +29,10 @@ import {
   type Payment,
   type Permit,
   type PermitAlert,
-  type PricePackage
+  type PricePackage,
+  type ExamResult,
+  type ExamFailedPart,
+  type StudentMessageKind
 } from '@shared/types'
 import type { Row, Store } from './db'
 
@@ -601,14 +604,18 @@ export class Repo {
       status: String(r.status) as AppointmentStatus,
       lessonId: r.lesson_id === null ? null : Number(r.lesson_id),
       confirmationSentAt: (r.confirmation_at as string) ?? null,
-      reminderSentAt: (r.reminder_at as string) ?? null
+      reminderSentAt: (r.reminder_at as string) ?? null,
+      examResult: (r.exam_result as Appointment['examResult']) ?? null,
+      examFailedPart: (r.exam_failed_part as Appointment['examFailedPart']) ?? null,
+      congratsSentAt: (r.congrats_at as string) ?? null
     }
   }
 
   private static APPT_SELECT = `
     SELECT a.*, s.first_name, s.last_name, s.phone, i.name AS instructor_name, v.name AS vehicle_name, t.name AS type_name, c.name AS category_name,
       (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'appointment') AS confirmation_at,
-      (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'reminder') AS reminder_at
+      (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'reminder') AS reminder_at,
+      (SELECT MAX(sent_at) FROM student_messages sm WHERE sm.student_ci = a.student_ci AND sm.kind = 'exam_passed' AND sm.ref = CAST(a.id AS TEXT)) AS congrats_at
     FROM appointments a
     JOIN students s ON s.ci = a.student_ci
     LEFT JOIN instructors i ON i.id = a.instructor_id
@@ -684,6 +691,43 @@ export class Repo {
     this.s.transaction(() =>
       this.s.run('UPDATE appointments SET status = ?, lesson_id = COALESCE(?, lesson_id), updated_at = ? WHERE id = ?', [status, lessonId ?? null, now(), id])
     )
+  }
+
+  /**
+   * Registra (o corrige) el resultado de una prueba. Con resultado, el turno queda como hecho;
+   * con null se borra el resultado y vuelve a agendado. `finish` marca al alumno como finalizado.
+   */
+  examSetResult(id: number, result: ExamResult | null, failedPart: ExamFailedPart | null = null, finish = false, today = dateToIso(new Date())): Appointment {
+    const a = this.appointmentGet(id)
+    if (!a) throw new Error('El turno no existe.')
+    if (a.kind !== 'exam') throw new Error('Ese turno no es una prueba.')
+    if (a.status === 'cancelled') throw new Error('La prueba está cancelada.')
+    if (result && a.date > today) throw new Error('La prueba todavía no se hizo.')
+    if (result && !['passed', 'failed'].includes(result)) throw new Error('Resultado inválido.')
+    // la parte que no aprobó solo tiene sentido si rindió teórico y práctico
+    const part = result === 'failed' && a.examMode === 'theory_practice' ? (failedPart ?? 'practice') : null
+    if (part && !['theory', 'practice', 'both'].includes(part)) throw new Error('Parte inválida.')
+    this.s.transaction(() => {
+      this.s.run('UPDATE appointments SET exam_result = ?, exam_failed_part = ?, status = ?, updated_at = ? WHERE id = ?', [
+        result,
+        part,
+        result ? 'done' : 'scheduled',
+        now(),
+        id
+      ])
+      if (result === 'passed' && finish) this.s.run('UPDATE students SET active = 0, updated_at = ? WHERE ci = ?', [now(), a.studentCi])
+    })
+    return this.appointmentGet(id)!
+  }
+
+  /** Cuántas pruebas aprobaron y cuántas no, entre dos fechas (para el porcentaje de aprobados). */
+  examStats(from: string, to: string): { passed: number; failed: number } {
+    const r = this.s.get<{ passed: number; failed: number }>(
+      `SELECT COALESCE(SUM(exam_result = 'passed'), 0) AS passed, COALESCE(SUM(exam_result = 'failed'), 0) AS failed
+       FROM appointments WHERE kind = 'exam' AND status != 'cancelled' AND date >= ? AND date <= ?`,
+      [from, to]
+    )
+    return { passed: Number(r?.passed ?? 0), failed: Number(r?.failed ?? 0) }
   }
 
   appointmentDelete(id: number): void {
@@ -835,7 +879,7 @@ export class Repo {
 
   // ---------- mensajes al alumno (pago, permiso) ----------
 
-  studentMessage(kind: 'payment' | 'permit', ci: string, ref = '', today = dateToIso(new Date())): string {
+  studentMessage(kind: StudentMessageKind, ci: string, ref = '', today = dateToIso(new Date())): string {
     const d = this.studentGet(ci)
     if (!d) throw new Error('El alumno no existe.')
     const settings = this.settingsGet()
@@ -847,6 +891,10 @@ export class Repo {
       const charged = d.packages.reduce((a, p) => a + (p.price ?? 0), 0)
       const paid = this.paymentsList(ci).reduce((a, p) => a + p.amount, 0)
       ctx = { ...base, saldo: formatMoney(charged - paid, settings.currency), total: formatMoney(charged, settings.currency), pagado: formatMoney(paid, settings.currency) }
+    } else if (kind === 'exam_passed') {
+      // ref = id del turno de la prueba
+      const a = this.appointmentGet(Number(ref))
+      ctx = { ...base, categoria: a?.categoryName ?? '', fecha: a ? a.date.split('-').reverse().join('/') : '' }
     } else {
       const p = this.permitsList(ci).find((x) => String(x.categoryId) === ref) ?? this.permitsList(ci)[0]
       if (!p) throw new Error('El alumno no tiene un permiso cargado.')

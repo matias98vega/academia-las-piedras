@@ -2,7 +2,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { AlertTriangleIcon, MessageCircleIcon } from 'lucide-react'
 import type { Appointment, AppointmentInput, AppointmentKind, CatalogItem, ExamMode, StudentSummary } from '@shared/types'
-import { EXAM_MODE_LABELS } from '@shared/types'
+import { EXAM_MODE_LABELS, nextExamMode } from '@shared/types'
 import { conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex } from '@shared/agenda'
 import { validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
@@ -103,8 +103,8 @@ export function AppointmentDialog({
       const sameCat = list.filter((a) => a.categoryId === cat)
       const lastVehicle = [...sameCat].reverse().find((a) => a.vehicleId)?.vehicleId
       if (lastVehicle && vehiclesFor(catalogs.vehicles, cat).some((v) => v.id === lastVehicle)) setVehicleId(String(lastVehicle))
-      // si ya tuvo una prueba en esta categoría, la siguiente es solo práctica
-      if (isExam) setExamMode(sameCat.some((a) => a.kind === 'exam') ? 'practice' : 'theory_practice')
+      // qué prueba le toca según la última que rindió en esta categoría (si el teórico ya lo aprobó, solo práctico)
+      if (isExam) setExamMode(nextExamMode(sameCat))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [student])

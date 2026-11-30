@@ -170,12 +170,15 @@ export function loadDemoData(repo: Repo, today: string): void {
     [4512337, d2, '09:00', 60, 1, 0, 'A', true],
     [5203118, d3, '11:00', 60, 0, 0, 'A', false]
   ]
-  // pruebas: Bruno ya terminó moto (solo práctico) y Martín rinde por primera vez
-  const exams: [number, string, string, number, number, string, 'theory_practice' | 'practice'][] = [
+  // pruebas: Bruno ya terminó moto (solo práctico) y Martín rinde por primera vez.
+  // Ya pasaron: Diego no aprobó el práctico la semana pasada y a Valentina le falta cargar el resultado.
+  const exams: [number, string, string, number, number, string, 'theory_practice' | 'practice', 'failed'?][] = [
     [6011442, d1, '11:00', 60, 1, 'G1', 'practice'],
-    [5203118, d2, '08:00', 90, 0, 'A', 'theory_practice']
+    [5203118, d2, '08:00', 90, 0, 'A', 'theory_practice'],
+    [5640871, addDays(today, -7), '09:00', 90, 0, 'A', 'theory_practice', 'failed'],
+    [4776209, addDays(today, -1), '08:00', 90, 1, 'A', 'theory_practice']
   ]
-  for (const [body, date, start, duration, i, catName, examMode] of exams) {
+  for (const [body, date, start, duration, i, catName, examMode, result] of exams) {
     const id = ci(body)
     if (existing.has(id)) continue
     const cid = cat(catName)
@@ -183,6 +186,7 @@ export function loadDemoData(repo: Repo, today: string): void {
     try {
       const a = repo.appointmentSave({ kind: 'exam', examMode, studentCi: id, date, start, duration, categoryId: cid, instructorId: ins(i), vehicleId: vehicle?.id ?? null, classTypeId: null, notes: 'Presentarse 15 minutos antes, con la cédula' })
       repo.appointmentMarkSent(a.id, 'appointment')
+      if (result) repo.examSetResult(a.id, result, 'practice', false, today)
     } catch {
       /* se saltea si choca */
     }

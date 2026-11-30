@@ -146,6 +146,12 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async appointmentMarkSent(id, kind) {
       repo.appointmentMarkSent(id, kind)
     },
+    async examSetResult(id, result, failedPart, finish) {
+      return repo.examSetResult(id, result, failedPart ?? null, !!finish)
+    },
+    async examStats(from, to) {
+      return repo.examStats(from, to)
+    },
 
     async paymentsList(ci) {
       return repo.paymentsList(ci)

@@ -12,7 +12,8 @@ import {
   LEGACY_DEFAULT_TEMPLATES,
   LEGACY_REMINDER_TEMPLATES,
   DEFAULT_PAYMENT_TEMPLATE,
-  DEFAULT_PERMIT_TEMPLATE
+  DEFAULT_PERMIT_TEMPLATE,
+  DEFAULT_EXAM_PASSED_TEMPLATE
 } from '@shared/message'
 
 export type Row = Record<string, SqlValue>
@@ -224,6 +225,14 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
       );
       ALTER TABLE class_packages ADD COLUMN package_name TEXT;
     `)
+  },
+  // v7: resultado de la prueba
+  (db) => {
+    db.exec(`
+      ALTER TABLE appointments ADD COLUMN exam_result TEXT;
+      ALTER TABLE appointments ADD COLUMN exam_failed_part TEXT;
+    `)
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Felicitación', ?, 1, 'exam_passed')", [DEFAULT_EXAM_PASSED_TEMPLATE])
   }
 ]
 

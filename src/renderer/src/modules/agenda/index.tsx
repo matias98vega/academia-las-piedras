@@ -10,7 +10,7 @@ import { CatalogEditor } from '@/components/catalog-editor'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AppModule } from '../types'
 import { AgendaSettings } from './settings'
-import { UpcomingAppointments } from './student-section'
+import { ExamHistory, UpcomingAppointments } from './student-section'
 
 /** Recordatorios pendientes: los de hoy que todavía no empezaron y los del próximo día hábil. */
 function useReminderCount(): number {
@@ -55,6 +55,6 @@ export const agendaModule: AppModule = {
     { id: 'agenda', label: 'Agenda y horarios', element: <AgendaSettings /> },
     { id: 'vehicles', label: 'Vehículos', element: <VehiclesSettings /> }
   ],
-  studentSections: [UpcomingAppointments],
-  templateKinds: ['appointment', 'exam', 'reminder']
+  studentSections: [UpcomingAppointments, ExamHistory],
+  templateKinds: ['appointment', 'exam', 'reminder', 'exam_passed']
 }

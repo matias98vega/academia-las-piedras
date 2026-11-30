@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { CalendarPlusIcon, ClipboardCheckIcon, ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
@@ -322,6 +322,16 @@ export function StudentPage() {
   const agendaOn = useModuleEnabled('agenda')
   const paymentsOn = useModuleEnabled('payments')
   const agenda = useAgendaDialogs(() => undefined)
+
+  // ?sumar=<categoría>: viene de "No aprobó la prueba → Sumar clases": abre el diálogo de sumar clases
+  const [params, setParams] = useSearchParams()
+  React.useEffect(() => {
+    if (!params.has('sumar')) return
+    const cat = Number(params.get('sumar'))
+    if (cat) setCourseId(cat)
+    setAdding(true)
+    setParams({}, { replace: true })
+  }, [params, setParams])
 
   if (loading && !detail) return null
   if (!detail) {

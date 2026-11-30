@@ -10,9 +10,10 @@ Toda la interfaz, los textos y los mensajes están en **español rioplatense** (
 - **Cursos por categoría**: un alumno puede hacer auto (A, B) y moto (G1, …) a la vez. Cada curso tiene sus clases contratadas, su numeración y su progreso.
 - **Puntuaciones por clase**: escala 1–10 de a 0,5. "—" o "/" en la planilla de papel = ese ítem no se practicó ese día ("2/5" en papel significa 2,5).
 - **Envío por WhatsApp sin API**: se abre un link `wa.me` / `web.whatsapp.com` / `whatsapp://` con el texto ya escrito. La coordinadora revisa y envía. El email quedó afuera pero el sistema de canales es extensible (`src/main/channels.ts`).
-- **Plantillas de mensaje** con `{variable}` y bloques opcionales `[[...]]` (se omiten si alguna variable de adentro está vacía). Tipos: lesson, appointment, exam, reminder, payment, permit.
+- **Plantillas de mensaje** con `{variable}` y bloques opcionales `[[...]]` (se omiten si alguna variable de adentro está vacía). Tipos: lesson, appointment, exam, reminder, payment, permit, exam_passed.
 - **Módulos que se prenden y apagan** sin perder datos (Configuración → Módulos):
   - **Agenda**: clases y pruebas (teórico+práctico o solo práctico), una columna por instructor, vehículo según categoría, horarios por día, recordatorios de hoy y de mañana.
+    - **Resultado de la prueba**: en una prueba que ya pasó, "Cargar el resultado" (clic derecho, detalle, ficha o la tarjeta "Pruebas" de la Agenda). Aprobó: felicitación por WhatsApp (plantilla `exam_passed`) y opción de finalizar al alumno. No aprobó: se guarda qué parte (teórico/práctico/los dos) y **no se reagenda** (primero suele tomar más clases; se ofrece "Sumar clases"). La próxima prueba sale sola como "solo práctico" si el teórico ya lo aprobó (`nextExamMode`). La Agenda muestra el % de aprobados del año.
   - **Permisos**: vencimiento del permiso de práctica (certificado médico + 180 días, aviso 20 días antes).
   - **Pagos y paquetes**: paquetes con precio por categoría y clases sueltas con precio por clase; cada contratación guarda nombre y precio del paquete (cambiar el catálogo no altera lo vendido); pagos, saldo, deudores y recordatorio de pago.
 - Menús contextuales (clic derecho) en todos lados, date pickers de shadcn (el calendario grande de la agenda es propio y queda así), modo oscuro, botón "Copiar" opcional (oculto por defecto).
@@ -43,7 +44,7 @@ tests/          vitest: repo.test.ts (base en memoria) y format.test.ts
 ## Convenciones
 
 - **Agregar un método de datos**: implementarlo en `Repo` (`src/main/repo.ts`), declararlo en la interfaz `Api` y en `API_METHODS` (`src/shared/api.ts`), conectarlo en `src/main/api.ts`. El renderer lo llama con `api.metodo(...)`.
-- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 6). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
+- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 7). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
 - **Módulos**: cada `AppModule` aporta entradas de menú (con badge), rutas, secciones de configuración, tarjetas en la ficha del alumno y tipos de plantilla. Para saber si está prendido: `useModuleEnabled` de `modules/enabled.ts` (está separado para evitar ciclos de import).
 - **Validaciones**: CI con pesos 2,9,8,7,6,3,4; celular uruguayo `09X XXX XXX`, se guarda con código `598`. Los inputs no aceptan letras donde no corresponde.
 - Estilo visual shadcn, transiciones suaves, nada de alerts del navegador (usar diálogos y toasts de sonner).
@@ -81,5 +82,4 @@ No se usan tags pusheados a mano (el proxy de las sesiones en la nube los bloque
 
 ## Ideas pendientes (no pedidas todavía)
 
-- Módulo de resultado de la prueba (aprobó / no aprobó, fecha).
 - Envío por email.
