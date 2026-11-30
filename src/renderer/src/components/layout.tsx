@@ -15,8 +15,13 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
 
-/* Barra lateral colapsable: con el botón de abajo o Ctrl+B queda solo con los íconos.
-   Se recuerda en esta computadora (localStorage). */
+/* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
+   queda solo con los íconos. Se recuerda en esta computadora (localStorage).
+
+   Para que se vea suave, al colapsar solo cambia el ancho de la barra (200 ms, velocidad
+   constante, igual que shadcn): los íconos no se mueven y los textos no se sacan, los va
+   tapando el borde a medida que se achica y se desvanecen. Se anima aunque Windows tenga
+   "reducir animaciones": es un movimiento corto que hace la usuaria, y sin él el salto confunde. */
 const COLLAPSED_KEY = 'barra-lateral-colapsada'
 const SidebarContext = React.createContext(false)
 
@@ -28,14 +33,31 @@ function readCollapsed(): boolean {
   }
 }
 
-/** Con la barra colapsada, muestra el nombre al pasar el mouse. */
+/** Mismo movimiento para todo lo que se desvanece al colapsar. */
+const fade = 'transition-opacity duration-200 ease-linear'
+
+/** Fila de la barra: el ícono queda siempre en el mismo lugar, colapsada o no. */
+function itemClass(active = false) {
+  return cn(
+    'relative flex h-9 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-sm whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&>svg]:size-4 [&>svg]:shrink-0',
+    active && 'bg-accent font-medium text-accent-foreground'
+  )
+}
+
+/** Texto de una fila: se desvanece al colapsar (no se saca, para que no salte). */
+function ItemLabel({ children }: { children: React.ReactNode }) {
+  const collapsed = React.useContext(SidebarContext)
+  return <span className={cn('truncate', fade, collapsed && 'opacity-0')}>{children}</span>
+}
+
+/** Con la barra colapsada, muestra el nombre al pasar el mouse. El Tooltip está siempre
+    (así colapsar no vuelve a crear la fila), pero solo se dibuja colapsada. */
 function SidebarTip({ label, children }: { label: React.ReactNode; children: React.ReactElement }) {
   const collapsed = React.useContext(SidebarContext)
-  if (!collapsed) return children
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      {collapsed && <TooltipContent side="right">{label}</TooltipContent>}
     </Tooltip>
   )
 }
@@ -47,26 +69,21 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
   const isActive = !!useMatch({ path: useResolvedPath(to).pathname, end: !!end })
   return (
     <SidebarTip label={count ? `${children} · ${count}` : children}>
-      <NavLink
-        to={to}
-        end={end}
-        aria-label={collapsed ? String(children) : undefined}
-        className={cn(
-          'relative flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
-          collapsed && 'w-9 justify-center px-0',
-          isActive && 'bg-accent font-medium text-accent-foreground'
+      <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} className={itemClass(isActive)}>
+        <Icon />
+        <ItemLabel>{children}</ItemLabel>
+        {!!count && (
+          <>
+            {/* el fundido del colapso va afuera: la animación de entrada del número fija su opacidad */}
+            <span className={cn('ml-auto flex', fade, collapsed && 'opacity-0')}>
+              <Badge key={count} className="animate-fade">
+                {count}
+              </Badge>
+            </span>
+            {/* colapsada, el contador pasa a ser un punto sobre el ícono */}
+            <span className={cn('absolute top-1.5 left-[22px] size-2 rounded-full bg-primary ring-2 ring-sidebar', fade, !collapsed && 'opacity-0')} />
+          </>
         )}
-      >
-        <Icon className="size-4 shrink-0" />
-        {!collapsed && children}
-        {!!count &&
-          (collapsed ? (
-            <span key={count} className="absolute top-1 right-1 size-2 animate-fade rounded-full bg-primary ring-2 ring-sidebar" />
-          ) : (
-            <Badge key={count} className="ml-auto animate-fade">
-              {count}
-            </Badge>
-          ))}
       </NavLink>
     </SidebarTip>
   )
@@ -85,58 +102,65 @@ function ModuleNavItem({ entry }: { entry: NavEntry }) {
 function UpdateButton() {
   const status = useUpdater()
   const collapsed = React.useContext(SidebarContext)
-  if (collapsed) {
-    if (status.state === 'available' || status.state === 'downloading')
+  const install = () => api.updaterInstall().catch((e) => toast.error(errorMessage(e)))
+  if (status.state === 'available' || status.state === 'downloading') {
+    const text = `Bajando una versión nueva… ${status.state === 'downloading' ? `${status.percent}%` : ''}`
+    if (collapsed)
       return (
-        <SidebarTip label={`Bajando una versión nueva… ${status.state === 'downloading' ? `${status.percent}%` : ''}`}>
-          <span className="flex size-9 animate-fade items-center justify-center text-muted-foreground">
-            <DownloadIcon className="size-4" />
+        <SidebarTip label={text}>
+          <span className={cn(itemClass(), 'animate-fade hover:bg-transparent')}>
+            <DownloadIcon />
           </span>
         </SidebarTip>
       )
-    if (status.state === 'downloaded')
-      return (
-        <SidebarTip label={`Reiniciar para actualizar a v${status.version}`}>
-          <Button size="icon" className="animate-enter" aria-label="Reiniciar para actualizar" onClick={() => api.updaterInstall().catch((e) => toast.error(errorMessage(e)))}>
-            <RefreshCwIcon />
-          </Button>
-        </SidebarTip>
-      )
-    return null
-  }
-  if (status.state === 'available' || status.state === 'downloading')
     return (
-      <div className="flex animate-fade flex-col gap-1.5 rounded-md border p-2.5 text-xs text-muted-foreground">
+      <div className="flex animate-fade flex-col gap-1.5 rounded-md border p-2.5 text-xs whitespace-nowrap text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          <DownloadIcon className="size-3.5" /> Bajando una versión nueva… {status.state === 'downloading' ? `${status.percent}%` : ''}
+          <DownloadIcon className="size-3.5" /> {text}
         </span>
         <Progress value={status.state === 'downloading' ? status.percent : 0} />
       </div>
     )
-  if (status.state === 'downloaded')
+  }
+  if (status.state === 'downloaded') {
+    if (collapsed)
+      return (
+        <SidebarTip label={`Reiniciar para actualizar a v${status.version}`}>
+          <Button size="icon" className="animate-enter" aria-label="Reiniciar para actualizar" onClick={install}>
+            <RefreshCwIcon />
+          </Button>
+        </SidebarTip>
+      )
     return (
-      <div className="flex animate-enter flex-col gap-1.5">
-        <Button size="sm" className="w-full" onClick={() => api.updaterInstall().catch((e) => toast.error(errorMessage(e)))}>
+      <div className="flex animate-enter flex-col gap-1.5 whitespace-nowrap">
+        <Button size="sm" className="w-full" onClick={install}>
           <RefreshCwIcon /> Reiniciar para actualizar
         </Button>
         <span className="px-1 text-center text-[11px] text-muted-foreground">v{status.version} lista · tarda unos segundos</span>
       </div>
     )
+  }
   return null
 }
 
+const THEME_LABEL = { light: 'Tema claro', dark: 'Tema oscuro', system: 'Tema del sistema' } as const
+
 function ThemeMenu() {
   const { settings, saveSettings } = useApp()
-  const Icon = settings.theme === 'dark' ? MoonIcon : settings.theme === 'light' ? SunIcon : MonitorIcon
   const collapsed = React.useContext(SidebarContext)
+  const Icon = settings.theme === 'dark' ? MoonIcon : settings.theme === 'light' ? SunIcon : MonitorIcon
+  const label = THEME_LABEL[settings.theme] ?? 'Tema'
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Tema">
-          <Icon />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={collapsed ? 'start' : 'end'} side={collapsed ? 'right' : 'top'}>
+      <SidebarTip label={label}>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={itemClass()} aria-label={collapsed ? label : undefined}>
+            <Icon />
+            <ItemLabel>{label}</ItemLabel>
+          </button>
+        </DropdownMenuTrigger>
+      </SidebarTip>
+      <DropdownMenuContent align="start" side={collapsed ? 'right' : 'top'}>
         <DropdownMenuItem onSelect={() => saveSettings({ theme: 'light' })}>
           <SunIcon /> Claro
         </DropdownMenuItem>
@@ -197,62 +221,61 @@ export function Layout() {
 
   return (
     <SidebarContext.Provider value={collapsed}>
-    <TooltipProvider delayDuration={300} skipDelayDuration={0}>
-    <div className="flex h-full">
-      <aside
-        className={cn(
-          'flex shrink-0 flex-col gap-1 overflow-hidden border-r bg-sidebar py-4 transition-[width] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
-          collapsed ? 'w-[61px] items-center px-3' : 'w-60 px-3'
-        )}
-      >
-        <div className={cn('flex items-center gap-3 pb-4', collapsed ? 'justify-center' : 'px-1')}>
-          <img src={logo} alt="" className={cn('shrink-0 rounded-full', collapsed ? 'size-9' : 'size-11')} />
-          {!collapsed && (
-            <div className="flex min-w-0 flex-col whitespace-nowrap">
-              <span className="truncate text-sm leading-tight font-semibold">{settings.academyName || 'Academia'}</span>
-              <span className="text-xs text-muted-foreground">Gestión de la academia</span>
+      <TooltipProvider delayDuration={300} skipDelayDuration={0}>
+        <div className="flex h-full">
+          <aside
+            className={cn(
+              'flex shrink-0 flex-col gap-1 overflow-hidden border-r bg-sidebar px-3 py-4 transition-[width] duration-200 ease-linear',
+              collapsed ? 'w-[61px]' : 'w-60'
+            )}
+          >
+            <div className="flex items-center gap-3 pb-4">
+              <img src={logo} alt="" className="size-9 shrink-0 rounded-full" />
+              <div className={cn('flex min-w-0 flex-col whitespace-nowrap', fade, collapsed && 'opacity-0')}>
+                <span className="truncate text-sm leading-tight font-semibold">{settings.academyName || 'Academia'}</span>
+                <span className="truncate text-xs text-muted-foreground">Gestión de la academia{version && ` · v${version}`}</span>
+              </div>
             </div>
-          )}
-        </div>
-        <NavItem to="/" icon={UsersIcon} end>
-          Alumnos
-        </NavItem>
-        {modules.flatMap((m) => m.nav ?? []).map((n) => (
-          <ModuleNavItem key={n.to} entry={n} />
-        ))}
-        <NavItem to="/envios" icon={SendIcon} count={pending}>
-          Envíos pendientes
-        </NavItem>
-        <NavItem to="/configuracion" icon={SettingsIcon}>
-          Configuración
-        </NavItem>
-        <div className={cn('mt-auto flex flex-col gap-3', collapsed && 'items-center')}>
-          <UpdateButton />
-          <div className={cn('flex items-center', collapsed ? 'flex-col gap-1' : 'justify-between px-1')}>
-            {!collapsed && <span className="text-xs whitespace-nowrap text-muted-foreground">v{version}</span>}
-            <div className={cn('flex items-center', collapsed ? 'flex-col-reverse gap-1' : 'gap-0.5')}>
+            <NavItem to="/" icon={UsersIcon} end>
+              Alumnos
+            </NavItem>
+            {modules.flatMap((m) => m.nav ?? []).map((n) => (
+              <ModuleNavItem key={n.to} entry={n} />
+            ))}
+            <NavItem to="/envios" icon={SendIcon} count={pending}>
+              Envíos pendientes
+            </NavItem>
+            <NavItem to="/configuracion" icon={SettingsIcon}>
+              Configuración
+            </NavItem>
+            <div className="mt-auto flex flex-col gap-1">
+              <div className="pb-2 empty:hidden">
+                <UpdateButton />
+              </div>
               <ThemeMenu />
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label={toggleLabel} onClick={toggle}>
+                  <button type="button" className={itemClass()} aria-label={toggleLabel} onClick={toggle}>
                     <ToggleIcon />
-                  </Button>
+                    <ItemLabel>{toggleLabel}</ItemLabel>
+                    <kbd className={cn('ml-auto font-sans text-xs text-muted-foreground/70', fade, collapsed && 'opacity-0')}>Ctrl+B</kbd>
+                  </button>
                 </TooltipTrigger>
-                <TooltipContent side={collapsed ? 'right' : 'top'}>
-                  {toggleLabel} <span className="ml-1 opacity-60">Ctrl+B</span>
-                </TooltipContent>
+                {collapsed && (
+                  <TooltipContent side="right">
+                    {toggleLabel} <span className="ml-1 opacity-60">Ctrl+B</span>
+                  </TooltipContent>
+                )}
               </Tooltip>
             </div>
-          </div>
+          </aside>
+          <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+            <div key={location.pathname} className="animate-enter">
+              <Outlet />
+            </div>
+          </main>
         </div>
-      </aside>
-      <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
-        <div key={location.pathname} className="animate-enter">
-          <Outlet />
-        </div>
-      </main>
-    </div>
-    </TooltipProvider>
+      </TooltipProvider>
     </SidebarContext.Provider>
   )
 }
