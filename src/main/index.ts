@@ -10,6 +10,11 @@ import { runBackup } from './backup'
 // Fechas y textos del sistema en español (ej. el selector de fecha muestra dd/mm/aaaa).
 app.commandLine.appendSwitch('lang', 'es-UY')
 
+// En desarrollo, datos aparte: así no se toca la base real de la app instalada
+// y las dos pueden estar abiertas a la vez. Va antes del bloqueo de instancia,
+// que depende de esta carpeta.
+if (!app.isPackaged) app.setPath('userData', `${app.getPath('userData')} (dev)`)
+
 // Una sola instancia abierta a la vez (evita que dos ventanas escriban la misma base).
 if (!app.requestSingleInstanceLock()) app.quit()
 
