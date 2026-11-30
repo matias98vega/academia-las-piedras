@@ -2,8 +2,8 @@
 
 import type { StudentQuery } from '@shared/api'
 import { normalizeCi, validateCi, validatePhone } from '@shared/format'
-import { buildAppointmentContext, buildContext, renderTemplate, type ScoreLine } from '@shared/message'
-import { findConflicts, conflictMessages, toMinutes, dateToIso } from '@shared/agenda'
+import { buildAppointmentContext, buildContext, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
+import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry } from '@shared/agenda'
 import {
   CATALOG_KINDS,
   DEFAULT_SETTINGS,
@@ -24,7 +24,11 @@ import {
   type Appointment,
   type AppointmentInput,
   type AppointmentStatus,
-  type Course
+  type Course,
+  type DebtRow,
+  type Payment,
+  type Permit,
+  type PermitAlert
 } from '@shared/types'
 import type { Row, Store } from './db'
 
@@ -65,7 +69,10 @@ export class Repo {
     for (const { key, value } of rows) {
       if (!(key in DEFAULT_SETTINGS)) continue
       try {
-        ;(out as unknown as Record<string, unknown>)[key] = JSON.parse(value)
+        const parsed = JSON.parse(value)
+        const def = (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[key]
+        ;(out as unknown as Record<string, unknown>)[key] =
+          def && typeof def === 'object' && !Array.isArray(def) && parsed && typeof parsed === 'object' ? { ...def, ...parsed } : parsed
       } catch {
         /* valor corrupto: se ignora y queda el predeterminado */
       }
@@ -194,15 +201,21 @@ export class Repo {
         (SELECT l.date FROM lessons l WHERE l.student_ci = s.ci ORDER BY l.date DESC, l.number DESC LIMIT 1) AS last_date,
         (SELECT t.name FROM lessons l LEFT JOIN class_types t ON t.id = l.class_type_id WHERE l.student_ci = s.ci ORDER BY l.date DESC, l.number DESC LIMIT 1) AS last_type,
         (SELECT COUNT(*) FROM lessons l WHERE l.student_ci = s.ci AND NOT EXISTS (SELECT 1 FROM sends x WHERE x.lesson_id = l.id)) AS pending,
-        (SELECT MAX(x.sent_at) FROM sends x JOIN lessons l ON l.id = x.lesson_id WHERE l.student_ci = s.ci) AS last_send
+        (SELECT MAX(x.sent_at) FROM sends x JOIN lessons l ON l.id = x.lesson_id WHERE l.student_ci = s.ci) AS last_send,
+        (SELECT COALESCE(SUM(price), 0) FROM class_packages p WHERE p.student_ci = s.ci) AS charged,
+        (SELECT COALESCE(SUM(amount), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid
       FROM students s LEFT JOIN categories c ON c.id = s.category_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY s.active DESC, last_date IS NULL, last_date DESC, s.last_name, s.first_name`
     const courses = this.coursesByStudent()
+    const permits = this.permitsByStudent()
     return this.s.all<Row>(sql, params).map((r) => ({
       ...this.mapStudent(r),
       categoryName: (r.category_name as string) ?? null,
       courses: courses.get(String(r.ci)) ?? [],
+      charged: Number(r.charged),
+      paid: Number(r.paid),
+      permitExpires: (permits.get(String(r.ci)) ?? []).map((p) => p.expires).sort()[0] ?? null,
       lessonsDone: Number(r.lessons_done),
       classesContracted: Number(r.contracted),
       lastLessonDate: (r.last_date as string) ?? null,
@@ -270,7 +283,8 @@ export class Repo {
         categoryName: (p.category_name as string) ?? null,
         quantity: Number(p.quantity),
         date: String(p.date),
-        note: String(p.note ?? '')
+        note: String(p.note ?? ''),
+        price: p.price === null || p.price === undefined ? null : Number(p.price)
       }))
     const lessonIds = this.s.all<{ id: number }>('SELECT id FROM lessons WHERE student_ci = ? ORDER BY number, date, id', [ci])
     return {
@@ -283,7 +297,7 @@ export class Repo {
     }
   }
 
-  studentSave(input: StudentInput, originalCi?: string): Student {
+  studentSave(input: StudentInput & { initialPrice?: number | null; certDate?: string | null }, originalCi?: string): Student {
     const ci = normalizeCi(input.ci)
     const ciError = validateCi(input.ci)
     if (ciError) throw new Error(ciError)
@@ -319,13 +333,17 @@ export class Repo {
         )
         const initial = Math.max(0, Math.floor(input.initialClasses ?? 0))
         if (initial > 0) {
-          this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note) VALUES (?, ?, ?, ?, ?)', [
+          this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note, price) VALUES (?, ?, ?, ?, ?, ?)', [
             ci,
             input.categoryId,
             initial,
             t.slice(0, 10),
-            'Contratación inicial'
+            'Contratación inicial',
+            input.initialPrice && input.initialPrice > 0 ? input.initialPrice : null
           ])
+        }
+        if (input.certDate && input.categoryId) {
+          this.s.run('INSERT INTO permits (student_ci, category_id, cert_date) VALUES (?, ?, ?)', [ci, input.categoryId, input.certDate])
         }
       }
     })
@@ -336,17 +354,18 @@ export class Repo {
     this.s.transaction(() => this.s.run('DELETE FROM students WHERE ci = ?', [normalizeCi(ci)]))
   }
 
-  packageAdd(ci: string, categoryId: number, quantity: number, note: string): void {
+  packageAdd(ci: string, categoryId: number, quantity: number, note: string, price: number | null = null): void {
     const q = Math.floor(quantity)
     if (!q) throw new Error('La cantidad no puede ser 0.')
     if (!categoryId) throw new Error('Elegí la categoría.')
     this.s.transaction(() =>
-      this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note) VALUES (?, ?, ?, ?, ?)', [
+      this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note, price) VALUES (?, ?, ?, ?, ?, ?)', [
         normalizeCi(ci),
         categoryId,
         q,
         now().slice(0, 10),
-        note.trim()
+        note.trim(),
+        price !== null && price > 0 ? price : null
       ])
     )
   }
@@ -680,5 +699,159 @@ export class Repo {
 
   appointmentMarkSent(id: number, kind: 'appointment' | 'reminder'): void {
     this.s.transaction(() => this.s.run('INSERT INTO appointment_messages (appointment_id, kind, sent_at) VALUES (?, ?, ?)', [id, kind, now()]))
+  }
+
+  // ---------- pagos ----------
+
+  packageSetPrice(id: number, price: number | null): void {
+    this.s.transaction(() => this.s.run('UPDATE class_packages SET price = ? WHERE id = ?', [price !== null && price > 0 ? price : null, id]))
+  }
+
+  paymentsList(ci: string): Payment[] {
+    return this.s
+      .all<Row>('SELECT * FROM payments WHERE student_ci = ? ORDER BY date DESC, id DESC', [normalizeCi(ci)])
+      .map((r) => ({ id: Number(r.id), studentCi: String(r.student_ci), date: String(r.date), amount: Number(r.amount), method: String(r.method), note: String(r.note) }))
+  }
+
+  paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): void {
+    if (!(p.amount > 0)) throw new Error('El monto tiene que ser mayor a 0.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) throw new Error('Falta la fecha.')
+    const ci = normalizeCi(p.studentCi)
+    if (!this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) throw new Error('El alumno no existe.')
+    this.s.transaction(() => {
+      if (p.id) this.s.run('UPDATE payments SET date = ?, amount = ?, method = ?, note = ? WHERE id = ?', [p.date, p.amount, p.method, p.note.trim(), p.id])
+      else this.s.run('INSERT INTO payments (student_ci, date, amount, method, note, created_at) VALUES (?,?,?,?,?,?)', [ci, p.date, p.amount, p.method, p.note.trim(), now()])
+    })
+  }
+
+  paymentDelete(id: number): void {
+    this.s.transaction(() => this.s.run('DELETE FROM payments WHERE id = ?', [id]))
+  }
+
+  /** Alumnos que deben plata (saldo > 0), de mayor a menor. */
+  debts(): DebtRow[] {
+    return this.s
+      .all<Row>(
+        `SELECT s.ci, s.first_name, s.last_name, s.phone,
+           (SELECT COALESCE(SUM(price), 0) FROM class_packages p WHERE p.student_ci = s.ci) AS charged,
+           (SELECT COALESCE(SUM(amount), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid,
+           (SELECT MAX(date) FROM payments y WHERE y.student_ci = s.ci) AS last_payment,
+           (SELECT MAX(sent_at) FROM student_messages m WHERE m.student_ci = s.ci AND m.kind = 'payment') AS last_notice
+         FROM students s`
+      )
+      .map((r) => ({
+        studentCi: String(r.ci),
+        studentName: `${r.first_name} ${r.last_name}`,
+        studentPhone: String(r.phone ?? ''),
+        charged: Number(r.charged),
+        paid: Number(r.paid),
+        balance: Number(r.charged) - Number(r.paid),
+        lastPaymentDate: (r.last_payment as string) ?? null,
+        lastNoticeAt: (r.last_notice as string) ?? null
+      }))
+      .filter((d) => d.balance > 0.009)
+      .sort((a, b) => b.balance - a.balance)
+  }
+
+  // ---------- permisos de práctica ----------
+
+  private mapPermit(r: Row, validDays: number): Permit {
+    const override = (r.expires_override as string) || null
+    return {
+      studentCi: String(r.student_ci),
+      categoryId: Number(r.category_id),
+      categoryName: String(r.category_name ?? ''),
+      certDate: String(r.cert_date),
+      expiresOverride: override,
+      expires: permitExpiry(String(r.cert_date), override, validDays)
+    }
+  }
+
+  private permitsByStudent(): Map<string, Permit[]> {
+    const days = this.settingsGet().permitDays
+    const map = new Map<string, Permit[]>()
+    for (const r of this.s.all<Row>('SELECT p.*, c.name AS category_name FROM permits p LEFT JOIN categories c ON c.id = p.category_id')) {
+      const p = this.mapPermit(r, days)
+      map.set(p.studentCi, [...(map.get(p.studentCi) ?? []), p])
+    }
+    return map
+  }
+
+  permitsList(ci: string): Permit[] {
+    return this.permitsByStudent().get(normalizeCi(ci)) ?? []
+  }
+
+  permitSave(ci: string, categoryId: number, certDate: string, expiresOverride: string | null): void {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(certDate)) throw new Error('Falta la fecha del certificado médico.')
+    if (!categoryId) throw new Error('Falta la categoría.')
+    this.s.transaction(() =>
+      this.s.run(
+        `INSERT INTO permits (student_ci, category_id, cert_date, expires_override) VALUES (?, ?, ?, ?)
+         ON CONFLICT(student_ci, category_id) DO UPDATE SET cert_date = excluded.cert_date, expires_override = excluded.expires_override`,
+        [normalizeCi(ci), categoryId, certDate, expiresOverride || null]
+      )
+    )
+  }
+
+  permitDelete(ci: string, categoryId: number): void {
+    this.s.transaction(() => this.s.run('DELETE FROM permits WHERE student_ci = ? AND category_id = ?', [normalizeCi(ci), categoryId]))
+  }
+
+  /** Permisos de alumnos activos que vencen dentro del aviso, o ya vencidos. */
+  permitAlerts(today = dateToIso(new Date())): PermitAlert[] {
+    const { permitDays, permitWarnDays } = this.settingsGet()
+    return this.s
+      .all<Row>(
+        `SELECT p.*, c.name AS category_name, s.first_name, s.last_name, s.phone,
+           (SELECT MAX(sent_at) FROM student_messages m WHERE m.student_ci = p.student_ci AND m.kind = 'permit' AND m.ref = CAST(p.category_id AS TEXT)) AS last_notice
+         FROM permits p JOIN students s ON s.ci = p.student_ci LEFT JOIN categories c ON c.id = p.category_id
+         WHERE s.active = 1`
+      )
+      .map((r) => {
+        const p = this.mapPermit(r, permitDays)
+        return {
+          ...p,
+          studentName: `${r.first_name} ${r.last_name}`,
+          studentPhone: String(r.phone ?? ''),
+          daysLeft: daysBetween(today, p.expires),
+          lastNoticeAt: (r.last_notice as string) ?? null
+        }
+      })
+      .filter((p) => p.daysLeft <= permitWarnDays)
+      .sort((a, b) => a.daysLeft - b.daysLeft)
+  }
+
+  /** ¿El permiso de ese curso está vencido en esa fecha? Devuelve el aviso o null. */
+  permitWarning(ci: string, categoryId: number | null, date: string): string | null {
+    if (!categoryId) return null
+    const p = this.permitsList(ci).find((x) => x.categoryId === categoryId)
+    if (!p) return null
+    return date > p.expires ? `El permiso de práctica (categoría ${p.categoryName}) vence el ${p.expires.split('-').reverse().join('/')}.` : null
+  }
+
+  // ---------- mensajes al alumno (pago, permiso) ----------
+
+  studentMessage(kind: 'payment' | 'permit', ci: string, ref = '', today = dateToIso(new Date())): string {
+    const d = this.studentGet(ci)
+    if (!d) throw new Error('El alumno no existe.')
+    const settings = this.settingsGet()
+    const templates = this.templatesList(kind)
+    const template = templates.find((t) => t.isDefault) ?? templates[0]
+    const base = { nombre: d.student.firstName, apellido: d.student.lastName, academia: settings.academyName.trim() }
+    let ctx: Record<string, string>
+    if (kind === 'payment') {
+      const charged = d.packages.reduce((a, p) => a + (p.price ?? 0), 0)
+      const paid = this.paymentsList(ci).reduce((a, p) => a + p.amount, 0)
+      ctx = { ...base, saldo: formatMoney(charged - paid, settings.currency), total: formatMoney(charged, settings.currency), pagado: formatMoney(paid, settings.currency) }
+    } else {
+      const p = this.permitsList(ci).find((x) => String(x.categoryId) === ref) ?? this.permitsList(ci)[0]
+      if (!p) throw new Error('El alumno no tiene un permiso cargado.')
+      ctx = { ...base, categoria: p.categoryName, vence: p.expires.split('-').reverse().join('/'), cuando_vence: permitWhenLabel(daysBetween(today, p.expires)) }
+    }
+    return renderTemplate(template?.body ?? '', ctx)
+  }
+
+  studentMarkSent(ci: string, kind: string, ref = ''): void {
+    this.s.transaction(() => this.s.run('INSERT INTO student_messages (student_ci, kind, ref, sent_at) VALUES (?, ?, ?, ?)', [normalizeCi(ci), kind, ref, now()]))
   }
 }

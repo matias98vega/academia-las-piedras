@@ -219,3 +219,43 @@ describe('pruebas y vehículos', () => {
     expect(repo.templatesList('reminder')[0].body).toContain('{actividad}')
   })
 })
+
+describe('pagos y permisos', () => {
+  it('calcula saldo, lista deudores y arma el recordatorio de pago', () => {
+    repo.settingsSet({ academyName: 'Academia Las Piedras' })
+    repo.studentSave({ ci: '4.512.337-0', firstName: 'Lucía', lastName: 'Fernández', categoryId: 1, phone: '099123456', email: '', notes: '', active: true, initialClasses: 10, initialPrice: 6000 })
+    repo.packageAdd('45123370', 1, 5, 'Más clases', 3000)
+    repo.paymentSave({ studentCi: '45123370', date: '2026-11-20', amount: 4500, method: 'Efectivo', note: '' })
+    const s = repo.studentsList({})[0]
+    expect([s.charged, s.paid]).toEqual([9000, 4500])
+    expect(repo.debts().map((d) => [d.studentName, d.balance])).toEqual([['Lucía Fernández', 4500]])
+    const msg = repo.studentMessage('payment', '45123370')
+    expect(msg).toContain('saldo pendiente de *$ 4.500*')
+    expect(msg).toContain('Ya pagaste: $ 4.500')
+    repo.paymentSave({ studentCi: '45123370', date: '2026-11-25', amount: 4500, method: 'Transferencia', note: '' })
+    expect(repo.debts()).toHaveLength(0)
+    expect(() => repo.paymentSave({ studentCi: '45123370', date: '2026-11-25', amount: 0, method: '', note: '' })).toThrow(/mayor a 0/)
+  })
+
+  it('calcula el vencimiento del permiso y avisa', () => {
+    repo.studentSave({ ci: '4.512.337-0', firstName: 'Lucía', lastName: 'Fernández', categoryId: 1, phone: '', email: '', notes: '', active: true, initialClasses: 10, certDate: '2026-06-10' })
+    const p = repo.permitsList('45123370')[0]
+    expect(p.expires).toBe('2026-12-07') // 180 días
+    expect(repo.permitAlerts('2026-11-01')).toHaveLength(0) // faltan 36 días (aviso a 20)
+    const alerts = repo.permitAlerts('2026-11-28')
+    expect(alerts.map((a) => a.daysLeft)).toEqual([9])
+    expect(repo.studentMessage('permit', '45123370', '1', '2026-11-28')).toContain('(categoría A) vence en 9 días, el 07/12/2026')
+    expect(repo.permitWarning('45123370', 1, '2026-12-10')).toContain('vence el 07/12/2026')
+    expect(repo.permitWarning('45123370', 1, '2026-12-01')).toBeNull()
+    // fecha manual (trámite PUNC)
+    repo.permitSave('45123370', 1, '2026-06-10', '2027-01-15')
+    expect(repo.permitsList('45123370')[0].expires).toBe('2027-01-15')
+    expect(repo.studentsList({})[0].permitExpires).toBe('2027-01-15')
+  })
+
+  it('los módulos nuevos vienen prendidos y se pueden apagar', () => {
+    expect(repo.settingsGet().modules).toEqual({ agenda: true, permits: true, payments: true })
+    repo.settingsSet({ modules: { agenda: true, permits: false, payments: true } })
+    expect(repo.settingsGet().modules.permits).toBe(false)
+  })
+})

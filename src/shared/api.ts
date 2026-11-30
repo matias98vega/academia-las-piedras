@@ -10,6 +10,10 @@ import type {
   AppointmentInput,
   AppointmentStatus,
   TemplateKind,
+  DebtRow,
+  Payment,
+  Permit,
+  PermitAlert,
   Settings,
   Student,
   StudentDetail,
@@ -45,9 +49,10 @@ export interface Api {
 
   studentsList(query: StudentQuery): Promise<StudentSummary[]>
   studentGet(ci: string): Promise<StudentDetail | null>
-  studentSave(input: StudentInput, originalCi?: string): Promise<Student>
+  studentSave(input: StudentInput & { initialPrice?: number | null; certDate?: string | null }, originalCi?: string): Promise<Student>
   studentDelete(ci: string): Promise<void>
-  packageAdd(ci: string, categoryId: number, quantity: number, note: string): Promise<void>
+  packageAdd(ci: string, categoryId: number, quantity: number, note: string, price?: number | null): Promise<void>
+  packageSetPrice(id: number, price: number | null): Promise<void>
   packageDelete(id: number): Promise<void>
 
   lessonGet(id: number): Promise<Lesson | null>
@@ -73,6 +78,21 @@ export interface Api {
   appointmentMessage(id: number, kind: 'appointment' | 'reminder', templateId?: number): Promise<string>
   appointmentSendWhatsApp(id: number, kind: 'appointment' | 'reminder', text: string): Promise<ChannelResult>
   appointmentMarkSent(id: number, kind: 'appointment' | 'reminder'): Promise<void>
+
+  paymentsList(ci: string): Promise<Payment[]>
+  paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
+  paymentDelete(id: number): Promise<void>
+  debts(): Promise<DebtRow[]>
+
+  permitsList(ci: string): Promise<Permit[]>
+  permitSave(ci: string, categoryId: number, certDate: string, expiresOverride: string | null): Promise<void>
+  permitDelete(ci: string, categoryId: number): Promise<void>
+  permitAlerts(): Promise<PermitAlert[]>
+  permitWarning(ci: string, categoryId: number | null, date: string): Promise<string | null>
+
+  studentMessage(kind: 'payment' | 'permit', ci: string, ref?: string): Promise<string>
+  studentSendWhatsApp(kind: 'payment' | 'permit', ci: string, text: string, ref?: string): Promise<ChannelResult>
+  studentMarkSent(kind: 'payment' | 'permit', ci: string, ref?: string): Promise<void>
 
   demoStatus(): Promise<boolean>
   demoLoad(): Promise<void>
@@ -127,6 +147,19 @@ export const API_METHODS: ApiMethod[] = [
   'appointmentMessage',
   'appointmentSendWhatsApp',
   'appointmentMarkSent',
+  'packageSetPrice',
+  'paymentsList',
+  'paymentSave',
+  'paymentDelete',
+  'debts',
+  'permitsList',
+  'permitSave',
+  'permitDelete',
+  'permitAlerts',
+  'permitWarning',
+  'studentMessage',
+  'studentSendWhatsApp',
+  'studentMarkSent',
   'demoStatus',
   'demoLoad',
   'demoRemove',

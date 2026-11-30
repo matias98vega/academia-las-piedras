@@ -10,7 +10,9 @@ import {
   DEFAULT_REMINDER_TEMPLATE,
   DEFAULT_TEMPLATE,
   LEGACY_DEFAULT_TEMPLATES,
-  LEGACY_REMINDER_TEMPLATES
+  LEGACY_REMINDER_TEMPLATES,
+  DEFAULT_PAYMENT_TEMPLATE,
+  DEFAULT_PERMIT_TEMPLATE
 } from '@shared/message'
 
 export type Row = Record<string, SqlValue>
@@ -170,6 +172,42 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     db.run("UPDATE vehicles SET category_ids = ? WHERE name = 'Moto'", [ids('G%')])
     db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Confirmación de prueba', ?, 1, 'exam')", [DEFAULT_EXAM_TEMPLATE])
     for (const old of LEGACY_REMINDER_TEMPLATES) db.run("UPDATE templates SET body = ? WHERE kind = 'reminder' AND body = ?", [DEFAULT_REMINDER_TEMPLATE, old])
+  },
+  // v5: módulos de pagos y permisos de práctica
+  (db) => {
+    db.exec(`
+      ALTER TABLE class_packages ADD COLUMN price REAL;
+
+      CREATE TABLE payments (
+        id INTEGER PRIMARY KEY,
+        student_ci TEXT NOT NULL REFERENCES students(ci) ON UPDATE CASCADE ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        amount REAL NOT NULL,
+        method TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX payments_student ON payments(student_ci, date);
+
+      CREATE TABLE permits (
+        student_ci TEXT NOT NULL REFERENCES students(ci) ON UPDATE CASCADE ON DELETE CASCADE,
+        category_id INTEGER NOT NULL REFERENCES categories(id),
+        cert_date TEXT NOT NULL,
+        expires_override TEXT,
+        PRIMARY KEY (student_ci, category_id)
+      );
+
+      -- avisos mandados al alumno que no son de una clase (pago, permiso…)
+      CREATE TABLE student_messages (
+        id INTEGER PRIMARY KEY,
+        student_ci TEXT NOT NULL REFERENCES students(ci) ON UPDATE CASCADE ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        ref TEXT NOT NULL DEFAULT '',
+        sent_at TEXT NOT NULL
+      );
+    `)
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Recordatorio de pago', ?, 1, 'payment')", [DEFAULT_PAYMENT_TEMPLATE])
+    db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Vencimiento de permiso', ?, 1, 'permit')", [DEFAULT_PERMIT_TEMPLATE])
   }
 ]
 

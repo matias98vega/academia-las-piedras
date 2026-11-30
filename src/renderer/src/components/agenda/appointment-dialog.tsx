@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { StudentPicker } from './student-picker'
+import { useModuleEnabled } from '@/modules/enabled'
 import { DatePicker } from '@/components/date-picker'
 
 const NONE = 'none'
@@ -134,6 +135,12 @@ export function AppointmentDialog({
     findConflicts(sameDay, { id: draft?.id, date, start, duration: dur, instructorId: instr, vehicleId: veh, studentCi: student?.ci ?? '', ...over })
 
   const conflicts = start && date ? conflictMessages(probe({})) : []
+  const permitsOn = useModuleEnabled('permits')
+  const [permitWarning, setPermitWarning] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (!open || !permitsOn || !student || categoryId === NONE || !date) return setPermitWarning(null)
+    void api.permitWarning(student.ci, Number(categoryId), date).then(setPermitWarning)
+  }, [open, permitsOn, student, categoryId, date])
   const hoursWarning = start && date ? outsideHours(settings.workingHours, date, start, dur) : null
 
   const day = date ? settings.workingHours[weekdayIndex(date)] : undefined
@@ -343,13 +350,18 @@ export function AppointmentDialog({
           </Field>
         </div>
 
-        {(conflicts.length > 0 || hoursWarning) && (
+        {(conflicts.length > 0 || hoursWarning || permitWarning) && (
           <div className="flex animate-fade flex-col gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm text-warning">
             {conflicts.map((c) => (
               <span key={c} className="flex items-start gap-2">
                 <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" /> {c}
               </span>
             ))}
+            {permitWarning && (
+              <span className="flex items-start gap-2">
+                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" /> {permitWarning} Se puede agendar igual.
+              </span>
+            )}
             {hoursWarning && (
               <span className="flex items-start gap-2">
                 <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" /> {hoursWarning} Se puede agendar igual.

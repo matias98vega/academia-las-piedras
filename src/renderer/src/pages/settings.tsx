@@ -6,6 +6,8 @@ import { buildAppointmentContext, buildContext, renderTemplate, TEMPLATE_KINDS, 
 import type { TemplateKind, WorkDay } from '@shared/types'
 import { WEEKDAYS, toMinutes } from '@shared/agenda'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useModules, useTemplateKinds } from '@/modules'
+import { MODULE_IDS, MODULE_INFO } from '@shared/types'
 import { parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
@@ -35,19 +37,51 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog'
 
-const SECTIONS = [
+const CORE_SECTIONS = [
   { id: 'general', label: 'General' },
+  { id: 'modules', label: 'Módulos' },
   { id: 'templates', label: 'Plantillas de mensaje' },
-  { id: 'agenda', label: 'Agenda y horarios' },
   { id: 'eval_items', label: 'Ítems de evaluación' },
   { id: 'instructors', label: 'Instructores' },
   { id: 'class_types', label: 'Tipos de clase' },
-  { id: 'categories', label: 'Categorías' },
-  { id: 'vehicles', label: 'Vehículos' },
+  { id: 'categories', label: 'Categorías' }
+]
+const END_SECTIONS = [
   { id: 'backup', label: 'Respaldos' },
   { id: 'updates', label: 'Actualizaciones' }
-] as const
-type SectionId = (typeof SECTIONS)[number]['id']
+]
+const CATALOG_SECTIONS = ['eval_items', 'instructors', 'class_types', 'categories'] as const
+
+// ---------------- Módulos ----------------
+
+function ModulesSection() {
+  const { settings, saveSettings } = useApp()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Módulos</CardTitle>
+        <CardDescription>Prendé solo lo que la academia usa. Apagar un módulo oculta sus pantallas y botones, pero no borra sus datos: al volver a prenderlo, está todo como estaba.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col">
+        {MODULE_IDS.map((id) => (
+          <label key={id} className="flex items-center gap-4 border-b py-3.5 last:border-0">
+            <Switch
+              checked={settings.modules[id] !== false}
+              onCheckedChange={async (v) => {
+                await saveSettings({ modules: { ...settings.modules, [id]: v } })
+                toast.success(`${MODULE_INFO[id].name}: ${v ? 'activado' : 'desactivado'}`)
+              }}
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-medium">{MODULE_INFO[id].name}</span>
+              <span className="text-sm text-muted-foreground">{MODULE_INFO[id].description}</span>
+            </span>
+          </label>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
 
 // ---------------- General ----------------
 
@@ -187,6 +221,9 @@ const SAMPLE = buildContext({
   ]
 })
 
+const SAMPLE_PAYMENT = { nombre: 'Lucía', apellido: 'Fernández', saldo: '$ 2.400', total: '$ 12.000', pagado: '$ 9.600' }
+const SAMPLE_PERMIT = { nombre: 'Lucía', apellido: 'Fernández', categoria: 'A', vence: '07/12/2026', cuando_vence: 'vence en 9 días' }
+
 const SAMPLE_APPOINTMENT = buildAppointmentContext(
   { date: '2026-11-29', start: '10:00', duration: 60, instructorName: 'Enzo', vehicleName: 'Auto', classTypeName: 'Normal', categoryName: 'A', notes: '', firstName: 'Lucía', lastName: 'Fernández' },
   '',
@@ -194,12 +231,13 @@ const SAMPLE_APPOINTMENT = buildAppointmentContext(
 )
 
 function TemplatesSection() {
+  const kinds = useTemplateKinds()
   const [kind, setKind] = React.useState<TemplateKind>('lesson')
   return (
     <div className="flex flex-col gap-4">
       <Tabs value={kind} onValueChange={(v) => setKind(v as TemplateKind)}>
         <TabsList>
-          {(Object.keys(TEMPLATE_KINDS) as TemplateKind[]).map((k) => (
+          {kinds.map((k) => (
             <TabsTrigger key={k} value={k}>
               {TEMPLATE_KINDS[k].label}
             </TabsTrigger>
@@ -286,7 +324,8 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
   }
 
   const unknown = unknownVariablesFor(kind, body)
-  const preview = renderTemplate(body, { ...(kind === 'lesson' ? SAMPLE : SAMPLE_APPOINTMENT), academia: settings.academyName })
+  const sample = kind === 'lesson' ? SAMPLE : kind === 'payment' ? SAMPLE_PAYMENT : kind === 'permit' ? SAMPLE_PERMIT : SAMPLE_APPOINTMENT
+  const preview = renderTemplate(body, { ...sample, academia: settings.academyName })
 
   return (
     <div className="flex flex-col gap-4">
@@ -350,95 +389,6 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-// ---------------- Agenda ----------------
-
-function AgendaSection() {
-  const { settings, saveSettings } = useApp()
-  const [hours, setHours] = React.useState<WorkDay[]>(settings.workingHours)
-  const [duration, setDuration] = React.useState(String(settings.defaultDuration))
-  const [step, setStep] = React.useState(String(settings.agendaStep))
-  React.useEffect(() => {
-    setHours(settings.workingHours)
-    setDuration(String(settings.defaultDuration))
-    setStep(String(settings.agendaStep))
-  }, [settings])
-
-  const setDay = (i: number, patch: Partial<WorkDay>) => setHours((h) => h.map((d, j) => (j === i ? { ...d, ...patch } : d)))
-  const badDay = hours.findIndex((d) => d.open && toMinutes(d.start) >= toMinutes(d.end))
-
-  async function save() {
-    if (badDay >= 0) return toast.error(`Revisá el horario del ${WEEKDAYS[badDay]}: la apertura tiene que ser antes del cierre.`)
-    await saveSettings({ workingHours: hours, defaultDuration: Number(duration), agendaStep: Number(step) })
-    toast.success('Horarios guardados')
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Horario de la academia</CardTitle>
-          <CardDescription>Define qué horas se muestran en la agenda. Se puede agendar fuera de horario, pero la app avisa.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col">
-          {hours.map((d, i) => (
-            <div key={i} className="flex items-center gap-4 border-b py-2.5 last:border-0">
-              <span className="w-24 text-sm capitalize">{WEEKDAYS[i]}</span>
-              <label className="flex w-32 items-center gap-2 text-sm text-muted-foreground">
-                <Switch checked={d.open} onCheckedChange={(v) => setDay(i, { open: v })} />
-                {d.open ? 'Abierto' : 'Cerrado'}
-              </label>
-              <div className={cn('flex items-center gap-2 transition-opacity', !d.open && 'pointer-events-none opacity-40')}>
-                <Input type="time" className="w-32" value={d.start} onChange={(e) => setDay(i, { start: e.target.value })} aria-label={`Apertura ${WEEKDAYS[i]}`} />
-                <span className="text-sm text-muted-foreground">a</span>
-                <Input type="time" className="w-32" value={d.end} onChange={(e) => setDay(i, { end: e.target.value })} aria-label={`Cierre ${WEEKDAYS[i]}`} />
-              </div>
-              {badDay === i && <span className="animate-fade text-xs text-destructive">La apertura tiene que ser antes del cierre</span>}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Turnos</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-4">
-          <Field label="Duración habitual de una clase">
-            <Select value={duration} onValueChange={setDuration}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[30, 45, 60, 90, 120].map((m) => (
-                  <SelectItem key={m} value={String(m)}>
-                    {m < 60 ? `${m} minutos` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} ${m === 60 ? 'hora' : 'horas'}`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Horarios disponibles cada" hint="Ej.: cada 30 minutos permite agendar 9:00, 9:30, 10:00…">
-            <Select value={step} onValueChange={setStep}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[15, 30, 60].map((m) => (
-                  <SelectItem key={m} value={String(m)}>
-                    {m === 60 ? '1 hora' : `${m} minutos`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </CardContent>
-      </Card>
-      <div className="flex justify-end">
-        <Button onClick={save}>Guardar cambios</Button>
-      </div>
     </div>
   )
 }
@@ -641,7 +591,11 @@ const CATALOG_HELP: Record<string, string> = {
 }
 
 export function SettingsPage() {
-  const [section, setSection] = React.useState<SectionId>('general')
+  const [section, setSection] = React.useState('general')
+  const modules = useModules()
+  const moduleSections = modules.flatMap((m) => m.settings ?? [])
+  const SECTIONS = [...CORE_SECTIONS, ...moduleSections, ...END_SECTIONS]
+  const active = SECTIONS.some((s) => s.id === section) ? section : 'general'
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader title="Configuración" />
@@ -653,29 +607,30 @@ export function SettingsPage() {
               onClick={() => setSection(s.id)}
               className={cn(
                 'rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
-                section === s.id && 'bg-accent font-medium text-accent-foreground'
+                active === s.id && 'bg-accent font-medium text-accent-foreground'
               )}
             >
               {s.label}
             </button>
           ))}
         </nav>
-        <div key={section} className="min-w-0 flex-1 animate-enter">
-          {section === 'general' && <GeneralSection />}
-          {section === 'templates' && <TemplatesSection />}
-          {section === 'agenda' && <AgendaSection />}
-          {(section === 'eval_items' || section === 'instructors' || section === 'class_types' || section === 'categories' || section === 'vehicles') && (
+        <div key={active} className="min-w-0 flex-1 animate-enter">
+          {active === 'general' && <GeneralSection />}
+          {active === 'modules' && <ModulesSection />}
+          {active === 'templates' && <TemplatesSection />}
+          {moduleSections.find((s) => s.id === active)?.element}
+          {(CATALOG_SECTIONS as readonly string[]).includes(active) && (
             <Card>
               <CardHeader>
-                <CardTitle>{SECTIONS.find((s) => s.id === section)?.label}</CardTitle>
+                <CardTitle>{SECTIONS.find((s) => s.id === active)?.label}</CardTitle>
               </CardHeader>
               <CardContent>
-                <CatalogEditor key={section} kind={section} help={CATALOG_HELP[section]} />
+                <CatalogEditor key={active} kind={active as (typeof CATALOG_SECTIONS)[number]} help={CATALOG_HELP[active]} />
               </CardContent>
             </Card>
           )}
-          {section === 'backup' && <BackupSection />}
-          {section === 'updates' && <UpdatesSection />}
+          {active === 'backup' && <BackupSection />}
+          {active === 'updates' && <UpdatesSection />}
         </div>
       </div>
     </div>

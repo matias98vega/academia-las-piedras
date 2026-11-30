@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { CalendarPlusIcon, ClipboardCheckIcon, ChevronRightIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
-import { formatCi, formatDate, formatPhone, formatScore, todayIso } from '@shared/format'
+import { formatCi, formatDate, formatPhone, formatScore, parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -21,8 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardAction }
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
-import { StatusBadge } from '@/components/agenda/appointment-details'
-import { AppointmentContextMenu } from '@/components/agenda/appointment-menu'
+import { useModuleEnabled, useModules } from '@/modules'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { endTime, dayLabel } from '@shared/agenda'
 import type { Appointment } from '@shared/types'
@@ -210,8 +209,10 @@ function AddClassesDialog({
   defaultCategory: number | null
   onDone: (categoryId: number) => void
 }) {
-  const { catalogs } = useApp()
+  const { catalogs, settings } = useApp()
+  const paymentsOn = useModuleEnabled('payments')
   const [qty, setQty] = React.useState('5')
+  const [price, setPrice] = React.useState('')
   const [note, setNote] = React.useState('')
   const [cat, setCat] = React.useState('')
   React.useEffect(() => {
@@ -219,12 +220,13 @@ function AddClassesDialog({
       setQty('5')
       setNote('')
       setCat(defaultCategory ? String(defaultCategory) : '')
+      setPrice(settings.classPrice ? String(settings.classPrice * 5) : '')
     }
   }, [open, defaultCategory])
   async function save(e: React.FormEvent) {
     e.preventDefault()
     try {
-      await api.packageAdd(ci, Number(cat), Number(qty), note)
+      await api.packageAdd(ci, Number(cat), Number(qty), note, paymentsOn ? parseNumber(price) || null : null)
       toast.success(`Se sumaron ${qty} clases`)
       onOpenChange(false)
       onDone(Number(cat))
@@ -257,8 +259,21 @@ function AddClassesDialog({
             </Select>
           </Field>
           <Field label="Cantidad" htmlFor="qty">
-            <NumberInput id="qty" value={qty} onValueChange={(v) => setQty(v.slice(0, 3))} autoFocus />
+            <NumberInput
+              id="qty"
+              value={qty}
+              onValueChange={(v) => {
+                setQty(v.slice(0, 3))
+                if (settings.classPrice) setPrice(String(settings.classPrice * (Number(v.slice(0, 3)) || 0)))
+              }}
+              autoFocus
+            />
           </Field>
+          {paymentsOn && (
+            <Field label={`Precio total (${settings.currency})`} htmlFor="price" hint="Opcional. Se suma a lo que el alumno debe.">
+              <NumberInput id="price" decimals value={price} onValueChange={(v) => setPrice(v.slice(0, 10))} />
+            </Field>
+          )}
           <Field label="Nota (opcional)" htmlFor="note">
             <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: pago en efectivo" />
           </Field>
@@ -276,6 +291,34 @@ function AddClassesDialog({
   )
 }
 
+/** Precio de una contratación, editable en el lugar (módulo Pagos). */
+function PackagePrice({ id, price, onSaved }: { id: number; price: number | null; onSaved: () => void }) {
+  const { settings, bump } = useApp()
+  const [value, setValue] = React.useState(price ? String(price).replace('.', ',') : '')
+  React.useEffect(() => setValue(price ? String(price).replace('.', ',') : ''), [price])
+  return (
+    <span className="flex items-center gap-1.5 text-muted-foreground">
+      {settings.currency}
+      <NumberInput
+        decimals
+        aria-label="Precio"
+        placeholder="Sin precio"
+        className="h-8 w-28"
+        value={value}
+        onValueChange={(v) => setValue(v.slice(0, 10))}
+        onBlur={async () => {
+          const n = parseNumber(value) || null
+          if (n === price) return
+          await api.packageSetPrice(id, n)
+          bump()
+          onSaved()
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+    </span>
+  )
+}
+
 export function StudentPage() {
   const { ci = '' } = useParams()
   const navigate = useNavigate()
@@ -286,12 +329,10 @@ export function StudentPage() {
   const [toDelete, setToDelete] = React.useState<Lesson | null>(null)
   const [deletingStudent, setDeletingStudent] = React.useState(false)
   const [courseId, setCourseId] = React.useState<number | null>(null)
-  const [upcoming, setUpcoming] = React.useState<Appointment[]>([])
-  const [apTick, setApTick] = React.useState(0)
-  const agenda = useAgendaDialogs(() => setApTick((t) => t + 1))
-  React.useEffect(() => {
-    void api.appointmentsList({ from: todayIso(), to: '2999-12-31', studentCi: ci, includeCancelled: false }).then(setUpcoming)
-  }, [ci, apTick])
+  const modules = useModules()
+  const agendaOn = useModuleEnabled('agenda')
+  const paymentsOn = useModuleEnabled('payments')
+  const agenda = useAgendaDialogs(() => undefined)
 
   if (loading && !detail) return null
   if (!detail) {
@@ -384,18 +425,22 @@ export function StudentPage() {
                 <DropdownMenuItem onSelect={() => setAdding(true)}>
                   <PlusIcon /> Sumar clases o nuevo curso
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => agenda.newAppointment({ kind: 'exam', studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
-                  <ClipboardCheckIcon /> Agendar prueba
-                </DropdownMenuItem>
+                {agendaOn && (
+                  <DropdownMenuItem onSelect={() => agenda.newAppointment({ kind: 'exam', studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
+                    <ClipboardCheckIcon /> Agendar prueba
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem destructive onSelect={() => setDeletingStudent(true)}>
                   <Trash2Icon /> Eliminar alumno
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant="outline" onClick={() => agenda.newAppointment({ studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
-              <CalendarPlusIcon /> Agendar
-            </Button>
+            {agendaOn && (
+              <Button variant="outline" onClick={() => agenda.newAppointment({ studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
+                <CalendarPlusIcon /> Agendar
+              </Button>
+            )}
             <Button asChild>
               <Link to={`/alumnos/${student.ci}/clases/nueva${catParam}`}>
                 <PlusIcon /> Cargar clase
@@ -465,46 +510,9 @@ export function StudentPage() {
         <ScoresTable key={course?.categoryId ?? 'all'} lessons={lessons} onDelete={setToDelete} />
       </Card>
 
-      <Card className="gap-2">
-        <CardHeader>
-          <CardTitle>Próximas clases y pruebas</CardTitle>
-          <CardAction className="flex gap-1">
-            <Button variant="ghost" size="sm" onClick={() => agenda.newAppointment({ kind: 'exam', studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
-              <ClipboardCheckIcon /> Agendar prueba
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => agenda.newAppointment({ studentCi: student.ci, categoryId: course?.categoryId || undefined })}>
-              <CalendarPlusIcon /> Agendar clase
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col">
-          {upcoming.map((a) => (
-            <AppointmentContextMenu key={a.id} a={a} actions={agenda}>
-            <button
-              type="button"
-              onClick={() => agenda.showDetails(a)}
-              className="flex animate-fade items-center gap-4 rounded-md border-b px-1 py-2.5 text-left text-sm transition-colors last:border-0 hover:bg-accent/50"
-            >
-              <span className="w-32 shrink-0 capitalize">{dayLabel(a.date)}</span>
-              <span className="w-28 shrink-0 text-muted-foreground">
-                {a.start} a {endTime(a.start, a.duration)}
-              </span>
-              <span className="flex-1 text-muted-foreground">
-                {a.kind === 'exam' && (
-                  <Badge className="mr-2 border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
-                    Prueba {a.examMode === 'theory_practice' ? 'teórica y práctica' : 'práctica'}
-                  </Badge>
-                )}
-                {[a.instructorName, a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}
-              </span>
-              {a.confirmationSentAt ? <Badge variant="success">Confirmado</Badge> : <Badge variant="warning">Sin confirmar</Badge>}
-              <StatusBadge a={a} />
-            </button>
-            </AppointmentContextMenu>
-          ))}
-          {!upcoming.length && <p className="py-2 text-sm text-muted-foreground">No tiene clases agendadas.</p>}
-        </CardContent>
-      </Card>
+      {modules.flatMap((m) => m.studentSections ?? []).map((Section, i) => (
+        <Section key={i} detail={detail} course={course} reload={reload} />
+      ))}
 
       <Card className="gap-2">
         <CardHeader>
@@ -550,6 +558,7 @@ export function StudentPage() {
                   {p.quantity} clases
                 </span>
                 <span className="flex-1 text-muted-foreground">{p.note}</span>
+                {paymentsOn && <PackagePrice id={p.id} price={p.price} onSaved={reload} />}
                 <Button
                   variant="ghost"
                   size="icon"

@@ -17,12 +17,17 @@ import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components
 import { SortableHead, useSort } from '@/components/sortable-head'
 import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { ArchiveIcon, ArchiveRestoreIcon, CalendarPlusIcon, ClipboardCheckIcon, ClipboardPenIcon, CopyIcon, ExternalLinkIcon, SendIcon } from 'lucide-react'
+import { BellIcon, WalletIcon, ArchiveIcon, ArchiveRestoreIcon, CalendarPlusIcon, ClipboardCheckIcon, ClipboardPenIcon, CopyIcon, ExternalLinkIcon, SendIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/utils'
+import { useModuleEnabled } from '@/modules/enabled'
+import { PermitBadge } from '@/modules/permits/permit-badge'
+import { PaymentDialog, type PaymentTarget } from '@/modules/payments/payment-dialog'
+import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
+import { formatMoney } from '@shared/message'
 import type { StudentSummary } from '@shared/types'
 
-type SortKey = 'ci' | 'name' | 'cat' | 'classes' | 'last' | 'phone' | 'send'
+type SortKey = 'ci' | 'name' | 'cat' | 'classes' | 'last' | 'phone' | 'send' | 'balance'
 
 const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true })
 
@@ -34,7 +39,8 @@ const COMPARE: Record<SortKey, (a: StudentSummary, b: StudentSummary) => number>
   classes: (a, b) => a.lessonsDone - b.lessonsDone || a.classesContracted - b.classesContracted,
   last: (a, b) => (a.lastLessonDate ?? '').localeCompare(b.lastLessonDate ?? ''),
   phone: (a, b) => collator.compare(a.phone, b.phone),
-  send: (a, b) => Number(b.pendingSend) - Number(a.pendingSend) || (a.lastSendAt ?? '').localeCompare(b.lastSendAt ?? '')
+  send: (a, b) => Number(b.pendingSend) - Number(a.pendingSend) || (a.lastSendAt ?? '').localeCompare(b.lastSendAt ?? ''),
+  balance: (a, b) => a.charged - a.paid - (b.charged - b.paid)
 }
 
 function catNames(s: StudentSummary): string {
@@ -83,6 +89,11 @@ export function StudentsPage() {
   )
   const students = React.useMemo(() => sortStudents(rawStudents, sort.key, sort.dir), [rawStudents, sort])
   const agenda = useAgendaDialogs(reload)
+  const agendaOn = useModuleEnabled('agenda')
+  const paymentsOn = useModuleEnabled('payments')
+  const permitsOn = useModuleEnabled('permits')
+  const [payTarget, setPayTarget] = React.useState<PaymentTarget | null>(null)
+  const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
 
   async function openPendingSend(s: StudentSummary) {
     const p = (await api.pendingSends()).find((x) => x.studentCi === s.ci)
@@ -163,6 +174,7 @@ export function StudentsPage() {
               <SortableHead label="Última clase" sortKey="last" sort={sort} onSort={toggleSort} />
               <SortableHead label="WhatsApp" sortKey="phone" sort={sort} onSort={toggleSort} />
               <SortableHead label="Envío" sortKey="send" sort={sort} onSort={toggleSort} />
+              {paymentsOn && <SortableHead label="Saldo" sortKey="balance" sort={sort} onSort={toggleSort} />}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -181,6 +193,11 @@ export function StudentsPage() {
                       <Badge variant="secondary" className="ml-2">
                         Finalizado
                       </Badge>
+                    )}
+                    {permitsOn && s.active && s.permitExpires && (
+                      <span className="ml-2">
+                        <PermitBadge expires={s.permitExpires} showOk={false} />
+                      </span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -211,6 +228,11 @@ export function StudentsPage() {
                       <span className="text-xs text-muted-foreground">{formatDate(s.lastSendAt.slice(0, 10))}</span>
                     ) : null}
                   </TableCell>
+                  {paymentsOn && (
+                    <TableCell className={s.charged - s.paid > 0 ? 'font-medium text-warning' : 'text-muted-foreground'}>
+                      {s.charged - s.paid > 0 ? formatMoney(s.charged - s.paid, settings.currency) : s.charged ? 'Al día' : '—'}
+                    </TableCell>
+                  )}
                 </TableRow>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-60">
@@ -223,13 +245,31 @@ export function StudentsPage() {
                   <ContextMenuItem onSelect={() => navigate(`/alumnos/${s.ci}/clases/nueva`)}>
                     <ClipboardPenIcon /> Cargar clase
                   </ContextMenuItem>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem onSelect={() => agenda.newAppointment({ studentCi: s.ci })}>
-                    <CalendarPlusIcon /> Agendar clase
-                  </ContextMenuItem>
-                  <ContextMenuItem onSelect={() => agenda.newAppointment({ studentCi: s.ci, kind: 'exam' })}>
-                    <ClipboardCheckIcon /> Agendar prueba
-                  </ContextMenuItem>
+                  {agendaOn && (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onSelect={() => agenda.newAppointment({ studentCi: s.ci })}>
+                        <CalendarPlusIcon /> Agendar clase
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={() => agenda.newAppointment({ studentCi: s.ci, kind: 'exam' })}>
+                        <ClipboardCheckIcon /> Agendar prueba
+                      </ContextMenuItem>
+                    </>
+                  )}
+                  {paymentsOn && (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onSelect={() => setPayTarget({ ci: s.ci, name: `${s.firstName} ${s.lastName}`, balance: s.charged - s.paid })}>
+                        <WalletIcon /> Registrar pago
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={!(s.charged - s.paid > 0) || !s.phone}
+                        onSelect={() => setMsg({ kind: 'payment', ci: s.ci, name: `${s.firstName} ${s.lastName}` })}
+                      >
+                        <BellIcon /> Recordar pago
+                      </ContextMenuItem>
+                    </>
+                  )}
                   <ContextMenuSeparator />
                   <ContextMenuItem disabled={!s.pendingSend} onSelect={() => void openPendingSend(s)}>
                     <SendIcon /> Enviar resumen pendiente
@@ -252,7 +292,7 @@ export function StudentsPage() {
             })}
             {!loading && students.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                <TableCell colSpan={paymentsOn ? 8 : 7} className="h-32 text-center text-muted-foreground">
                   {debounced ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos. Creá el primero con “Nuevo alumno”.'}
                 </TableCell>
               </TableRow>
@@ -262,6 +302,8 @@ export function StudentsPage() {
       </div>
       <StudentDialog open={creating} onOpenChange={setCreating} onSaved={(s) => navigate(`/alumnos/${s.ci}`)} />
       {agenda.element}
+      <PaymentDialog target={payTarget} onOpenChange={(o) => !o && setPayTarget(null)} onSaved={reload} />
+      <StudentMessageDialog target={msg} onOpenChange={(o) => !o && setMsg(null)} />
     </div>
   )
 }

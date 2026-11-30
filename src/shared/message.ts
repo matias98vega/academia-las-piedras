@@ -208,7 +208,10 @@ export const TEMPLATE_KINDS: Record<TemplateKind, { label: string; description: 
   lesson: { label: 'Resumen de clase', description: 'Se manda después de cada clase, con las notas.', variables: TEMPLATE_VARIABLES },
   appointment: { label: 'Confirmación de clase', description: 'Se manda al agendar una clase.', variables: APPOINTMENT_VARIABLES },
   exam: { label: 'Confirmación de prueba', description: 'Se manda al agendar una prueba (teórico y práctico, o solo práctico).', variables: APPOINTMENT_VARIABLES },
-  reminder: { label: 'Recordatorio', description: 'Se manda el día anterior a la clase o a la prueba.', variables: APPOINTMENT_VARIABLES }
+  reminder: { label: 'Recordatorio', description: 'Se manda el día anterior a la clase o a la prueba.', variables: APPOINTMENT_VARIABLES },
+  // se completan más abajo (sus variables se definen después)
+  payment: { label: '', description: '', variables: [] },
+  permit: { label: '', description: '', variables: [] }
 }
 
 function durationLabel(min: number): string {
@@ -245,4 +248,54 @@ export function buildAppointmentContext(a: Pick<Appointment, 'date' | 'start' | 
 export function unknownVariablesFor(kind: TemplateKind, body: string): string[] {
   const known = new Set(TEMPLATE_KINDS[kind].variables.map((v) => v.key))
   return [...new Set([...body.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]).filter((k) => !known.has(k)))]
+}
+
+// ---------- Pagos y permisos ----------
+
+export const PAYMENT_VARIABLES: { key: string; description: string }[] = [
+  { key: 'nombre', description: 'Nombre del alumno' },
+  { key: 'apellido', description: 'Apellido del alumno' },
+  { key: 'saldo', description: 'Lo que falta pagar (ej.: $ 2.400)' },
+  { key: 'total', description: 'Total de las clases contratadas' },
+  { key: 'pagado', description: 'Lo que ya pagó' },
+  { key: 'academia', description: 'Nombre de la academia' }
+]
+
+export const PERMIT_VARIABLES: { key: string; description: string }[] = [
+  { key: 'nombre', description: 'Nombre del alumno' },
+  { key: 'apellido', description: 'Apellido del alumno' },
+  { key: 'categoria', description: 'Categoría del permiso (ej.: A)' },
+  { key: 'vence', description: 'Fecha de vencimiento (dd/mm/aaaa)' },
+  { key: 'cuando_vence', description: '"vence en 12 días", "vence hoy" o "venció hace 3 días"' },
+  { key: 'academia', description: 'Nombre de la academia' }
+]
+
+export const DEFAULT_PAYMENT_TEMPLATE = `Hola {nombre} 👋 Te escribimos de la academia para recordarte que tenés un saldo pendiente de *{saldo}* 💳
+
+Total de las clases: {total}
+Ya pagaste: {pagado}
+
+Cualquier duda, escribinos. ¡Gracias! 🙌
+[[{academia}]]`
+
+export const DEFAULT_PERMIT_TEMPLATE = `Hola {nombre} 👋 Te avisamos que tu permiso de práctica (categoría {categoria}) {cuando_vence}, el {vence} 📄
+
+Para seguir con las clases vas a necesitar renovar el certificado médico. Si tenés dudas sobre el trámite, consultanos 🙏
+[[{academia}]]`
+
+TEMPLATE_KINDS.payment = { label: 'Recordatorio de pago', description: 'Se manda a los alumnos con saldo pendiente.', variables: PAYMENT_VARIABLES }
+TEMPLATE_KINDS.permit = { label: 'Vencimiento de permiso', description: 'Se manda cuando el permiso de práctica está por vencer o venció.', variables: PERMIT_VARIABLES }
+
+/** "$ 2.400" (sin decimales si no hacen falta). */
+export function formatMoney(amount: number, currency = '$'): string {
+  const abs = Math.abs(amount)
+  const text = abs.toLocaleString('es-UY', { minimumFractionDigits: Number.isInteger(abs) ? 0 : 2, maximumFractionDigits: 2 })
+  return `${amount < 0 ? '-' : ''}${currency} ${text}`
+}
+
+export function permitWhenLabel(daysLeft: number): string {
+  if (daysLeft > 1) return `vence en ${daysLeft} días`
+  if (daysLeft === 1) return 'vence mañana'
+  if (daysLeft === 0) return 'vence hoy'
+  return daysLeft === -1 ? 'venció ayer' : `venció hace ${-daysLeft} días`
 }

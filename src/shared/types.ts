@@ -23,6 +23,16 @@ export interface CatalogItem {
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 
+/** Módulos que se pueden prender y apagar. Apagar uno oculta sus pantallas; los datos se conservan. */
+export const MODULE_IDS = ['agenda', 'permits', 'payments'] as const
+export type ModuleId = (typeof MODULE_IDS)[number]
+
+export const MODULE_INFO: Record<ModuleId, { name: string; description: string }> = {
+  agenda: { name: 'Agenda', description: 'Calendario de clases y pruebas, confirmaciones y recordatorios por WhatsApp.' },
+  permits: { name: 'Permisos de práctica', description: 'Vencimiento del permiso (180 días desde el certificado médico) y avisos.' },
+  payments: { name: 'Pagos', description: 'Precio de las clases contratadas, pagos, saldo de cada alumno y recordatorios de pago.' }
+}
+
 /** Horario de un día de la semana (lunes = posición 0). */
 export interface WorkDay {
   open: boolean
@@ -46,6 +56,11 @@ export interface Settings {
   defaultDuration: number // minutos
   agendaStep: number // minutos entre horarios posibles
   showCopyButton: boolean // botón "Copiar texto" junto a "Abrir chat de WhatsApp"
+  modules: Record<ModuleId, boolean>
+  permitDays: number // validez del permiso desde el certificado médico
+  permitWarnDays: number // avisar cuando falten estos días
+  currency: string // símbolo de moneda, ej. "$"
+  classPrice: number // precio sugerido por clase (0 = sin sugerencia)
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -70,7 +85,12 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   defaultDuration: 60,
   agendaStep: 30,
-  showCopyButton: false
+  showCopyButton: false,
+  modules: { agenda: true, permits: true, payments: true },
+  permitDays: 180,
+  permitWarnDays: 20,
+  currency: '$',
+  classPrice: 0
 }
 
 export interface Student {
@@ -109,6 +129,11 @@ export interface Course {
 export interface StudentSummary extends Student {
   categoryName: string | null
   courses: Course[]
+  /** Pagos: total a cobrar (suma de precios de las contrataciones) y total pagado. */
+  charged: number
+  paid: number
+  /** Permisos: el vencimiento más cercano entre sus permisos cargados. */
+  permitExpires: string | null
   lessonsDone: number
   classesContracted: number
   lastLessonDate: string | null
@@ -124,6 +149,8 @@ export interface ClassPackage {
   quantity: number
   date: string
   note: string
+  /** Precio total de esta contratación (null = sin precio). */
+  price: number | null
 }
 
 export interface LessonScore {
@@ -178,7 +205,46 @@ export interface StudentDetail {
   lessons: Lesson[] // ordenadas por número de clase
 }
 
-export type TemplateKind = 'lesson' | 'appointment' | 'exam' | 'reminder'
+export type TemplateKind = 'lesson' | 'appointment' | 'exam' | 'reminder' | 'payment' | 'permit'
+
+export interface Payment {
+  id: number
+  studentCi: string
+  date: string
+  amount: number
+  method: string
+  note: string
+}
+
+export const PAYMENT_METHODS = ['Efectivo', 'Transferencia', 'Tarjeta', 'Otro']
+
+export interface Permit {
+  studentCi: string
+  categoryId: number
+  categoryName: string
+  certDate: string // fecha del certificado médico
+  /** Fecha de vencimiento manual (por ejemplo, la del trámite PUNC). null = certificado + días de validez. */
+  expiresOverride: string | null
+  expires: string
+}
+
+export interface PermitAlert extends Permit {
+  studentName: string
+  studentPhone: string
+  daysLeft: number
+  lastNoticeAt: string | null
+}
+
+export interface DebtRow {
+  studentCi: string
+  studentName: string
+  studentPhone: string
+  charged: number
+  paid: number
+  balance: number
+  lastPaymentDate: string | null
+  lastNoticeAt: string | null
+}
 
 export interface Template {
   id: number

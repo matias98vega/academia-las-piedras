@@ -1,0 +1,103 @@
+import * as React from 'react'
+import { toast } from 'sonner'
+import type { Payment } from '@shared/types'
+import { PAYMENT_METHODS } from '@shared/types'
+import { parseNumber, todayIso } from '@shared/format'
+import { formatMoney } from '@shared/message'
+import { api } from '@/lib/api'
+import { errorMessage } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { Field } from '@/components/field'
+import { DatePicker } from '@/components/date-picker'
+import { NumberInput } from '@/components/inputs'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+
+export interface PaymentTarget {
+  ci: string
+  name: string
+  /** Saldo actual, para sugerir el monto. */
+  balance: number
+  payment?: Payment
+}
+
+export function PaymentDialog({ target, onOpenChange, onSaved }: { target: PaymentTarget | null; onOpenChange: (o: boolean) => void; onSaved?: () => void }) {
+  const { settings, bump } = useApp()
+  const [date, setDate] = React.useState(todayIso())
+  const [amount, setAmount] = React.useState('')
+  const [method, setMethod] = React.useState(PAYMENT_METHODS[0])
+  const [note, setNote] = React.useState('')
+
+  React.useEffect(() => {
+    if (!target) return
+    const p = target.payment
+    setDate(p?.date ?? todayIso())
+    setAmount(p ? String(p.amount).replace('.', ',') : target.balance > 0 ? String(target.balance).replace('.', ',') : '')
+    setMethod(p?.method || PAYMENT_METHODS[0])
+    setNote(p?.note ?? '')
+  }, [target])
+
+  const value = parseNumber(amount)
+
+  async function save() {
+    if (!target) return
+    try {
+      await api.paymentSave({ id: target.payment?.id, studentCi: target.ci, date, amount: value, method, note })
+      toast.success(target.payment ? 'Pago actualizado' : `Pago de ${formatMoney(value, settings.currency)} registrado`)
+      bump()
+      onOpenChange(false)
+      onSaved?.()
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  return (
+    <Dialog open={!!target} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{target?.payment ? 'Editar pago' : 'Registrar pago'}</DialogTitle>
+          <DialogDescription>
+            {target?.name}
+            {target && target.balance > 0 && !target.payment ? ` · debe ${formatMoney(target.balance, settings.currency)}` : ''}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={`Monto (${settings.currency})`} htmlFor="pay-amount">
+            <NumberInput id="pay-amount" decimals autoFocus value={amount} onValueChange={(v) => setAmount(v.slice(0, 10))} />
+          </Field>
+          <Field label="Fecha">
+            <DatePicker value={date} onChange={setDate} />
+          </Field>
+          <Field label="Forma de pago">
+            <Select value={method} onValueChange={setMethod}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PAYMENT_METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Nota (opcional)" htmlFor="pay-note">
+            <Input id="pay-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: seña" />
+          </Field>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button onClick={save} disabled={!(value > 0) || !date}>
+            Guardar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

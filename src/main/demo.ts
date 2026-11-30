@@ -67,7 +67,26 @@ export function loadDemoData(repo: Repo, today: string): void {
   for (const [body, first, last, catName, phone, contracted, done, lastSent] of STUDENTS) {
     const id = ci(body)
     if (existing.has(id)) continue // por las dudas, nunca pisar un alumno real
-    repo.studentSave({ ci: id, firstName: first, lastName: last, categoryId: cat(catName), phone, email: '', notes: DEMO_MARK, active: true, initialClasses: contracted })
+    // precio de ejemplo: $ 600 la clase; certificado médico de hace entre 60 y 175 días
+    const certAgo = [175, 120, 60, 168, 150, 90, 30, 185][STUDENTS.findIndex((x) => x[0] === body)] ?? 90
+    repo.studentSave({
+      ci: id,
+      firstName: first,
+      lastName: last,
+      categoryId: cat(catName),
+      phone,
+      email: '',
+      notes: DEMO_MARK,
+      active: true,
+      initialClasses: contracted,
+      initialPrice: contracted * 600,
+      certDate: addDays(today, -certAgo)
+    })
+    // pagos: unos pagaron todo, otros una parte y otros nada
+    const paidShare = [0.5, 1, 0, 1, 0.8, 0.3, 1, 0][STUDENTS.findIndex((x) => x[0] === body)] ?? 0
+    if (paidShare > 0) {
+      repo.paymentSave({ studentCi: id, date: addDays(today, -done * 2 - 2), amount: Math.round(contracted * 600 * paidShare), method: paidShare === 1 ? 'Transferencia' : 'Efectivo', note: paidShare === 1 ? '' : 'Seña' })
+    }
     for (let k = 1; k <= done; k++) {
       const date = addDays(today, -(done - k) * 2 - 1)
       const type = typeFor(k)
@@ -93,7 +112,8 @@ export function loadDemoData(repo: Repo, today: string): void {
   // Valentina además hace el curso de moto
   const vale = ci(4776209)
   if (!existing.has(vale) && cats['G1']) {
-    repo.packageAdd(vale, cats['G1'], 5, 'Curso de moto')
+    repo.packageAdd(vale, cats['G1'], 5, 'Curso de moto', 3000)
+    repo.permitSave(vale, cats['G1'], addDays(today, -40), null)
     for (let k = 1; k <= 2; k++) {
       const lid = repo.lessonSave({
         studentCi: vale,

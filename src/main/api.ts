@@ -63,8 +63,11 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async studentDelete(ci) {
       repo.studentDelete(ci)
     },
-    async packageAdd(ci, categoryId, q, note) {
-      repo.packageAdd(ci, categoryId, q, note)
+    async packageAdd(ci, categoryId, q, note, price) {
+      repo.packageAdd(ci, categoryId, q, note, price ?? null)
+    },
+    async packageSetPrice(id, price) {
+      repo.packageSetPrice(id, price)
     },
     async packageDelete(id) {
       repo.packageDelete(id)
@@ -142,6 +145,47 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     },
     async appointmentMarkSent(id, kind) {
       repo.appointmentMarkSent(id, kind)
+    },
+
+    async paymentsList(ci) {
+      return repo.paymentsList(ci)
+    },
+    async paymentSave(p) {
+      repo.paymentSave(p)
+    },
+    async paymentDelete(id) {
+      repo.paymentDelete(id)
+    },
+    async debts() {
+      return repo.debts()
+    },
+    async permitsList(ci) {
+      return repo.permitsList(ci)
+    },
+    async permitSave(ci, categoryId, certDate, override) {
+      repo.permitSave(ci, categoryId, certDate, override)
+    },
+    async permitDelete(ci, categoryId) {
+      repo.permitDelete(ci, categoryId)
+    },
+    async permitAlerts() {
+      return repo.permitAlerts()
+    },
+    async permitWarning(ci, categoryId, date) {
+      return repo.permitWarning(ci, categoryId, date)
+    },
+    async studentMessage(kind, ci, ref) {
+      return repo.studentMessage(kind, ci, ref ?? '')
+    },
+    async studentSendWhatsApp(kind, ci, text, ref) {
+      const d = repo.studentGet(ci)
+      if (!d) return { ok: false, error: 'El alumno no existe.' }
+      const result = await whatsapp.send(d.student, text, repo.settingsGet())
+      if (result.ok) repo.studentMarkSent(ci, kind, ref ?? '')
+      return result
+    },
+    async studentMarkSent(kind, ci, ref) {
+      repo.studentMarkSent(ci, kind, ref ?? '')
     },
 
     async demoStatus() {

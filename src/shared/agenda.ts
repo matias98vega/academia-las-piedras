@@ -121,3 +121,13 @@ export function nextOpenDay(today: string, hours: WorkDay[]): string {
   }
   return addDays(today, 1)
 }
+
+/** Días entre dos fechas ISO (b - a). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((isoToDate(b).getTime() - isoToDate(a).getTime()) / 86_400_000)
+}
+
+/** Vencimiento del permiso: la fecha manual si hay, si no certificado + días de validez. */
+export function permitExpiry(certDate: string, override: string | null, validDays: number): string {
+  return override || addDays(certDate, validDays)
+}

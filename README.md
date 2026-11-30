@@ -20,6 +20,10 @@ App de escritorio para que la coordinadora de Academia Las Piedras (academia de 
 - Cursos por categoría: un mismo alumno puede hacer auto y moto, con clases contratadas, numeración y progreso separados.
 - Agenda: calendario mensual y vista del día con una columna por instructor para encontrar huecos. No deja superponer un instructor, un vehículo ni un alumno. Confirmación del turno y recordatorio del día anterior por WhatsApp.
 - Datos de prueba que se cargan y se quitan desde Configuración → Respaldos.
+- **Módulos** que se prenden y apagan desde Configuración → Módulos (los datos se conservan):
+  - **Agenda**.
+  - **Permisos de práctica**: vencimiento a 180 días del certificado médico (o fecha manual), avisos y mensaje por WhatsApp.
+  - **Pagos**: precio de cada contratación, pagos, saldo, lista de deudores y recordatorio por WhatsApp.
 - Modo claro, oscuro o según el sistema.
 
 ## Tecnología
@@ -66,6 +70,8 @@ npm run publicar:menor    # 0.1.0 → 0.2.0 (funciones nuevas)
 Eso sube el número de versión en `package.json` y lo empuja a GitHub. La acción **Publicar versión** ve que esa versión todavía no tiene Release, arma el instalador en Windows y la publica. La app instalada la detecta y muestra el botón **Actualizar**.
 
 ## Cómo extender
+
+- **Un módulo nuevo:** sumar su id a `MODULE_IDS` y su descripción a `MODULE_INFO` (`src/shared/types.ts`), crear su carpeta en `src/renderer/src/modules/` con una definición `AppModule` (entradas del menú, pantallas, secciones de configuración, tarjetas de la ficha y tipos de plantilla) y agregarla a `MODULES` en `modules/index.ts`. Los componentes que solo necesitan saber si un módulo está prendido usan `useModuleEnabled` de `modules/enabled.ts`.
 
 - **Un ítem, instructor, tipo de clase o categoría nuevos:** desde la app, en Configuración. No hace falta tocar código.
 - **Una lista configurable nueva:** agregarla a `CATALOG_KINDS` en `src/shared/types.ts` y crear su tabla con una migración nueva.

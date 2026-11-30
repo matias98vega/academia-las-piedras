@@ -11,7 +11,7 @@ import { LessonFormPage } from '@/pages/lesson-form'
 import { SendPage } from '@/pages/send'
 import { PendingPage } from '@/pages/pending'
 import { SettingsPage } from '@/pages/settings'
-import { AgendaPage } from '@/pages/agenda'
+import { useModules } from '@/modules'
 
 function ThemedToaster() {
   const { settings } = useApp()
@@ -20,6 +20,7 @@ function ThemedToaster() {
 
 function App() {
   const { ready } = useApp()
+  const modules = useModules()
   if (!ready) return null
   return (
     <HashRouter>
@@ -31,7 +32,9 @@ function App() {
           <Route path="clases/:id/editar" element={<LessonFormPage />} />
           <Route path="clases/:id/enviar" element={<SendPage />} />
           <Route path="envios" element={<PendingPage />} />
-          <Route path="agenda" element={<AgendaPage />} />
+          {modules.flatMap((m) => m.routes ?? []).map((r) => (
+            <Route key={r.path} path={r.path} element={r.element} />
+          ))}
           <Route path="configuracion" element={<SettingsPage />} />
         </Route>
       </Routes>

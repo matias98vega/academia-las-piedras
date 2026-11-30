@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ChevronRightIcon, CopyIcon } from 'lucide-react'
+import { AlertTriangleIcon, ChevronRightIcon, CopyIcon } from 'lucide-react'
+import { useModuleEnabled } from '@/modules/enabled'
 import type { Lesson, StudentDetail } from '@shared/types'
 import { formatScore, parseNumber, scoreOptions, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
@@ -110,6 +111,12 @@ export function LessonFormPage() {
   const hoursError = !(hoursValue > 0) || hoursValue > 12 ? 'Entre 0,5 y 12' : undefined
   const dateError = !date ? 'Falta la fecha' : undefined
   const categoryError = !categoryId ? 'Elegí la categoría' : undefined
+  const permitsOn = useModuleEnabled('permits')
+  const [permitWarning, setPermitWarning] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (!permitsOn || !detail || !categoryId || !date) return setPermitWarning(null)
+    void api.permitWarning(detail.student.ci, Number(categoryId), date).then(setPermitWarning)
+  }, [permitsOn, detail, categoryId, date])
   const formInvalid = !!(numberError || hoursError || dateError || categoryError)
   const missing = items.filter((i) => scores[i.id] === undefined).length
 
@@ -247,6 +254,12 @@ export function LessonFormPage() {
           </Field>
         </CardContent>
       </Card>
+
+      {permitWarning && (
+        <div className="flex animate-fade items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+          <AlertTriangleIcon className="size-4 shrink-0" /> {permitWarning} Para esa fecha ya no estaba vigente.
+        </div>
+      )}
 
       <Card>
         <CardHeader>

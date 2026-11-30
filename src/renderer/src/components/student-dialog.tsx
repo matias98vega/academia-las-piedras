@@ -1,12 +1,14 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import type { Student } from '@shared/types'
-import { formatCi, normalizePhone, validateCi, validatePhone } from '@shared/format'
+import { formatCi, normalizePhone, parseNumber, validateCi, validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Button } from '@/components/ui/button'
 import { CiInput, NameInput, NumberInput, PhoneInput } from '@/components/inputs'
+import { DatePicker } from '@/components/date-picker'
+import { useModuleEnabled } from '@/modules/enabled'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -31,6 +33,10 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   const [notes, setNotes] = React.useState('')
   const [active, setActive] = React.useState(true)
   const [classes, setClasses] = React.useState('')
+  const [price, setPrice] = React.useState('')
+  const [certDate, setCertDate] = React.useState('')
+  const paymentsOn = useModuleEnabled('payments')
+  const permitsOn = useModuleEnabled('permits')
   const [saving, setSaving] = React.useState(false)
   const [touched, setTouched] = React.useState<Record<string, boolean>>({})
   const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }))
@@ -46,6 +52,8 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
     setNotes(student?.notes ?? '')
     setActive(student?.active ?? true)
     setClasses(String(settings.defaultContractedClasses))
+    setPrice(settings.classPrice ? String(settings.classPrice * settings.defaultContractedClasses) : '')
+    setCertDate('')
     setTouched({})
   }, [open, student, catalogs.categories, settings.defaultContractedClasses])
 
@@ -74,7 +82,9 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
           email: student?.email ?? '',
           notes,
           active,
-          initialClasses: editing ? undefined : Number(classes) || 0
+          initialClasses: editing ? undefined : Number(classes) || 0,
+          initialPrice: !editing && paymentsOn ? parseNumber(price) || null : null,
+          certDate: !editing && permitsOn && certDate ? certDate : null
         },
         student?.ci
       )
@@ -143,7 +153,24 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             </Field>
             {!editing && (
               <Field label="Clases contratadas" htmlFor="cl" hint="Después se pueden sumar más">
-                <NumberInput id="cl" value={classes} onValueChange={(v) => setClasses(v.slice(0, 3))} />
+                <NumberInput
+                  id="cl"
+                  value={classes}
+                  onValueChange={(v) => {
+                    setClasses(v.slice(0, 3))
+                    if (settings.classPrice) setPrice(String(settings.classPrice * (Number(v.slice(0, 3)) || 0)))
+                  }}
+                />
+              </Field>
+            )}
+            {!editing && paymentsOn && (
+              <Field label={`Precio de esas clases (${settings.currency})`} htmlFor="pr" hint="Opcional. Es lo que el alumno va a deber.">
+                <NumberInput id="pr" decimals value={price} onValueChange={(v) => setPrice(v.slice(0, 10))} />
+              </Field>
+            )}
+            {!editing && permitsOn && (
+              <Field label="Certificación médica" hint="Fecha que figura en el permiso de práctica (opcional)">
+                <DatePicker value={certDate} onChange={setCertDate} placeholder="Sin cargar" />
               </Field>
             )}
             <Field label="Notas internas" className="col-span-2" hint="No se envían al alumno">
