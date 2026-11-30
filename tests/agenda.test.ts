@@ -13,7 +13,7 @@ const student = (ci: string, over: Partial<StudentSummary> = {}): StudentSummary
   active: true,
   createdAt: '2026-11-01T10:00:00.000Z',
   categoryName: 'A',
-  courses: [{ categoryId: 1, categoryName: 'A', contracted: 10, done: 3 }],
+  courses: [{ categoryId: 1, categoryName: 'A', contracted: 10, done: 3, missed: 0 }],
   charged: 0,
   paid: 0,
   permitExpires: null,
@@ -23,6 +23,7 @@ const student = (ci: string, over: Partial<StudentSummary> = {}): StudentSummary
   lastLessonType: null,
   pendingSend: false,
   lastSendAt: null,
+  noShows: 0,
   ...over
 })
 
@@ -35,7 +36,7 @@ describe('alumnos sin próxima clase', () => {
         student('1', { lastLessonDate: '2026-11-25' }),
         student('2', { lastLessonDate: '2026-11-10' }),
         student('3'), // tiene turno: no aparece
-        student('4', { courses: [{ categoryId: 1, categoryName: 'A', contracted: 10, done: 10 }] }), // ya usó todas
+        student('4', { courses: [{ categoryId: 1, categoryName: 'A', contracted: 10, done: 10, missed: 0 }] }), // ya usó todas
         student('5', { active: false }), // finalizado
         student('6', { lastLessonDate: null }) // nunca vino: cuenta desde el alta
       ],
@@ -48,7 +49,7 @@ describe('alumnos sin próxima clase', () => {
   })
 
   it('separa por categoría: un turno de moto no cubre el curso de auto', () => {
-    const s = student('7', { courses: [{ categoryId: 1, categoryName: 'A', contracted: 10, done: 2 }, { categoryId: 2, categoryName: 'G1', contracted: 5, done: 1 }] })
+    const s = student('7', { courses: [{ categoryId: 1, categoryName: 'A', contracted: 10, done: 2, missed: 0 }, { categoryId: 2, categoryName: 'G1', contracted: 5, done: 1, missed: 0 }] })
     const list = studentsWithoutNextClass([s], [turno('7', '2026-12-01', { categoryId: 2 })], '2026-11-30')
     expect(list.map((r) => r.course.categoryName)).toEqual(['A'])
   })

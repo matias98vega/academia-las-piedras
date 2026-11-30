@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { AwardIcon, BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XCircleIcon } from 'lucide-react'
+import { AwardIcon, BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, UserXIcon, XCircleIcon } from 'lucide-react'
 import type { Appointment } from '@shared/types'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import { endTime, longDayLabel } from '@shared/agenda'
@@ -27,6 +27,7 @@ import {
 
 export function StatusBadge({ a }: { a: Appointment }) {
   if (a.status === 'cancelled') return <Badge variant="secondary">Cancelado</Badge>
+  if (a.status === 'no_show') return <Badge variant="destructive">No vino</Badge>
   if (a.kind === 'exam' && a.examResult === 'passed') return <Badge variant="success">Aprobó</Badge>
   if (a.kind === 'exam' && a.examResult === 'failed') return <Badge variant="destructive">No aprobó</Badge>
   if (a.kind === 'exam' && a.date < todayIso()) return <Badge variant="warning">Falta el resultado</Badge>
@@ -59,6 +60,7 @@ export function AppointmentDetails({
   onEdit,
   onMessage,
   onExamResult,
+  onNoShow,
   onChanged
 }: {
   appointment: Appointment | null
@@ -66,6 +68,7 @@ export function AppointmentDetails({
   onEdit: (a: Appointment) => void
   onMessage: (a: Appointment, kind: 'appointment' | 'reminder') => void
   onExamResult: (a: Appointment) => void
+  onNoShow: (a: Appointment) => void
   onChanged: () => void
 }) {
   const navigate = useNavigate()
@@ -77,7 +80,7 @@ export function AppointmentDetails({
     if (!a) return
     try {
       await api.appointmentSetStatus(a.id, status)
-      toast.success(status === 'cancelled' ? 'Turno cancelado' : 'Turno reactivado')
+      toast.success(status === 'cancelled' ? 'Turno cancelado' : a.status === 'no_show' ? 'Se quitó la falta' : 'Turno reactivado')
       bump()
       onChanged()
       onOpenChange(false)
@@ -119,7 +122,8 @@ export function AppointmentDetails({
                 <Row label="Celular">{a.studentPhone ? formatPhone(a.studentPhone, settings.countryCode) : <span className="text-warning">Sin celular</span>}</Row>
                 <Row label="Categoría">{a.categoryName ?? '—'}</Row>
                 {a.kind === 'exam' && <Row label="Prueba">{a.examMode ? EXAM_MODE_LABELS[a.examMode] : '—'}</Row>}
-                {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && <Row label="Resultado">{examResultLabel(a)}</Row>}
+                {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && a.status !== 'no_show' && <Row label="Resultado">{examResultLabel(a)}</Row>}
+                {a.status === 'no_show' && <Row label="Falta">{a.noShowCharged ? 'No vino · se descontó la clase' : 'No vino · no se descontó la clase'}</Row>}
                 <Row label={a.kind === 'exam' ? 'Lo acompaña' : 'Instructor'}>{a.instructorName ?? 'Sin asignar'}</Row>
                 <Row label="Vehículo">{a.vehicleName ?? 'Sin vehículo'}</Row>
                 {a.kind !== 'exam' && <Row label="Tipo">{a.classTypeName ?? '—'}</Row>}
@@ -146,7 +150,7 @@ export function AppointmentDetails({
                   )}
                 </div>
               )}
-              {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && (
+              {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && a.status !== 'no_show' && (
                 <Button variant={a.examResult ? 'outline' : 'default'} onClick={() => onExamResult(a)}>
                   <AwardIcon /> {a.examResult ? 'Cambiar el resultado' : 'Cargar el resultado'}
                 </Button>
@@ -166,9 +170,19 @@ export function AppointmentDetails({
                       <XCircleIcon /> Cancelar turno
                     </Button>
                   )}
+                  {a.status === 'scheduled' && isPastOrToday && (
+                    <Button variant="ghost" size="sm" onClick={() => onNoShow(a)}>
+                      <UserXIcon /> No vino
+                    </Button>
+                  )}
                   {a.status === 'cancelled' && (
                     <Button variant="ghost" size="sm" onClick={() => setStatus('scheduled')}>
                       <RotateCcwIcon /> Reactivar
+                    </Button>
+                  )}
+                  {a.status === 'no_show' && (
+                    <Button variant="ghost" size="sm" onClick={() => setStatus('scheduled')}>
+                      <RotateCcwIcon /> Quitar la falta
                     </Button>
                   )}
                 </div>

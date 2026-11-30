@@ -58,6 +58,8 @@ export interface Settings {
   showCopyButton: boolean // botón "Copiar texto" junto a "Abrir chat de WhatsApp"
   /** Si el comentario del instructor va en el resumen al alumno. Apagado = queda para uso interno. */
   shareInstructorComment: boolean
+  /** Al marcar que un alumno no vino, si por defecto se le descuenta la clase. */
+  noShowChargesClass: boolean
   modules: Record<ModuleId, boolean>
   permitDays: number // validez del permiso desde el certificado médico
   permitWarnDays: number // avisar cuando falten estos días
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agendaStep: 30,
   showCopyButton: false,
   shareInstructorComment: false,
+  noShowChargesClass: false,
   modules: { agenda: true, permits: true, payments: true },
   permitDays: 180,
   permitWarnDays: 20,
@@ -127,6 +130,8 @@ export interface Course {
   categoryName: string
   contracted: number
   done: number
+  /** Faltas que descontaron clase (ya están sumadas en done). */
+  missed: number
 }
 
 export interface StudentSummary extends Student {
@@ -143,6 +148,8 @@ export interface StudentSummary extends Student {
   lastLessonType: string | null
   pendingSend: boolean
   lastSendAt: string | null
+  /** Faltas (turnos marcados como "no vino"). */
+  noShows: number
 }
 
 export interface ClassPackage {
@@ -220,6 +227,8 @@ export interface StudentDetail {
   courses: Course[]
   classesContracted: number
   lessons: Lesson[] // ordenadas por número de clase
+  /** Faltas (turnos marcados como "no vino"). */
+  noShows: number
 }
 
 export type TemplateKind = 'lesson' | 'appointment' | 'exam' | 'reminder' | 'payment' | 'permit' | 'exam_passed'
@@ -276,7 +285,8 @@ export interface Template {
   builtin: boolean
 }
 
-export type AppointmentStatus = 'scheduled' | 'done' | 'cancelled'
+/** no_show = el alumno no vino (falta). */
+export type AppointmentStatus = 'scheduled' | 'done' | 'cancelled' | 'no_show'
 
 /** class = clase de manejo; exam = prueba para la licencia. */
 export type AppointmentKind = 'class' | 'exam'
@@ -339,6 +349,8 @@ export interface Appointment {
   examFailedPart: ExamFailedPart | null
   /** Solo pruebas aprobadas: cuándo se le mandó la felicitación. */
   congratsSentAt: string | null
+  /** Solo faltas: si la falta descontó una de las clases contratadas. */
+  noShowCharged: boolean
 }
 
 export interface AppointmentInput {

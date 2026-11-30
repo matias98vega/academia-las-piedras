@@ -84,6 +84,8 @@ export interface Api {
   appointmentMessage(id: number, kind: 'appointment' | 'reminder', templateId?: number): Promise<string>
   appointmentSendWhatsApp(id: number, kind: 'appointment' | 'reminder', text: string): Promise<ChannelResult>
   appointmentMarkSent(id: number, kind: 'appointment' | 'reminder'): Promise<void>
+  /** "No vino": charge = descuenta una clase contratada. Se revierte con appointmentSetStatus(id, 'scheduled'). */
+  appointmentMarkNoShow(id: number, charge: boolean): Promise<Appointment>
   /** Resultado de una prueba; null lo borra. finish = marcar al alumno como finalizado. */
   examSetResult(id: number, result: ExamResult | null, failedPart?: ExamFailedPart | null, finish?: boolean): Promise<Appointment>
   examStats(from: string, to: string): Promise<{ passed: number; failed: number }>
@@ -164,6 +166,7 @@ export const API_METHODS: ApiMethod[] = [
   'appointmentMessage',
   'appointmentSendWhatsApp',
   'appointmentMarkSent',
+  'appointmentMarkNoShow',
   'examSetResult',
   'examStats',
   'packageSetPrice',

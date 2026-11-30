@@ -356,8 +356,10 @@ export function StudentPage() {
   const lessons = course ? detail.lessons.filter((l) => (l.categoryId ?? 0) === course.categoryId) : detail.lessons
   const contracted = course?.contracted ?? 0
   const done = lessons.length
+  // faltas que descontaron clase: no son clases hechas, pero sí usan una de las contratadas
+  const missed = course?.missed ?? 0
   const last = [...lessons].sort((a, b) => b.date.localeCompare(a.date) || b.number - a.number)[0]
-  const remaining = contracted - done
+  const remaining = contracted - done - missed
   const catParam = course?.categoryId ? `?cat=${course.categoryId}` : ''
 
   async function deleteLesson() {
@@ -411,6 +413,9 @@ export function StudentPage() {
           <span className="flex flex-wrap gap-x-5 gap-y-1">
             <span>CI {formatCi(student.ci)}</span>
             <span>{student.phone ? formatPhone(student.phone, settings.countryCode) : <span className="text-warning">Sin celular cargado</span>}</span>
+            {detail.noShows > 0 && (
+              <span className="text-destructive">{detail.noShows === 1 ? "1 falta" : `${detail.noShows} faltas`}</span>
+            )}
             {student.notes && <span className="italic">{student.notes}</span>}
           </span>
         }
@@ -488,7 +493,10 @@ export function StudentPage() {
             </CardAction>
           </CardHeader>
           <CardContent className="px-5">
-            <Progress value={contracted ? (done / contracted) * 100 : 0} />
+            <Progress value={contracted ? ((done + missed) / contracted) * 100 : 0} />
+            {missed > 0 && (
+              <p className="mt-2 text-xs text-muted-foreground">+ {missed === 1 ? "1 falta descontada" : `${missed} faltas descontadas`}</p>
+            )}
           </CardContent>
         </Card>
         <Card className="gap-1.5 py-5">

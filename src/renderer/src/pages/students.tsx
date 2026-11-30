@@ -198,6 +198,7 @@ export function StudentsPage() {
                       </Link>
                       {!s.active && <Badge variant="secondary">Finalizado</Badge>}
                       {permitsOn && s.active && s.permitExpires && <PermitBadge expires={s.permitExpires} showOk={false} />}
+                      {s.noShows > 0 && <Badge variant="secondary">{s.noShows === 1 ? "1 falta" : `${s.noShows} faltas`}</Badge>}
                     </div>
                   </TableCell>
                   <TableCell>

@@ -14,6 +14,7 @@ import {
   RotateCcwIcon,
   Trash2Icon,
   UserIcon,
+  UserXIcon,
   XCircleIcon
 } from 'lucide-react'
 import type { Appointment } from '@shared/types'
@@ -75,6 +76,11 @@ export function AppointmentContextMenu({ a, actions, children }: { a: Appointmen
                 <ClipboardPenIcon /> Cargar las notas
               </ContextMenuItem>
             )}
+            {a.date <= todayIso() && (
+              <ContextMenuItem onSelect={() => actions.markNoShow(a)}>
+                <UserXIcon /> No vino…
+              </ContextMenuItem>
+            )}
             <ContextMenuSeparator />
             <ContextMenuSub>
               <ContextMenuSubTrigger>
@@ -124,7 +130,7 @@ export function AppointmentContextMenu({ a, actions, children }: { a: Appointmen
             </ContextMenuItem>
           </>
         )}
-        {isExam && a.status !== 'cancelled' && a.date <= todayIso() && (
+        {isExam && a.status !== 'cancelled' && a.status !== 'no_show' && a.date <= todayIso() && (
           <ContextMenuItem onSelect={() => actions.examResult(a)}>
             <AwardIcon /> {a.examResult ? 'Cambiar el resultado…' : 'Cargar el resultado…'}
           </ContextMenuItem>
@@ -141,6 +147,11 @@ export function AppointmentContextMenu({ a, actions, children }: { a: Appointmen
         {a.status === 'cancelled' && (
           <ContextMenuItem onSelect={() => void actions.setStatus(a, 'scheduled')}>
             <RotateCcwIcon /> Reactivar turno
+          </ContextMenuItem>
+        )}
+        {a.status === 'no_show' && (
+          <ContextMenuItem onSelect={() => void actions.setStatus(a, 'scheduled')}>
+            <RotateCcwIcon /> Quitar la falta
           </ContextMenuItem>
         )}
         <ContextMenuItem variant="destructive" onSelect={() => actions.confirmDelete(a)}>

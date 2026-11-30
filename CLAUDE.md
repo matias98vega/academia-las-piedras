@@ -13,6 +13,7 @@ Toda la interfaz, los textos y los mensajes están en **español rioplatense** (
 - **Plantillas de mensaje** con `{variable}` y bloques opcionales `[[...]]` (se omiten si alguna variable de adentro está vacía). Tipos: lesson, appointment, exam, reminder, payment, permit, exam_passed.
 - **Módulos que se prenden y apagan** sin perder datos (Configuración → Módulos):
   - **Agenda**: clases y pruebas (teórico+práctico o solo práctico), una columna por instructor, vehículo según categoría, horarios por día, recordatorios de hoy y de mañana.
+    - **Faltas ("no vino")**: en un turno que ya pasó, "No vino…" (clic derecho o detalle) lo marca `no_show` y pregunta si descuenta la clase (`no_show_charged`; el valor de entrada está en Configuración → Agenda y horarios, `noShowChargesClass`). Las faltas descontadas suman en `Course.done` y se informan en `Course.missed`; las pruebas no descuentan. "Quitar la falta" lo vuelve a agendado. Contador de faltas en la ficha y en la lista de alumnos.
     - **Sin próxima clase**: tarjeta plegable en la Agenda con los alumnos activos que tienen clases contratadas sin usar y ningún turno agendado en esa categoría (`studentsWithoutNextClass` en `src/shared/agenda.ts`), con su teléfono y "Agendar".
     - **Resultado de la prueba**: en una prueba que ya pasó, "Cargar el resultado" (clic derecho, detalle, ficha o la tarjeta "Pruebas" de la Agenda). Aprobó: felicitación por WhatsApp (plantilla `exam_passed`) y opción de finalizar al alumno. No aprobó: se guarda qué parte (teórico/práctico/los dos) y **no se reagenda** (primero suele tomar más clases; se ofrece "Sumar clases"). La próxima prueba sale sola como "solo práctico" si el teórico ya lo aprobó (`nextExamMode`). La Agenda muestra el % de aprobados del año.
   - **Permisos**: vencimiento del permiso de práctica (certificado médico + 180 días, aviso 20 días antes).
@@ -45,7 +46,7 @@ tests/          vitest: repo.test.ts (base en memoria) y format.test.ts
 ## Convenciones
 
 - **Agregar un método de datos**: implementarlo en `Repo` (`src/main/repo.ts`), declararlo en la interfaz `Api` y en `API_METHODS` (`src/shared/api.ts`), conectarlo en `src/main/api.ts`. El renderer lo llama con `api.metodo(...)`.
-- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 8). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
+- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 9). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
 - **Módulos**: cada `AppModule` aporta entradas de menú (con badge), rutas, secciones de configuración, tarjetas en la ficha del alumno y tipos de plantilla. Para saber si está prendido: `useModuleEnabled` de `modules/enabled.ts` (está separado para evitar ciclos de import).
 - **Validaciones**: CI con pesos 2,9,8,7,6,3,4; celular uruguayo `09X XXX XXX`, se guarda con código `598`. Los inputs no aceptan letras donde no corresponde.
 - Estilo visual shadcn, transiciones suaves, nada de alerts del navegador (usar diálogos y toasts de sonner).

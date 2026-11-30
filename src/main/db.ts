@@ -240,6 +240,10 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
       ALTER TABLE templates ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0;
       UPDATE templates SET builtin = 1 WHERE id IN (SELECT MIN(id) FROM templates GROUP BY kind);
     `)
+  },
+  // v9: faltas ("no vino"): si la falta descontó una clase contratada
+  (db) => {
+    db.exec(`ALTER TABLE appointments ADD COLUMN no_show_charged INTEGER NOT NULL DEFAULT 0;`)
   }
 ]
 

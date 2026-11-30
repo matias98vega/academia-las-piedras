@@ -18,10 +18,12 @@ export function AgendaSettings() {
   const [hours, setHours] = React.useState<WorkDay[]>(settings.workingHours)
   const [duration, setDuration] = React.useState(String(settings.defaultDuration))
   const [step, setStep] = React.useState(String(settings.agendaStep))
+  const [noShowCharge, setNoShowCharge] = React.useState(settings.noShowChargesClass)
   React.useEffect(() => {
     setHours(settings.workingHours)
     setDuration(String(settings.defaultDuration))
     setStep(String(settings.agendaStep))
+    setNoShowCharge(settings.noShowChargesClass)
   }, [settings])
 
   const setDay = (i: number, patch: Partial<WorkDay>) => setHours((h) => h.map((d, j) => (j === i ? { ...d, ...patch } : d)))
@@ -29,7 +31,7 @@ export function AgendaSettings() {
 
   async function save() {
     if (badDay >= 0) return toast.error(`Revisá el horario del ${WEEKDAYS[badDay]}: la apertura tiene que ser antes del cierre.`)
-    await saveSettings({ workingHours: hours, defaultDuration: Number(duration), agendaStep: Number(step) })
+    await saveSettings({ workingHours: hours, defaultDuration: Number(duration), agendaStep: Number(step), noShowChargesClass: noShowCharge })
     toast.success('Horarios guardados')
   }
 
@@ -90,6 +92,16 @@ export function AgendaSettings() {
                 ))}
               </SelectContent>
             </Select>
+          </Field>
+          <Field
+            label="Cuando un alumno no viene"
+            className="col-span-2"
+            hint="Es lo que viene marcado al registrar una falta; en cada caso se puede cambiar. Las pruebas nunca descuentan clases."
+          >
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={noShowCharge} onCheckedChange={setNoShowCharge} />
+              {noShowCharge ? 'Se descuenta la clase (cuenta como una de las contratadas)' : 'No se descuenta la clase'}
+            </label>
           </Field>
         </CardContent>
       </Card>

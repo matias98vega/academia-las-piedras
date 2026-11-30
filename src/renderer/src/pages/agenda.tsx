@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, ChevronDownIcon, PlusIcon, UserRoundSearchIcon, XIcon } from 'lucide-react'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, ChevronDownIcon, PlusIcon, UserRoundSearchIcon, UserXIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment } from '@shared/types'
 import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
@@ -42,7 +42,10 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
       style={{ top, height }}
       className={cn(
         'absolute inset-x-1 flex animate-fade flex-col overflow-hidden rounded-md border px-2 py-1 text-left text-xs shadow-xs transition-[transform,box-shadow] hover:z-10 hover:shadow-md',
-        a.kind === 'exam'
+        a.status === 'no_show'
+          ? // falta: tenue y en rojo, para que se note que el turno no se aprovechó
+            'border-destructive/30 bg-destructive/5 text-muted-foreground hover:bg-destructive/10'
+          : a.kind === 'exam'
           ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 dark:border-amber-400/30 dark:bg-amber-400/10 dark:hover:bg-amber-400/15'
           : a.status === 'done'
             ? 'border-success/30 bg-success/10'
@@ -52,6 +55,11 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
       <span className={cn('flex items-center gap-1 font-medium', compact && 'truncate')}>
         {a.status === 'done' && a.examResult !== 'failed' && <CheckIcon className="size-3 shrink-0 text-success" />}
         {a.examResult === 'failed' && <XIcon className="size-3 shrink-0 text-destructive" aria-label="No aprobó" />}
+        {a.status === 'no_show' && (
+          <Hint label={a.noShowCharged ? 'No vino · se descontó la clase' : 'No vino'}>
+            <UserXIcon className="size-3 shrink-0 text-destructive" aria-label="No vino" />
+          </Hint>
+        )}
         {a.kind === 'exam' && <ClipboardCheckIcon className="size-3 shrink-0 text-amber-700 dark:text-amber-300" />}
         <span className="truncate">{a.studentName}</span>
         {a.status === 'scheduled' && !a.confirmationSentAt && (

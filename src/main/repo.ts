@@ -207,7 +207,8 @@ export class Repo {
         (SELECT COUNT(*) FROM lessons l WHERE l.student_ci = s.ci AND NOT EXISTS (SELECT 1 FROM sends x WHERE x.lesson_id = l.id)) AS pending,
         (SELECT MAX(x.sent_at) FROM sends x JOIN lessons l ON l.id = x.lesson_id WHERE l.student_ci = s.ci) AS last_send,
         (SELECT COALESCE(SUM(price), 0) FROM class_packages p WHERE p.student_ci = s.ci) AS charged,
-        (SELECT COALESCE(SUM(amount), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid
+        (SELECT COALESCE(SUM(amount), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid,
+        (SELECT COUNT(*) FROM appointments a WHERE a.student_ci = s.ci AND a.status = 'no_show') AS no_shows
       FROM students s LEFT JOIN categories c ON c.id = s.category_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY s.active DESC, last_date IS NULL, last_date DESC, s.last_name, s.first_name`
@@ -225,7 +226,8 @@ export class Repo {
       lastLessonDate: (r.last_date as string) ?? null,
       lastLessonType: (r.last_type as string) ?? null,
       pendingSend: Number(r.pending) > 0,
-      lastSendAt: (r.last_send as string) ?? null
+      lastSendAt: (r.last_send as string) ?? null,
+      noShows: Number(r.no_shows ?? 0)
     }))
   }
 
@@ -250,13 +252,16 @@ export class Repo {
   private coursesByStudent(onlyCi?: string): Map<string, Course[]> {
     const filter = onlyCi ? 'WHERE x.student_ci = ?' : ''
     const params = onlyCi ? [onlyCi] : []
-    const rows = this.s.all<{ ci: string; cat: number | null; name: string | null; sort: number | null; contracted: number; done: number }>(
+    // las faltas que "descuentan clase" cuentan como una clase usada (done) y se informan aparte (missed)
+    const rows = this.s.all<{ ci: string; cat: number | null; name: string | null; sort: number | null; contracted: number; done: number; missed: number }>(
       `SELECT x.student_ci AS ci, x.category_id AS cat, c.name AS name, c.sort AS sort,
-              SUM(x.contracted) AS contracted, SUM(x.done) AS done
+              SUM(x.contracted) AS contracted, SUM(x.done) AS done, SUM(x.missed) AS missed
        FROM (
-         SELECT student_ci, category_id, quantity AS contracted, 0 AS done FROM class_packages
+         SELECT student_ci, category_id, quantity AS contracted, 0 AS done, 0 AS missed FROM class_packages
          UNION ALL
-         SELECT student_ci, category_id, 0, 1 FROM lessons
+         SELECT student_ci, category_id, 0, 1, 0 FROM lessons
+         UNION ALL
+         SELECT student_ci, category_id, 0, 1, 1 FROM appointments WHERE status = 'no_show' AND no_show_charged = 1
        ) x LEFT JOIN categories c ON c.id = x.category_id
        ${filter}
        GROUP BY x.student_ci, x.category_id
@@ -266,7 +271,13 @@ export class Repo {
     const map = new Map<string, Course[]>()
     for (const r of rows) {
       const list = map.get(r.ci) ?? []
-      list.push({ categoryId: r.cat === null ? 0 : Number(r.cat), categoryName: r.name ?? 'Sin categoría', contracted: Number(r.contracted), done: Number(r.done) })
+      list.push({
+        categoryId: r.cat === null ? 0 : Number(r.cat),
+        categoryName: r.name ?? 'Sin categoría',
+        contracted: Number(r.contracted),
+        done: Number(r.done),
+        missed: Number(r.missed)
+      })
       map.set(r.ci, list)
     }
     return map
@@ -298,7 +309,8 @@ export class Repo {
       packages,
       courses: this.coursesByStudent(ci).get(ci) ?? [],
       classesContracted: packages.reduce((a, p) => a + p.quantity, 0),
-      lessons: lessonIds.map((l) => this.lessonGet(Number(l.id))!)
+      lessons: lessonIds.map((l) => this.lessonGet(Number(l.id))!),
+      noShows: Number(this.s.get<{ n: number }>("SELECT COUNT(*) AS n FROM appointments WHERE student_ci = ? AND status = 'no_show'", [ci])?.n ?? 0)
     }
   }
 
@@ -627,7 +639,8 @@ export class Repo {
       reminderSentAt: (r.reminder_at as string) ?? null,
       examResult: (r.exam_result as Appointment['examResult']) ?? null,
       examFailedPart: (r.exam_failed_part as Appointment['examFailedPart']) ?? null,
-      congratsSentAt: (r.congrats_at as string) ?? null
+      congratsSentAt: (r.congrats_at as string) ?? null,
+      noShowCharged: !!r.no_show_charged
     }
   }
 
@@ -700,7 +713,7 @@ export class Repo {
   }
 
   appointmentSetStatus(id: number, status: AppointmentStatus, lessonId?: number | null): void {
-    if (!['scheduled', 'done', 'cancelled'].includes(status)) throw new Error('Estado inválido.')
+    if (!['scheduled', 'done', 'cancelled'].includes(status)) throw new Error('Estado inválido.') // la falta va por appointmentMarkNoShow
     const current = this.appointmentGet(id)
     if (!current) throw new Error('El turno no existe.')
     if (status === 'scheduled' && current.status === 'cancelled') {
@@ -708,9 +721,31 @@ export class Repo {
       const msgs = conflictMessages(findConflicts(this.appointmentsList({ from: current.date, to: current.date }), current))
       if (msgs.length) throw new Error(msgs.join(' '))
     }
+    // si deja de ser una falta (ej. "Quitar la falta"), ya no descuenta clase
     this.s.transaction(() =>
-      this.s.run('UPDATE appointments SET status = ?, lesson_id = COALESCE(?, lesson_id), updated_at = ? WHERE id = ?', [status, lessonId ?? null, now(), id])
+      this.s.run('UPDATE appointments SET status = ?, lesson_id = COALESCE(?, lesson_id), no_show_charged = 0, updated_at = ? WHERE id = ?', [
+        status,
+        lessonId ?? null,
+        now(),
+        id
+      ])
     )
+  }
+
+  /**
+   * Marca que el alumno no vino a un turno que ya pasó (o es hoy). `charge` = la falta descuenta
+   * una de las clases contratadas de esa categoría (no aplica a pruebas ni a turnos sin categoría).
+   */
+  appointmentMarkNoShow(id: number, charge: boolean, today = dateToIso(new Date())): Appointment {
+    const a = this.appointmentGet(id)
+    if (!a) throw new Error('El turno no existe.')
+    if (a.status !== 'scheduled') throw new Error('Solo se puede marcar la falta en un turno agendado.')
+    if (a.date > today) throw new Error('El turno todavía no pasó.')
+    const charged = charge && a.kind === 'class' && a.categoryId !== null
+    this.s.transaction(() =>
+      this.s.run("UPDATE appointments SET status = 'no_show', no_show_charged = ?, updated_at = ? WHERE id = ?", [charged ? 1 : 0, now(), id])
+    )
+    return this.appointmentGet(id)!
   }
 
   /**

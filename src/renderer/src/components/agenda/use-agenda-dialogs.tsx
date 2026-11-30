@@ -20,6 +20,7 @@ import { AppointmentDialog, type AppointmentDraft } from './appointment-dialog'
 import { AppointmentDetails } from './appointment-details'
 import { MessageDialog, type AppointmentMessageKind } from './message-dialog'
 import { ExamResultDialog } from './exam-result-dialog'
+import { NoShowDialog } from './no-show-dialog'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import { useNavigate } from 'react-router-dom'
 
@@ -34,6 +35,8 @@ export interface AgendaActions {
   confirmDelete: (a: Appointment) => void
   /** Cargar (o cambiar) si aprobó la prueba. */
   examResult: (a: Appointment) => void
+  /** "No vino": registrar la falta. */
+  markNoShow: (a: Appointment) => void
 }
 
 /** Agrupa los diálogos y acciones de la agenda (nuevo/editar turno, detalle, WhatsApp, cancelar, eliminar). */
@@ -46,6 +49,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
   const [toDelete, setToDelete] = React.useState<Appointment | null>(null)
   const deleting = useSticky(toDelete) // para que el título no desaparezca mientras se cierra
   const [resultFor, setResultFor] = React.useState<Appointment | null>(null)
+  const [noShowFor, setNoShowFor] = React.useState<Appointment | null>(null)
   const [congrats, setCongrats] = React.useState<StudentMessageTarget | null>(null)
   const navigate = useNavigate()
 
@@ -69,7 +73,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
     setStatus: async (a, status) => {
       try {
         await api.appointmentSetStatus(a.id, status)
-        toast.success(status === 'cancelled' ? 'Turno cancelado' : 'Turno reactivado')
+        toast.success(status === 'cancelled' ? 'Turno cancelado' : a.status === 'no_show' ? 'Se quitó la falta' : 'Turno reactivado')
         changed()
       } catch (e) {
         toast.error(errorMessage(e))
@@ -99,6 +103,10 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
       }
     },
     confirmDelete: (a) => setToDelete(a),
+    markNoShow: (a) => {
+      setDetail(null)
+      setNoShowFor(a)
+    },
     examResult: (a) => {
       setDetail(null)
       setResultFor(a)
@@ -125,8 +133,10 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
           setMsg({ a, kind })
         }}
         onExamResult={actions.examResult}
+        onNoShow={actions.markNoShow}
         onChanged={onChanged}
       />
+      <NoShowDialog appointment={noShowFor} onOpenChange={(o) => !o && setNoShowFor(null)} onSaved={changed} />
       <ExamResultDialog
         appointment={resultFor}
         onOpenChange={(o) => !o && setResultFor(null)}

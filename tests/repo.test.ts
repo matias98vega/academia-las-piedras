@@ -175,7 +175,7 @@ describe('actualización de una base existente', () => {
     fs.writeFileSync(f, Buffer.from(db.export()))
     const migrated = new Repo(await Store.open(f, wasm))
     const d = migrated.studentGet('45123370')!
-    expect(d.courses).toEqual([{ categoryId: 3, categoryName: 'G1', contracted: 10, done: 1 }])
+    expect(d.courses).toEqual([{ categoryId: 3, categoryName: 'G1', contracted: 10, done: 1, missed: 0 }])
     expect(d.lessons[0].categoryName).toBe('G1')
     expect(migrated.catalogList('vehicles').map((v) => v.name)).toEqual(['Auto', 'Moto'])
     expect(migrated.templatesList('reminder')).toHaveLength(1)
@@ -242,6 +242,32 @@ describe('pruebas y vehículos', () => {
 
     // borrar el resultado lo vuelve a agendado
     expect(repo.examSetResult(second.id, null).status).toBe('scheduled')
+  })
+
+  it('faltas: "no vino" cuenta por alumno y, si se elige, descuenta una clase', () => {
+    addStudent()
+    const turno = (date: string, start: string) =>
+      repo.appointmentSave({ studentCi: '45123370', date, start, duration: 60, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: 1, notes: '' })
+    const course = () => repo.studentGet('45123370')!.courses.find((c) => c.categoryId === 1)!
+    const summary = () => repo.studentsList({}).find((s) => s.ci === '45123370')!
+    expect(course()).toMatchObject({ contracted: 10, done: 0, missed: 0 })
+
+    const futuro = turno('2026-12-05', '09:00')
+    expect(() => repo.appointmentMarkNoShow(futuro.id, true, '2026-12-01')).toThrow() // todavía no pasó
+
+    const sinDescontar = repo.appointmentMarkNoShow(turno('2026-11-20', '09:00').id, false, '2026-12-01')
+    expect(sinDescontar.status).toBe('no_show')
+    expect(course()).toMatchObject({ done: 0, missed: 0 })
+
+    const descontada = repo.appointmentMarkNoShow(turno('2026-11-22', '09:00').id, true, '2026-12-01')
+    expect(descontada.noShowCharged).toBe(true)
+    expect(course()).toMatchObject({ done: 1, missed: 1 })
+    expect(summary().noShows).toBe(2)
+
+    // "Quitar la falta": vuelve a agendado y ya no descuenta
+    repo.appointmentSetStatus(descontada.id, 'scheduled')
+    expect(course()).toMatchObject({ done: 0, missed: 0 })
+    expect(summary().noShows).toBe(1)
   })
 
   it('plantillas de fábrica: no se borran, se restablecen; las nuevas sí se borran', () => {
