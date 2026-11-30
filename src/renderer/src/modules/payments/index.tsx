@@ -33,19 +33,21 @@ function PaymentSettings() {
         <CardHeader>
           <CardTitle>Moneda</CardTitle>
         </CardHeader>
-        <CardContent className="flex items-end gap-4">
-          <Field label="Símbolo" htmlFor="cur" hint="$, US$, …" className="w-40">
-            <Input id="cur" value={currency} onChange={(e) => setCurrency(e.target.value.slice(0, 4))} />
+        <CardContent>
+          <Field label="Símbolo" htmlFor="cur" hint="$, US$, …">
+            <div className="flex gap-2">
+              <Input id="cur" className="w-40" value={currency} onChange={(e) => setCurrency(e.target.value.slice(0, 4))} />
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await saveSettings({ currency: currency.trim() || '$' })
+                  toast.success('Guardado')
+                }}
+              >
+                Guardar
+              </Button>
+            </div>
           </Field>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              await saveSettings({ currency: currency.trim() || '$' })
-              toast.success('Guardado')
-            }}
-          >
-            Guardar
-          </Button>
         </CardContent>
       </Card>
     </div>
