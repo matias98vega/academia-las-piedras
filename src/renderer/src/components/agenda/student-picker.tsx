@@ -5,6 +5,7 @@ import { formatCi } from '@shared/format'
 import { api } from '@/lib/api'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 /** Buscador de alumnos por cédula o nombre, para elegir uno. */
@@ -47,9 +48,11 @@ export function StudentPicker({
           </span>
           <span className="text-muted-foreground"> · CI {formatCi(value.ci)}</span>
         </span>
-        <Button type="button" variant="ghost" size="icon" className="size-6" aria-label="Cambiar alumno" onClick={() => onChange(null)}>
-          <XIcon className="size-3.5" />
-        </Button>
+        <Hint label="Elegir otro alumno">
+          <Button type="button" variant="ghost" size="icon" className="size-6" aria-label="Cambiar alumno" onClick={() => onChange(null)}>
+            <XIcon className="size-3.5" />
+          </Button>
+        </Hint>
       </div>
     )
   }

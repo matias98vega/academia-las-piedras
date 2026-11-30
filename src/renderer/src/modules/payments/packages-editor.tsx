@@ -8,6 +8,7 @@ import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
@@ -64,18 +65,20 @@ function Row({ pkg, onChanged }: { pkg: PricePackage; onChanged: () => void }) {
           <Switch checked={pkg.active} onCheckedChange={(v) => save({ active: v })} />
           {pkg.active ? 'Activo' : 'Inactivo'}
         </label>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Borrar ${pkg.name}`}
-          onClick={async () => {
-            await api.pricePackageDelete(pkg.id)
-            bump()
-            onChanged()
-          }}
-        >
-          <Trash2Icon />
-        </Button>
+        <Hint label="Borrar el paquete (lo ya vendido no cambia)">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Borrar ${pkg.name}`}
+            onClick={async () => {
+              await api.pricePackageDelete(pkg.id)
+              bump()
+              onChanged()
+            }}
+          >
+            <Trash2Icon />
+          </Button>
+        </Hint>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         Para:

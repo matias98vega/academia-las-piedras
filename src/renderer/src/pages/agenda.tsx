@@ -15,6 +15,7 @@ import { AppointmentContextMenu, NewAppointmentContextMenu } from '@/components/
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { CalendarSearchIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -52,7 +53,9 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
         {a.kind === 'exam' && <ClipboardCheckIcon className="size-3 shrink-0 text-amber-700 dark:text-amber-300" />}
         <span className="truncate">{a.studentName}</span>
         {a.status === 'scheduled' && !a.confirmationSentAt && (
-          <span className="ml-auto size-2 shrink-0 rounded-full bg-brand-orange" title="Sin confirmar" aria-label="Sin confirmar" />
+          <Hint label="Todavía no se le mandó la confirmación del turno">
+            <span className="ml-auto size-2 shrink-0 rounded-full bg-brand-orange" aria-label="Sin confirmar" />
+          </Hint>
         )}
       </span>
       {!compact && (
@@ -214,7 +217,11 @@ function Reminders({ date, today, onSend, version, actions }: { date: string; to
             <div className="flex animate-fade items-center gap-3 border-b py-2 text-sm last:border-0">
               <span className="w-11 text-muted-foreground">{a.start}</span>
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                {a.kind === 'exam' && <ClipboardCheckIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300" aria-label="Prueba" />}
+                {a.kind === 'exam' && (
+                  <Hint label="Prueba de manejo">
+                    <ClipboardCheckIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300" aria-label="Prueba" />
+                  </Hint>
+                )}
                 <span className="truncate">{a.studentName}</span>
               </span>
               {a.reminderSentAt ? (
@@ -224,9 +231,13 @@ function Reminders({ date, today, onSend, version, actions }: { date: string; to
               ) : passed(a) ? (
                 <span className="text-xs text-muted-foreground">Ya empezó</span>
               ) : (
-                <Button size="sm" variant="outline" disabled={!a.studentPhone} onClick={() => onSend(a)}>
-                  {a.studentPhone ? 'Enviar' : 'Sin celular'}
-                </Button>
+                <Hint label={a.studentPhone ? 'Mandarle el recordatorio del turno por WhatsApp' : 'No se puede: falta el celular del alumno'}>
+                  <span className="inline-flex">
+                    <Button size="sm" variant="outline" disabled={!a.studentPhone} onClick={() => onSend(a)}>
+                      {a.studentPhone ? 'Enviar' : 'Sin celular'}
+                    </Button>
+                  </span>
+                </Hint>
               )}
             </div>
             </AppointmentContextMenu>
@@ -349,12 +360,16 @@ export function AgendaPage() {
               <Button variant="outline" size="sm" onClick={() => select(today)} disabled={selected === today}>
                 Hoy
               </Button>
-              <Button variant="ghost" size="icon" className="size-8" onClick={() => select(addDays(selected, -1))} aria-label="Día anterior">
-                <ChevronLeftIcon />
-              </Button>
-              <Button variant="ghost" size="icon" className="size-8" onClick={() => select(addDays(selected, 1))} aria-label="Día siguiente">
-                <ChevronRightIcon />
-              </Button>
+              <Hint label="Día anterior">
+                <Button variant="ghost" size="icon" className="size-8" onClick={() => select(addDays(selected, -1))} aria-label="Día anterior">
+                  <ChevronLeftIcon />
+                </Button>
+              </Hint>
+              <Hint label="Día siguiente">
+                <Button variant="ghost" size="icon" className="size-8" onClick={() => select(addDays(selected, 1))} aria-label="Día siguiente">
+                  <ChevronRightIcon />
+                </Button>
+              </Hint>
             </div>
           </div>
           <div key={selected} className="animate-fade">

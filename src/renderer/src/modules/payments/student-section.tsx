@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import type { StudentSectionProps } from '../types'
@@ -71,22 +72,26 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
               <span className="w-28 font-medium">{money(p.amount)}</span>
               <span className="w-28 text-muted-foreground">{p.method}</span>
               <span className="flex-1 text-muted-foreground">{p.note}</span>
-              <Button variant="ghost" size="icon" className="size-7" aria-label="Editar pago" onClick={() => setTarget({ ci, name, balance, payment: p })}>
-                <PencilIcon />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label="Borrar pago"
-                onClick={async () => {
-                  await api.paymentDelete(p.id)
-                  bump()
-                  reload()
-                }}
-              >
-                <Trash2Icon />
-              </Button>
+              <Hint label="Editar pago">
+                <Button variant="ghost" size="icon" className="size-7" aria-label="Editar pago" onClick={() => setTarget({ ci, name, balance, payment: p })}>
+                  <PencilIcon />
+                </Button>
+              </Hint>
+              <Hint label="Borrar pago">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label="Borrar pago"
+                  onClick={async () => {
+                    await api.paymentDelete(p.id)
+                    bump()
+                    reload()
+                  }}
+                >
+                  <Trash2Icon />
+                </Button>
+              </Hint>
             </div>
           ))}
           {!payments.length && <p className="text-sm text-muted-foreground">Todavía no hay pagos registrados.</p>}

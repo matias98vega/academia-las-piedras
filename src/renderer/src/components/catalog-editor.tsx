@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
@@ -43,12 +44,16 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
     <div className={cn('flex flex-col gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
     <div className="flex items-center gap-2">
       <div className="flex flex-col">
-        <Button variant="ghost" size="icon" className="size-5" disabled={first} onClick={() => onMove(-1)} aria-label="Subir">
-          <ArrowUpIcon className="size-3.5" />
-        </Button>
-        <Button variant="ghost" size="icon" className="size-5" disabled={last} onClick={() => onMove(1)} aria-label="Bajar">
-          <ArrowDownIcon className="size-3.5" />
-        </Button>
+        <Hint label="Subir en la lista" side="left">
+          <Button variant="ghost" size="icon" className="size-5" disabled={first} onClick={() => onMove(-1)} aria-label="Subir">
+            <ArrowUpIcon className="size-3.5" />
+          </Button>
+        </Hint>
+        <Hint label="Bajar en la lista" side="left">
+          <Button variant="ghost" size="icon" className="size-5" disabled={last} onClick={() => onMove(1)} aria-label="Bajar">
+            <ArrowDownIcon className="size-3.5" />
+          </Button>
+        </Hint>
       </div>
       <Input
         className="flex-1"
@@ -61,9 +66,11 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
         <Switch checked={item.active} onCheckedChange={(v) => save({ active: v })} />
         {item.active ? 'Activo' : 'Inactivo'}
       </label>
-      <Button variant="ghost" size="icon" onClick={remove} aria-label={`Eliminar ${item.name}`}>
-        <Trash2Icon />
-      </Button>
+      <Hint label="Eliminar">
+        <Button variant="ghost" size="icon" onClick={remove} aria-label={`Eliminar ${item.name}`}>
+          <Trash2Icon />
+        </Button>
+      </Hint>
     </div>
     {kind === 'vehicles' && (
       <div className="flex flex-wrap items-center gap-1.5 pl-7 text-xs text-muted-foreground">

@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import type { StudentSectionProps } from '../types'
@@ -55,19 +56,21 @@ export function PermitSection({ detail, course }: StudentSectionProps) {
               {permit.expiresOverride && <span className="text-muted-foreground"> (fecha manual)</span>}
             </span>
             <PermitBadge expires={permit.expires} />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="ml-auto size-7"
-              aria-label="Quitar permiso"
-              onClick={async () => {
-                await api.permitDelete(ci, permit.categoryId)
-                bump()
-                reload()
-              }}
-            >
-              <Trash2Icon />
-            </Button>
+            <Hint label="Quitar permiso">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-auto size-7"
+                aria-label="Quitar permiso"
+                onClick={async () => {
+                  await api.permitDelete(ci, permit.categoryId)
+                  bump()
+                  reload()
+                }}
+              >
+                <Trash2Icon />
+              </Button>
+            </Hint>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">Sin permiso cargado. Cargá la fecha del certificado médico para que la app avise antes del vencimiento.</p>

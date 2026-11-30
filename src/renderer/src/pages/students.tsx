@@ -169,11 +169,17 @@ export function StudentsPage() {
             <TableRow>
               <SortableHead label="Cédula" sortKey="ci" sort={sort} onSort={toggleSort} className="pl-4" />
               <SortableHead label="Nombre" sortKey="name" sort={sort} onSort={toggleSort} />
-              <SortableHead label="Clases" sortKey="classes" sort={sort} onSort={toggleSort} />
+              <SortableHead label="Clases" sortKey="classes" sort={sort} onSort={toggleSort} hint="Clases hechas / contratadas, por categoría" />
               <SortableHead label="Última clase" sortKey="last" sort={sort} onSort={toggleSort} />
               <SortableHead label="WhatsApp" sortKey="phone" sort={sort} onSort={toggleSort} />
-              <SortableHead label="Notificación" sortKey="send" sort={sort} onSort={toggleSort} />
-              {paymentsOn && <SortableHead label="Debe" sortKey="balance" sort={sort} onSort={toggleSort} />}
+              <SortableHead
+                label="Notificación"
+                sortKey="send"
+                sort={sort}
+                onSort={toggleSort}
+                hint="Resumen de la última clase por WhatsApp: «Pendiente» si todavía no se mandó; si no, la fecha del último envío"
+              />
+              {paymentsOn && <SortableHead label="Debe" sortKey="balance" sort={sort} onSort={toggleSort} hint="Lo contratado menos lo pagado" />}
             </TableRow>
           </TableHeader>
           <TableBody>

@@ -9,6 +9,7 @@ import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { Hint, hintText } from '@/components/ui/tooltip'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -62,11 +63,19 @@ export function PaymentsPage() {
             <TableRow>
               <TableHead className="pl-4">Alumno</TableHead>
               <TableHead>Cédula</TableHead>
-              <TableHead className="text-right">Total</TableHead>
+              <TableHead className="text-right">
+                <Hint label="Lo que suman las clases contratadas">
+                  <span className={hintText}>Total</span>
+                </Hint>
+              </TableHead>
               <TableHead className="text-right">Pagado</TableHead>
               <TableHead className="text-right">Debe</TableHead>
               <TableHead>Último pago</TableHead>
-              <TableHead>Último aviso</TableHead>
+              <TableHead>
+                <Hint label="Último recordatorio de pago mandado por WhatsApp">
+                  <span className={hintText}>Último aviso</span>
+                </Hint>
+              </TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -84,12 +93,19 @@ export function PaymentsPage() {
                     <TableCell className="text-muted-foreground">{d.lastNoticeAt ? formatDate(d.lastNoticeAt.slice(0, 10)) : '—'}</TableCell>
                     <TableCell className="pr-4 text-right">
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="outline" disabled={!d.studentPhone} onClick={() => remind(d)}>
-                          <BellIcon /> Recordar
-                        </Button>
-                        <Button size="sm" onClick={() => pay(d)}>
-                          <PlusIcon /> Cobrar
-                        </Button>
+                        {/* el span deja ver el aviso aunque el botón esté desactivado */}
+                        <Hint label={d.studentPhone ? 'Mandarle un recordatorio de pago por WhatsApp' : 'No se puede: falta el celular del alumno'}>
+                          <span className="inline-flex">
+                            <Button size="sm" variant="outline" disabled={!d.studentPhone} onClick={() => remind(d)}>
+                              <BellIcon /> Recordar
+                            </Button>
+                          </span>
+                        </Hint>
+                        <Hint label="Registrar un pago de este alumno">
+                          <Button size="sm" onClick={() => pay(d)}>
+                            <PlusIcon /> Cobrar
+                          </Button>
+                        </Hint>
                       </div>
                     </TableCell>
                   </TableRow>

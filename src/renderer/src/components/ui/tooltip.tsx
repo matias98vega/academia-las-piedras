@@ -4,7 +4,23 @@ import { cn } from '@/lib/utils'
 
 const TooltipProvider = TooltipPrimitive.Provider
 const Tooltip = TooltipPrimitive.Root
-const TooltipTrigger = TooltipPrimitive.Trigger
+
+/**
+ * Como el de Radix, pero al recibir el foco solo abre si se llegó con el teclado (Tab).
+ * Si no, al volver a la ventana el último botón clickeado recupera el foco y su tooltip
+ * aparece solo.
+ */
+function TooltipTrigger({ onFocus, ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
+  return (
+    <TooltipPrimitive.Trigger
+      onFocus={(e) => {
+        onFocus?.(e)
+        if (!e.currentTarget.matches(':focus-visible')) e.preventDefault()
+      }}
+      {...props}
+    />
+  )
+}
 
 function TooltipContent({ className, sideOffset = 6, ...props }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
   return (
@@ -21,4 +37,38 @@ function TooltipContent({ className, sideOffset = 6, ...props }: React.Component
   )
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }
+/** Atajo de teclado dentro de un tooltip (ej. "Ctrl+B"). */
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="ml-1.5 font-sans opacity-60">{children}</kbd>
+}
+
+/**
+ * Texto que aparece al pasar el mouse. Para botones de solo ícono y para aclarar
+ * cosas que no se entienden a simple vista. `shortcut` agrega el atajo de teclado.
+ */
+function Hint({
+  label,
+  shortcut,
+  side = 'top',
+  children
+}: {
+  label: React.ReactNode
+  shortcut?: string
+  side?: React.ComponentProps<typeof TooltipPrimitive.Content>['side']
+  children: React.ReactElement
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side={side} className="max-w-72">
+        {label}
+        {shortcut && <Kbd>{shortcut}</Kbd>}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** Clase para un texto que tiene explicación al pasar el mouse (subrayado punteado). */
+const hintText = 'cursor-help underline decoration-dotted decoration-muted-foreground/50 underline-offset-4'
+
+export { Hint, hintText, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }

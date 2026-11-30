@@ -3,6 +3,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { addDays, dateToIso, isoToDate, MONTHS, weekdayIndex, WEEKDAYS_SHORT } from '@shared/agenda'
 import type { WorkDay } from '@shared/types'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 /** Primer día visible del mes (lunes de la primera semana). */
@@ -38,15 +39,19 @@ export function MonthCalendar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => shift(-1)} aria-label="Mes anterior">
-          <ChevronLeftIcon />
-        </Button>
+        <Hint label="Mes anterior">
+          <Button variant="ghost" size="icon" className="size-8" onClick={() => shift(-1)} aria-label="Mes anterior">
+            <ChevronLeftIcon />
+          </Button>
+        </Hint>
         <span className="text-sm font-medium capitalize">
           {MONTHS[m.getMonth()]} {m.getFullYear()}
         </span>
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => shift(1)} aria-label="Mes siguiente">
-          <ChevronRightIcon />
-        </Button>
+        <Hint label="Mes siguiente">
+          <Button variant="ghost" size="icon" className="size-8" onClick={() => shift(1)} aria-label="Mes siguiente">
+            <ChevronRightIcon />
+          </Button>
+        </Hint>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center">
         {WEEKDAYS_SHORT.map((d) => (

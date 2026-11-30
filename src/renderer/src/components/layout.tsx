@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { NavLink, Outlet, useLocation, useMatch, useResolvedPath } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useMatch, useNavigate, useResolvedPath } from 'react-router-dom'
 import { DownloadIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
@@ -10,7 +10,7 @@ import { useUpdater } from '@/hooks/use-updater'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
 
@@ -61,13 +61,25 @@ function SidebarTip({ label, children }: { label: React.ReactNode; children: Rea
   )
 }
 
+/* Atajos del menú: Ctrl + número, fijos aunque se apague un módulo (así no cambian). */
+const NAV_SHORTCUTS: Record<string, string> = {
+  '/': '1',
+  '/agenda': '2',
+  '/permisos': '3',
+  '/pagos': '4',
+  '/envios': '5',
+  '/configuracion': '6'
+}
+
 function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number }) {
   const collapsed = React.useContext(SidebarContext)
   // La clase se calcula acá (y no con la función de NavLink) porque el tooltip le pasa sus
   // propias clases al enlace y una función no se puede combinar.
   const isActive = !!useMatch({ path: useResolvedPath(to).pathname, end: !!end })
+  const key = NAV_SHORTCUTS[to]
   return (
-    <SidebarTip label={count ? `${children} · ${count}` : children}>
+    // El atajo se muestra siempre al pasar el mouse; colapsada, también el nombre y el contador.
+    <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={key && `Ctrl+${key}`}>
       <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} className={itemClass(isActive)}>
         <Icon />
         <ItemLabel>{children}</ItemLabel>
@@ -84,7 +96,7 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
           </>
         )}
       </NavLink>
-    </SidebarTip>
+    </Hint>
   )
 }
 
@@ -172,16 +184,26 @@ export function Layout() {
       return !c
     })
   }, [])
+  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…6 va a cada pantalla (solo las que están prendidas).
+  const navigate = useNavigate()
+  const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/configuracion'], [modules])
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      if (e.key.toLowerCase() === 'b') {
         e.preventDefault()
         toggle()
+        return
+      }
+      const to = navPaths.find((p) => NAV_SHORTCUTS[p] === e.key)
+      if (to) {
+        e.preventDefault()
+        navigate(to)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [toggle])
+  }, [toggle, navigate, navPaths])
 
   const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon
   const toggleLabel = collapsed ? 'Expandir menú' : 'Colapsar menú'
@@ -224,16 +246,11 @@ export function Layout() {
               {/* sin gap: colapsada, el botón ocupa justo el ancho que queda */}
               <div className="flex items-center justify-between">
                 <span className={cn('truncate indent-1 text-xs whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>v{version}</span>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
-                      <ToggleIcon />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side={collapsed ? 'right' : 'top'}>
-                    {toggleLabel} <span className="ml-1 opacity-60">Ctrl+B</span>
-                  </TooltipContent>
-                </Tooltip>
+                <Hint label={toggleLabel} shortcut="Ctrl+B" side={collapsed ? 'right' : 'top'}>
+                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
+                    <ToggleIcon />
+                  </Button>
+                </Hint>
               </div>
             </div>
           </aside>

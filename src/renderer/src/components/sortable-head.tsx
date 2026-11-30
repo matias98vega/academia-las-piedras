@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from 'lucide-react'
 import { TableHead } from '@/components/ui/table'
+import { Hint, hintText } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 export type SortDir = 'asc' | 'desc'
@@ -41,29 +42,35 @@ export function SortableHead<K extends string>({
   sortKey,
   sort,
   onSort,
-  className
+  className,
+  hint
 }: {
   label: string
   sortKey: K
   sort: SortState<K>
   onSort: (k: K) => void
   className?: string
+  /** Explicación de la columna al pasar el mouse (el título queda subrayado punteado). */
+  hint?: string
 }) {
   const active = sort.key === sortKey
   const Icon = !active ? ArrowUpDownIcon : sort.dir === 'asc' ? ArrowUpIcon : ArrowDownIcon
+  const button = (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className={cn(
+        '-ml-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-accent hover:text-accent-foreground',
+        active && 'text-foreground'
+      )}
+    >
+      <span className={cn(hint && hintText)}>{label}</span>
+      <Icon className={cn('size-3.5 transition-opacity', active ? 'opacity-100' : 'opacity-40')} />
+    </button>
+  )
   return (
     <TableHead className={className} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-      <button
-        type="button"
-        onClick={() => onSort(sortKey)}
-        className={cn(
-          '-ml-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-accent hover:text-accent-foreground',
-          active && 'text-foreground'
-        )}
-      >
-        {label}
-        <Icon className={cn('size-3.5 transition-opacity', active ? 'opacity-100' : 'opacity-40')} />
-      </button>
+      {hint ? <Hint label={hint}>{button}</Hint> : button}
     </TableHead>
   )
 }

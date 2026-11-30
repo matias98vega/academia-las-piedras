@@ -19,6 +19,7 @@ import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
@@ -356,15 +357,11 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
             </Field>
             <div className="flex flex-wrap gap-1.5">
               {TEMPLATE_KINDS[kind].variables.map((v) => (
-                <button
-                  key={v.key}
-                  type="button"
-                  title={v.description}
-                  onClick={() => insert(v.key)}
-                  className="rounded-md border bg-muted/50 px-2 py-0.5 font-mono text-xs hover:bg-accent"
-                >
-                  {`{${v.key}}`}
-                </button>
+                <Hint key={v.key} label={`${v.description} · clic para insertarla`}>
+                  <button type="button" onClick={() => insert(v.key)} className="rounded-md border bg-muted/50 px-2 py-0.5 font-mono text-xs hover:bg-accent">
+                    {`{${v.key}}`}
+                  </button>
+                </Hint>
               ))}
             </div>
             <div className="flex items-center justify-between">

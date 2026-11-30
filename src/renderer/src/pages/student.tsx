@@ -15,6 +15,7 @@ import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
 import { ContractFields, contractPrice, type ContractValue } from '@/modules/payments/contract-fields'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
@@ -48,11 +49,13 @@ function LessonMenu({ lesson, onDelete }: { lesson: Lesson; onDelete: (l: Lesson
   const navigate = useNavigate()
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-7" aria-label={`Opciones de la clase ${lesson.number}`}>
-          <MoreHorizontalIcon />
-        </Button>
-      </DropdownMenuTrigger>
+      <Hint label="Enviar, editar o borrar esta clase">
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-7" aria-label={`Opciones de la clase ${lesson.number}`}>
+            <MoreHorizontalIcon />
+          </Button>
+        </DropdownMenuTrigger>
+      </Hint>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => navigate(`/clases/${lesson.id}/enviar`)}>
           <SendIcon /> {lesson.sends.length ? 'Reenviar' : 'Revisar y enviar'}
@@ -402,11 +405,13 @@ export function StudentPage() {
               Editar datos
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" aria-label="Más opciones">
-                  <MoreHorizontalIcon />
-                </Button>
-              </DropdownMenuTrigger>
+              <Hint label="Más opciones del alumno">
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label="Más opciones">
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+              </Hint>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setAdding(true)}>
                   <PlusIcon /> Sumar clases o nuevo curso
@@ -545,18 +550,20 @@ export function StudentPage() {
                 </span>
                 <span className="flex-1 text-muted-foreground">{[p.packageName, p.note].filter(Boolean).join(' · ')}</span>
                 {paymentsOn && <PackagePrice id={p.id} price={p.price} onSaved={reload} />}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label="Quitar"
-                  onClick={async () => {
-                    await api.packageDelete(p.id)
-                    reload()
-                  }}
-                >
-                  <Trash2Icon />
-                </Button>
+                <Hint label="Quitar estas clases contratadas">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    aria-label="Quitar"
+                    onClick={async () => {
+                      await api.packageDelete(p.id)
+                      reload()
+                    }}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </Hint>
               </div>
             ))}
           </CardContent>
