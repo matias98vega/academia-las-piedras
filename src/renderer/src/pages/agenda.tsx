@@ -1,10 +1,10 @@
 import * as React from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, ChevronDownIcon, PlusIcon, XIcon } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, ChevronDownIcon, PlusIcon, UserRoundSearchIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment } from '@shared/types'
-import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, toMinutes, weekdayIndex } from '@shared/agenda'
-import { todayIso } from '@shared/format'
+import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
+import { formatPhone, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -238,6 +238,69 @@ function ExamsCard({ today, version, actions }: { today: string; version: number
   )
 }
 
+/** "Hace 12 días", "ayer", "hoy". */
+function agoLabel(days: number): string {
+  if (days <= 0) return 'hoy'
+  if (days === 1) return 'ayer'
+  return `hace ${days} días`
+}
+
+/**
+ * Alumnos con clases contratadas sin usar y ningún turno agendado: para llamarlos y agendar.
+ * Se pliega junto con los recordatorios (uno abierto a la vez). No aparece si no hay nadie.
+ */
+function WaitingCard({ today, version, actions, open, onToggle }: { today: string; version: number; actions: AgendaActions; open: boolean; onToggle: () => void }) {
+  const { settings } = useApp()
+  const [rows, setRows] = React.useState<WaitingCourse[]>([])
+  React.useEffect(() => {
+    void Promise.all([api.studentsList({ status: 'active' }), api.appointmentsList({ from: today, to: addDays(today, 730) })]).then(([students, upcoming]) =>
+      setRows(studentsWithoutNextClass(students, upcoming, today))
+    )
+  }, [today, version])
+  if (!rows.length) return null
+  const people = new Set(rows.map((r) => r.student.ci)).size
+  return (
+    <Card className="gap-0 py-0">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 rounded-xl px-6 py-4 text-left transition-colors hover:bg-accent/40">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-center gap-2 leading-none font-semibold">
+            <UserRoundSearchIcon className="size-4" /> Sin próxima clase
+          </span>
+          <span className="text-sm text-muted-foreground">
+            {people === 1 ? '1 alumno tiene' : `${people} alumnos tienen`} clases contratadas y nada agendado
+          </span>
+        </span>
+        <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
+      </button>
+      <AnimatedHeight duration={240}>
+        {open && (
+          <CardContent className="flex flex-col pb-4">
+            {rows.map((r) => (
+              <div key={`${r.student.ci}-${r.course.categoryId}`} className="flex items-center gap-3 border-b py-2 text-sm last:border-0">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <Link to={`/alumnos/${r.student.ci}`} className="truncate font-medium hover:underline">
+                    {r.student.firstName} {r.student.lastName}
+                  </Link>
+                  <span className="text-xs text-muted-foreground">
+                    {r.student.courses.length > 1 && `Cat. ${r.course.categoryName} · `}
+                    {r.remaining === 1 ? 'le queda 1 clase' : `le quedan ${r.remaining} clases`} · {r.neverCame ? `se anotó ${agoLabel(r.days)}` : `última clase ${agoLabel(r.days)}`}
+                  </span>
+                  {r.student.phone && <span className="text-xs text-muted-foreground">{formatPhone(r.student.phone, settings.countryCode)}</span>}
+                </span>
+                <Hint label="Agendarle una clase">
+                  <Button size="sm" variant="outline" onClick={() => actions.newAppointment({ studentCi: r.student.ci, categoryId: r.course.categoryId })}>
+                    Agendar
+                  </Button>
+                </Hint>
+              </div>
+            ))}
+          </CardContent>
+        )}
+      </AnimatedHeight>
+    </Card>
+  )
+}
+
 /**
  * Recordatorios de un día. Se pliegan: en la Agenda se muestra abierto uno a la vez (hoy o el
  * próximo día hábil) para no ocupar tanto alto; el otro queda como un título con su resumen.
@@ -343,7 +406,7 @@ export function AgendaPage() {
   const dialogs = useAgendaDialogs(reload)
   // recordatorios: uno abierto a la vez. De entrada, hoy si quedan por mandar; si no, el próximo día.
   // undefined = todavía no se decidió; null = los dos cerrados.
-  const [openReminders, setOpenReminders] = React.useState<'today' | 'next' | null | undefined>(undefined)
+  const [openReminders, setOpenReminders] = React.useState<'today' | 'next' | 'waiting' | null | undefined>(undefined)
 
   const select = (iso: string) => {
     setParams({ dia: iso }, { replace: true })
@@ -427,6 +490,13 @@ export function AgendaPage() {
             actions={dialogs}
             open={openReminders === 'next'}
             onToggle={() => setOpenReminders((o) => (o === 'next' ? null : 'next'))}
+          />
+          <WaitingCard
+            today={today}
+            version={tick + dataVersion}
+            actions={dialogs}
+            open={openReminders === 'waiting'}
+            onToggle={() => setOpenReminders((o) => (o === 'waiting' ? null : 'waiting'))}
           />
           <ExamsCard today={today} version={tick + dataVersion} actions={dialogs} />
         </div>

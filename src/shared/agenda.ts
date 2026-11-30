@@ -1,6 +1,6 @@
 // Utilidades de agenda: horas, días y choques entre turnos. Sin dependencias, se usa en la app y en la base.
 
-import type { Appointment, AppointmentInput, WorkDay } from './types'
+import type { Appointment, AppointmentInput, Course, StudentSummary, WorkDay } from './types'
 
 export const WEEKDAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 export const WEEKDAYS_SHORT = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do']
@@ -130,4 +130,40 @@ export function daysBetween(a: string, b: string): number {
 /** Vencimiento del permiso: la fecha manual si hay, si no certificado + días de validez. */
 export function permitExpiry(certDate: string, override: string | null, validDays: number): string {
   return override || addDays(certDate, validDays)
+}
+
+/** Un curso (alumno + categoría) con clases contratadas sin usar y sin ningún turno agendado. */
+export interface WaitingCourse {
+  student: StudentSummary
+  course: Course
+  /** Clases contratadas que todavía no hizo. */
+  remaining: number
+  /** Desde cuándo no viene: la última clase, o el alta si nunca vino. */
+  since: string
+  /** Días desde `since`. */
+  days: number
+  neverCame: boolean
+}
+
+/**
+ * Alumnos activos que tienen clases contratadas sin usar pero ningún turno (clase o prueba)
+ * agendado de hoy en adelante en esa categoría: hay que llamarlos para agendar.
+ * Primero los que hace más tiempo que no vienen.
+ */
+export function studentsWithoutNextClass(students: StudentSummary[], upcoming: Appointment[], today: string): WaitingCourse[] {
+  const scheduled = upcoming.filter((a) => a.status === 'scheduled' && a.date >= today)
+  const rows: WaitingCourse[] = []
+  for (const s of students) {
+    if (!s.active) continue
+    for (const course of s.courses) {
+      const remaining = course.contracted - course.done
+      if (remaining <= 0) continue
+      // un turno sin categoría cuenta para cualquier curso del alumno
+      const hasNext = scheduled.some((a) => a.studentCi === s.ci && (a.categoryId === null || a.categoryId === course.categoryId))
+      if (hasNext) continue
+      const since = s.lastLessonDate ?? s.createdAt.slice(0, 10)
+      rows.push({ student: s, course, remaining, since, days: Math.max(0, daysBetween(since, today)), neverCame: !s.lastLessonDate })
+    }
+  }
+  return rows.sort((a, b) => b.days - a.days || a.student.lastName.localeCompare(b.student.lastName))
 }
