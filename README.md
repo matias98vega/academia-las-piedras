@@ -23,7 +23,7 @@ App de escritorio para que la coordinadora de Academia Las Piedras (academia de 
 - **Módulos** que se prenden y apagan desde Configuración → Módulos (los datos se conservan):
   - **Agenda**.
   - **Permisos de práctica**: vencimiento a 180 días del certificado médico (o fecha manual), avisos y mensaje por WhatsApp.
-  - **Pagos**: precio de cada contratación, pagos, saldo, lista de deudores y recordatorio por WhatsApp.
+  - **Pagos**: paquetes de clases con precio por categoría (ej. 10 clases de auto, clase suelta de moto), precio de cada contratación, pagos, saldo, lista de deudores y recordatorio por WhatsApp. El nombre y el precio del paquete quedan guardados en cada contratación: si después cambia el precio del paquete, lo ya vendido no se modifica.
 - Modo claro, oscuro o según el sistema.
 
 ## Tecnología

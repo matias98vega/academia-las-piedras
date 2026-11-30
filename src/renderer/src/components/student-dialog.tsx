@@ -8,6 +8,7 @@ import { useApp } from '@/hooks/app-context'
 import { Button } from '@/components/ui/button'
 import { CiInput, NameInput, NumberInput, PhoneInput } from '@/components/inputs'
 import { DatePicker } from '@/components/date-picker'
+import { ContractFields, contractPrice, type ContractValue } from '@/modules/payments/contract-fields'
 import { useModuleEnabled } from '@/modules/enabled'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
@@ -32,8 +33,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   const [phone, setPhone] = React.useState('')
   const [notes, setNotes] = React.useState('')
   const [active, setActive] = React.useState(true)
-  const [classes, setClasses] = React.useState('')
-  const [price, setPrice] = React.useState('')
+  const [contract, setContract] = React.useState<ContractValue>({ qty: '', price: '', packageName: null })
   const [certDate, setCertDate] = React.useState('')
   const paymentsOn = useModuleEnabled('payments')
   const permitsOn = useModuleEnabled('permits')
@@ -51,8 +51,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
     setPhone(student?.phone ?? '')
     setNotes(student?.notes ?? '')
     setActive(student?.active ?? true)
-    setClasses(String(settings.defaultContractedClasses))
-    setPrice(settings.classPrice ? String(settings.classPrice * settings.defaultContractedClasses) : '')
+    setContract({ qty: String(settings.defaultContractedClasses), price: '', packageName: null })
     setCertDate('')
     setTouched({})
   }, [open, student, catalogs.categories, settings.defaultContractedClasses])
@@ -82,8 +81,9 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
           email: student?.email ?? '',
           notes,
           active,
-          initialClasses: editing ? undefined : Number(classes) || 0,
-          initialPrice: !editing && paymentsOn ? parseNumber(price) || null : null,
+          initialClasses: editing ? undefined : Number(contract.qty) || 0,
+          initialPrice: !editing && paymentsOn ? contractPrice(contract) : null,
+          initialPackageName: !editing && paymentsOn ? contract.packageName : null,
           certDate: !editing && permitsOn && certDate ? certDate : null
         },
         student?.ci
@@ -151,28 +151,12 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             >
               <PhoneInput id="ph" value={phone} onValueChange={setPhone} onBlur={() => touch('phone')} placeholder="099 123 456" aria-invalid={!!(touched.phone && phoneError)} />
             </Field>
-            {!editing && (
-              <Field label="Clases contratadas" htmlFor="cl" hint="Después se pueden sumar más">
-                <NumberInput
-                  id="cl"
-                  value={classes}
-                  onValueChange={(v) => {
-                    setClasses(v.slice(0, 3))
-                    if (settings.classPrice) setPrice(String(settings.classPrice * (Number(v.slice(0, 3)) || 0)))
-                  }}
-                />
-              </Field>
-            )}
-            {!editing && paymentsOn && (
-              <Field label={`Precio de esas clases (${settings.currency})`} htmlFor="pr" hint="Opcional. Es lo que el alumno va a deber.">
-                <NumberInput id="pr" decimals value={price} onValueChange={(v) => setPrice(v.slice(0, 10))} />
-              </Field>
-            )}
             {!editing && permitsOn && (
               <Field label="Certificación médica" hint="Fecha que figura en el permiso de práctica (opcional)">
                 <DatePicker value={certDate} onChange={setCertDate} placeholder="Sin cargar" />
               </Field>
             )}
+            {!editing && <ContractFields categoryId={categoryId ? Number(categoryId) : null} value={contract} onChange={setContract} />}
             <Field label="Notas internas" className="col-span-2" hint="No se envían al alumno">
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
             </Field>

@@ -13,6 +13,7 @@ import { AnimatedHeight } from '@/components/animated-height'
 import { StudentDialog } from '@/components/student-dialog'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
+import { ContractFields, contractPrice, type ContractValue } from '@/modules/payments/contract-fields'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -209,25 +210,23 @@ function AddClassesDialog({
   defaultCategory: number | null
   onDone: (categoryId: number) => void
 }) {
-  const { catalogs, settings } = useApp()
-  const paymentsOn = useModuleEnabled('payments')
-  const [qty, setQty] = React.useState('5')
-  const [price, setPrice] = React.useState('')
+  const { catalogs, bump } = useApp()
+  const [contract, setContract] = React.useState<ContractValue>({ qty: '5', price: '', packageName: null })
   const [note, setNote] = React.useState('')
   const [cat, setCat] = React.useState('')
   React.useEffect(() => {
     if (open) {
-      setQty('5')
+      setContract({ qty: '5', price: '', packageName: null })
       setNote('')
       setCat(defaultCategory ? String(defaultCategory) : '')
-      setPrice(settings.classPrice ? String(settings.classPrice * 5) : '')
     }
   }, [open, defaultCategory])
   async function save(e: React.FormEvent) {
     e.preventDefault()
     try {
-      await api.packageAdd(ci, Number(cat), Number(qty), note, paymentsOn ? parseNumber(price) || null : null)
-      toast.success(`Se sumaron ${qty} clases`)
+      await api.packageAdd(ci, Number(cat), Number(contract.qty), note, contractPrice(contract), contract.packageName)
+      toast.success(`Se sumaron ${contract.qty} clases`)
+      bump()
       onOpenChange(false)
       onDone(Number(cat))
     } catch (err) {
@@ -236,52 +235,39 @@ function AddClassesDialog({
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-md">
         <form onSubmit={save} className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>Sumar clases contratadas</DialogTitle>
             <DialogDescription>Para cuando el alumno contrata más clases, o empieza un curso de otra categoría (por ejemplo, moto).</DialogDescription>
           </DialogHeader>
-          <Field label="Categoría">
-            <Select value={cat} onValueChange={setCat}>
-              <SelectTrigger>
-                <SelectValue placeholder="Elegir" />
-              </SelectTrigger>
-              <SelectContent>
-                {catalogs.categories
-                  .filter((c) => c.active || String(c.id) === cat)
-                  .map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Cantidad" htmlFor="qty">
-            <NumberInput
-              id="qty"
-              value={qty}
-              onValueChange={(v) => {
-                setQty(v.slice(0, 3))
-                if (settings.classPrice) setPrice(String(settings.classPrice * (Number(v.slice(0, 3)) || 0)))
-              }}
-              autoFocus
-            />
-          </Field>
-          {paymentsOn && (
-            <Field label={`Precio total (${settings.currency})`} htmlFor="price" hint="Opcional. Se suma a lo que el alumno debe.">
-              <NumberInput id="price" decimals value={price} onValueChange={(v) => setPrice(v.slice(0, 10))} />
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Categoría" className="col-span-2">
+              <Select value={cat} onValueChange={setCat}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Elegir" />
+                </SelectTrigger>
+                <SelectContent>
+                  {catalogs.categories
+                    .filter((c) => c.active || String(c.id) === cat)
+                    .map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </Field>
-          )}
-          <Field label="Nota (opcional)" htmlFor="note">
-            <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: pago en efectivo" />
-          </Field>
+            <ContractFields categoryId={cat ? Number(cat) : null} value={contract} onChange={setContract} />
+            <Field label="Nota (opcional)" htmlFor="note" className="col-span-2">
+              <Input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: pago en efectivo" />
+            </Field>
+          </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={!(Number(qty) > 0) || !cat}>
+            <Button type="submit" disabled={!(Number(contract.qty) > 0) || !cat}>
               Sumar
             </Button>
           </DialogFooter>
@@ -557,7 +543,7 @@ export function StudentPage() {
                   {p.quantity > 0 ? '+' : ''}
                   {p.quantity} clases
                 </span>
-                <span className="flex-1 text-muted-foreground">{p.note}</span>
+                <span className="flex-1 text-muted-foreground">{[p.packageName, p.note].filter(Boolean).join(' · ')}</span>
                 {paymentsOn && <PackagePrice id={p.id} price={p.price} onSaved={reload} />}
                 <Button
                   variant="ghost"

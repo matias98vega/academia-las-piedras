@@ -259,3 +259,19 @@ describe('pagos y permisos', () => {
     expect(repo.settingsGet().modules.permits).toBe(false)
   })
 })
+
+describe('paquetes', () => {
+  it('guarda paquetes por categoría y la contratación conserva nombre y precio', () => {
+    const cats = Object.fromEntries(repo.catalogList('categories').map((c) => [c.name, c.id]))
+    const p10 = repo.pricePackageSave({ name: 'Paquete 10 clases', quantity: 10, price: 5500, perClass: false, categoryIds: [cats['A'], cats['B']], active: true })
+    const suelta = repo.pricePackageSave({ name: 'Clase suelta auto', quantity: 7, price: 650, perClass: true, categoryIds: [cats['A']], active: true })
+    expect(suelta.quantity).toBe(1)
+    repo.studentSave({ ci: '4.512.337-0', firstName: 'Lucía', lastName: 'F', categoryId: cats['A'], phone: '', email: '', notes: '', active: true, initialClasses: 10, initialPrice: 5500, initialPackageName: p10.name })
+    repo.packageAdd('45123370', cats['A'], 3, '', 3 * 650, 'Clase suelta auto')
+    repo.pricePackageSave({ ...p10, price: 6000 }) // sube el precio
+    repo.pricePackageDelete(suelta.id)
+    const pk = repo.studentGet('45123370')!.packages
+    expect(pk.map((x) => [x.packageName, x.quantity, x.price])).toEqual([['Paquete 10 clases', 10, 5500], ['Clase suelta auto', 3, 1950]])
+    expect(repo.pricePackagesList().map((x) => [x.name, x.price])).toEqual([['Paquete 10 clases', 6000]])
+  })
+})

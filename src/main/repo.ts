@@ -28,7 +28,8 @@ import {
   type DebtRow,
   type Payment,
   type Permit,
-  type PermitAlert
+  type PermitAlert,
+  type PricePackage
 } from '@shared/types'
 import type { Row, Store } from './db'
 
@@ -284,7 +285,8 @@ export class Repo {
         quantity: Number(p.quantity),
         date: String(p.date),
         note: String(p.note ?? ''),
-        price: p.price === null || p.price === undefined ? null : Number(p.price)
+        price: p.price === null || p.price === undefined ? null : Number(p.price),
+        packageName: (p.package_name as string) || null
       }))
     const lessonIds = this.s.all<{ id: number }>('SELECT id FROM lessons WHERE student_ci = ? ORDER BY number, date, id', [ci])
     return {
@@ -297,7 +299,7 @@ export class Repo {
     }
   }
 
-  studentSave(input: StudentInput & { initialPrice?: number | null; certDate?: string | null }, originalCi?: string): Student {
+  studentSave(input: StudentInput & { initialPrice?: number | null; initialPackageName?: string | null; certDate?: string | null }, originalCi?: string): Student {
     const ci = normalizeCi(input.ci)
     const ciError = validateCi(input.ci)
     if (ciError) throw new Error(ciError)
@@ -333,13 +335,14 @@ export class Repo {
         )
         const initial = Math.max(0, Math.floor(input.initialClasses ?? 0))
         if (initial > 0) {
-          this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note, price) VALUES (?, ?, ?, ?, ?, ?)', [
+          this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note, price, package_name) VALUES (?, ?, ?, ?, ?, ?, ?)', [
             ci,
             input.categoryId,
             initial,
             t.slice(0, 10),
             'Contratación inicial',
-            input.initialPrice && input.initialPrice > 0 ? input.initialPrice : null
+            input.initialPrice && input.initialPrice > 0 ? input.initialPrice : null,
+            input.initialPackageName?.trim() || null
           ])
         }
         if (input.certDate && input.categoryId) {
@@ -354,18 +357,19 @@ export class Repo {
     this.s.transaction(() => this.s.run('DELETE FROM students WHERE ci = ?', [normalizeCi(ci)]))
   }
 
-  packageAdd(ci: string, categoryId: number, quantity: number, note: string, price: number | null = null): void {
+  packageAdd(ci: string, categoryId: number, quantity: number, note: string, price: number | null = null, packageName: string | null = null): void {
     const q = Math.floor(quantity)
     if (!q) throw new Error('La cantidad no puede ser 0.')
     if (!categoryId) throw new Error('Elegí la categoría.')
     this.s.transaction(() =>
-      this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note, price) VALUES (?, ?, ?, ?, ?, ?)', [
+      this.s.run('INSERT INTO class_packages (student_ci, category_id, quantity, date, note, price, package_name) VALUES (?, ?, ?, ?, ?, ?, ?)', [
         normalizeCi(ci),
         categoryId,
         q,
         now().slice(0, 10),
         note.trim(),
-        price !== null && price > 0 ? price : null
+        price !== null && price > 0 ? price : null,
+        packageName?.trim() || null
       ])
     )
   }
@@ -853,5 +857,46 @@ export class Repo {
 
   studentMarkSent(ci: string, kind: string, ref = ''): void {
     this.s.transaction(() => this.s.run('INSERT INTO student_messages (student_ci, kind, ref, sent_at) VALUES (?, ?, ?, ?)', [normalizeCi(ci), kind, ref, now()]))
+  }
+
+  // ---------- paquetes de clases ----------
+
+  pricePackagesList(includeInactive = false): PricePackage[] {
+    return this.s
+      .all<Row>(`SELECT * FROM price_packages ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY sort, id`)
+      .map((r) => ({
+        id: Number(r.id),
+        name: String(r.name),
+        quantity: Number(r.quantity),
+        price: Number(r.price),
+        perClass: !!r.per_class,
+        categoryIds: String(r.category_ids ?? '').split(',').filter(Boolean).map(Number),
+        active: !!r.active,
+        sort: Number(r.sort)
+      }))
+  }
+
+  pricePackageSave(p: Omit<PricePackage, 'id' | 'sort'> & { id?: number }): PricePackage {
+    const name = p.name.trim()
+    if (!name) throw new Error('El paquete necesita un nombre.')
+    if (!(p.price >= 0)) throw new Error('El precio no puede ser negativo.')
+    const quantity = p.perClass ? 1 : Math.floor(p.quantity)
+    if (!(quantity >= 1)) throw new Error('La cantidad de clases tiene que ser al menos 1.')
+    const vals = [name, quantity, p.price, p.perClass ? 1 : 0, p.categoryIds.join(','), p.active ? 1 : 0]
+    const id = this.s.transaction(() => {
+      if (p.id) {
+        this.s.run('UPDATE price_packages SET name = ?, quantity = ?, price = ?, per_class = ?, category_ids = ?, active = ? WHERE id = ?', [...vals, p.id])
+        return p.id
+      }
+      const max = this.s.get<{ m: number | null }>('SELECT MAX(sort) AS m FROM price_packages')?.m ?? -1
+      this.s.run('INSERT INTO price_packages (name, quantity, price, per_class, category_ids, active, sort) VALUES (?,?,?,?,?,?,?)', [...vals, Number(max) + 1])
+      return this.s.lastId()
+    })
+    return this.pricePackagesList(true).find((x) => x.id === id)!
+  }
+
+  pricePackageDelete(id: number): void {
+    // las contrataciones guardan su propio nombre y precio, así que borrar el paquete no las afecta
+    this.s.transaction(() => this.s.run('DELETE FROM price_packages WHERE id = ?', [id]))
   }
 }

@@ -61,13 +61,32 @@ export function loadDemoData(repo: Repo, today: string): void {
   const vehicles = repo.catalogList('vehicles')
   const maneuvers = new Set(['Cambio de frente', 'Atraque', 'Marcha atrás'])
   const typeFor = (k: number) => (([3, 8, 13].includes(k) ? types[1] : [4, 9, 14].includes(k) ? types[2] : types[0]) ?? types[0])?.id ?? null
+  // paquetes de ejemplo (solo si la academia todavía no cargó los suyos)
+  if (!repo.pricePackagesList(true).length) {
+    const auto = [cats['A'], cats['B']].filter(Boolean) as number[]
+    const moto = [cats['G1']].filter(Boolean) as number[]
+    const pk = (name: string, quantity: number, price: number, perClass: boolean, categoryIds: number[]) =>
+      repo.pricePackageSave({ name, quantity, price, perClass, categoryIds, active: true })
+    pk('Paquete 5 clases', 5, 3500, false, auto)
+    pk('Paquete 10 clases', 10, 6000, false, auto)
+    pk('Paquete 20 clases', 20, 11000, false, auto)
+    pk('Clase suelta', 1, 750, true, auto)
+    pk('Paquete 5 clases moto', 5, 2500, false, moto)
+    pk('Clase suelta moto', 1, 550, true, moto)
+  }
+  const priceFor = (catName: string, n: number): [number, string] => {
+    const moto = catName === 'G1'
+    if (moto) return n === 5 ? [2500, 'Paquete 5 clases moto'] : [n * 550, 'Clase suelta moto']
+    return n === 5 ? [3500, 'Paquete 5 clases'] : n === 10 ? [6000, 'Paquete 10 clases'] : n === 20 ? [11000, 'Paquete 20 clases'] : [n * 750, 'Clase suelta']
+  }
   let seed = 7
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
 
   for (const [body, first, last, catName, phone, contracted, done, lastSent] of STUDENTS) {
     const id = ci(body)
     if (existing.has(id)) continue // por las dudas, nunca pisar un alumno real
-    // precio de ejemplo: $ 600 la clase; certificado médico de hace entre 60 y 175 días
+    const [price, packageName] = priceFor(catName, contracted)
+    // certificado médico de hace entre 60 y 175 días
     const certAgo = [175, 120, 60, 168, 150, 90, 30, 185][STUDENTS.findIndex((x) => x[0] === body)] ?? 90
     repo.studentSave({
       ci: id,
@@ -79,13 +98,14 @@ export function loadDemoData(repo: Repo, today: string): void {
       notes: DEMO_MARK,
       active: true,
       initialClasses: contracted,
-      initialPrice: contracted * 600,
+      initialPrice: price,
+      initialPackageName: packageName,
       certDate: addDays(today, -certAgo)
     })
     // pagos: unos pagaron todo, otros una parte y otros nada
     const paidShare = [0.5, 1, 0, 1, 0.8, 0.3, 1, 0][STUDENTS.findIndex((x) => x[0] === body)] ?? 0
     if (paidShare > 0) {
-      repo.paymentSave({ studentCi: id, date: addDays(today, -done * 2 - 2), amount: Math.round(contracted * 600 * paidShare), method: paidShare === 1 ? 'Transferencia' : 'Efectivo', note: paidShare === 1 ? '' : 'Seña' })
+      repo.paymentSave({ studentCi: id, date: addDays(today, -done * 2 - 2), amount: Math.round((price * paidShare) / 50) * 50, method: paidShare === 1 ? 'Transferencia' : 'Efectivo', note: paidShare === 1 ? '' : 'Seña' })
     }
     for (let k = 1; k <= done; k++) {
       const date = addDays(today, -(done - k) * 2 - 1)

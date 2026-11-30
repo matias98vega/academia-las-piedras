@@ -63,8 +63,8 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async studentDelete(ci) {
       repo.studentDelete(ci)
     },
-    async packageAdd(ci, categoryId, q, note, price) {
-      repo.packageAdd(ci, categoryId, q, note, price ?? null)
+    async packageAdd(ci, categoryId, q, note, price, packageName) {
+      repo.packageAdd(ci, categoryId, q, note, price ?? null, packageName ?? null)
     },
     async packageSetPrice(id, price) {
       repo.packageSetPrice(id, price)
@@ -186,6 +186,16 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     },
     async studentMarkSent(kind, ci, ref) {
       repo.studentMarkSent(ci, kind, ref ?? '')
+    },
+
+    async pricePackagesList(includeInactive) {
+      return repo.pricePackagesList(includeInactive)
+    },
+    async pricePackageSave(p) {
+      return repo.pricePackageSave(p)
+    },
+    async pricePackageDelete(id) {
+      repo.pricePackageDelete(id)
     },
 
     async demoStatus() {

@@ -208,6 +208,22 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     `)
     db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Recordatorio de pago', ?, 1, 'payment')", [DEFAULT_PAYMENT_TEMPLATE])
     db.run("INSERT INTO templates (name, body, is_default, kind) VALUES ('Vencimiento de permiso', ?, 1, 'permit')", [DEFAULT_PERMIT_TEMPLATE])
+  },
+  // v6: paquetes de clases con precio
+  (db) => {
+    db.exec(`
+      CREATE TABLE price_packages (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        quantity INTEGER NOT NULL DEFAULT 1,
+        price REAL NOT NULL DEFAULT 0,
+        per_class INTEGER NOT NULL DEFAULT 0,
+        category_ids TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1,
+        sort INTEGER NOT NULL DEFAULT 0
+      );
+      ALTER TABLE class_packages ADD COLUMN package_name TEXT;
+    `)
   }
 ]
 

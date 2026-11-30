@@ -14,6 +14,7 @@ import type {
   Payment,
   Permit,
   PermitAlert,
+  PricePackage,
   Settings,
   Student,
   StudentDetail,
@@ -49,9 +50,9 @@ export interface Api {
 
   studentsList(query: StudentQuery): Promise<StudentSummary[]>
   studentGet(ci: string): Promise<StudentDetail | null>
-  studentSave(input: StudentInput & { initialPrice?: number | null; certDate?: string | null }, originalCi?: string): Promise<Student>
+  studentSave(input: StudentInput & { initialPrice?: number | null; initialPackageName?: string | null; certDate?: string | null }, originalCi?: string): Promise<Student>
   studentDelete(ci: string): Promise<void>
-  packageAdd(ci: string, categoryId: number, quantity: number, note: string, price?: number | null): Promise<void>
+  packageAdd(ci: string, categoryId: number, quantity: number, note: string, price?: number | null, packageName?: string | null): Promise<void>
   packageSetPrice(id: number, price: number | null): Promise<void>
   packageDelete(id: number): Promise<void>
 
@@ -93,6 +94,10 @@ export interface Api {
   studentMessage(kind: 'payment' | 'permit', ci: string, ref?: string): Promise<string>
   studentSendWhatsApp(kind: 'payment' | 'permit', ci: string, text: string, ref?: string): Promise<ChannelResult>
   studentMarkSent(kind: 'payment' | 'permit', ci: string, ref?: string): Promise<void>
+
+  pricePackagesList(includeInactive?: boolean): Promise<PricePackage[]>
+  pricePackageSave(p: Omit<PricePackage, 'id' | 'sort'> & { id?: number }): Promise<PricePackage>
+  pricePackageDelete(id: number): Promise<void>
 
   demoStatus(): Promise<boolean>
   demoLoad(): Promise<void>
@@ -160,6 +165,9 @@ export const API_METHODS: ApiMethod[] = [
   'studentMessage',
   'studentSendWhatsApp',
   'studentMarkSent',
+  'pricePackagesList',
+  'pricePackageSave',
+  'pricePackageDelete',
   'demoStatus',
   'demoLoad',
   'demoRemove',

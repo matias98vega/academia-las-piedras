@@ -151,6 +151,20 @@ export interface ClassPackage {
   note: string
   /** Precio total de esta contratación (null = sin precio). */
   price: number | null
+  /** Nombre del paquete elegido al contratar (ej. "Paquete 10 clases"), si se eligió uno. */
+  packageName: string | null
+}
+
+/** Paquete que vende la academia. Con perClass, el precio es por clase y la cantidad se elige al contratar. */
+export interface PricePackage {
+  id: number
+  name: string
+  quantity: number
+  price: number
+  perClass: boolean
+  categoryIds: number[] // vacío = sirve para todas las categorías
+  active: boolean
+  sort: number
 }
 
 export interface LessonScore {
