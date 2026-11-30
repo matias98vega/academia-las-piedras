@@ -67,8 +67,8 @@ export function MonthCalendar({
               onClick={() => onSelect(iso)}
               className={cn(
                 'relative flex aspect-square flex-col items-center justify-center rounded-md text-sm transition-colors',
-                inMonth ? 'text-foreground' : 'text-muted-foreground/40',
-                closed && inMonth && !isSel && 'text-muted-foreground/60',
+                // Los días de otro mes van en gris pero legibles: pueden tener clases (ej. mañana es 1.º).
+                (inMonth && !closed) || n > 0 ? 'text-foreground' : 'text-muted-foreground',
                 !isSel && 'hover:bg-accent',
                 isToday && !isSel && 'ring-1 ring-primary/40',
                 isSel && 'bg-primary font-medium text-primary-foreground'
@@ -78,8 +78,10 @@ export function MonthCalendar({
             >
               {isoToDate(iso).getDate()}
               {n > 0 && (
-                <span className={cn('absolute bottom-1 text-[10px] leading-none font-medium', isSel ? 'text-primary-foreground/80' : 'text-brand-orange')}>
-                  {n > 9 ? '9+' : '•'.repeat(Math.min(n, 3))}
+                <span aria-hidden className={cn('absolute bottom-1.5 flex gap-0.5', isSel ? 'text-primary-foreground/80' : 'text-brand-orange')}>
+                  {Array.from({ length: Math.min(n, 3) }, (_, i) => (
+                    <span key={i} className="size-1 rounded-full bg-current" />
+                  ))}
                 </span>
               )}
             </button>

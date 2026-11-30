@@ -47,7 +47,7 @@ export function PermitsPage() {
             {data.map((p) => (
               <ContextMenu key={`${p.studentCi}-${p.categoryId}`}>
                 <ContextMenuTrigger asChild>
-                  <TableRow className="animate-fade data-[state=open]:bg-muted">
+                  <TableRow className="data-[state=open]:bg-muted">
                     <TableCell className="pl-4 font-medium">{p.studentName}</TableCell>
                     <TableCell className="text-muted-foreground">{formatCi(p.studentCi)}</TableCell>
                     <TableCell>{p.categoryName}</TableCell>

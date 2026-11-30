@@ -156,12 +156,22 @@
   animation: fade-soft 220ms ease-out both;
 }
 
-/* Si Windows tiene activado "reducir animaciones", se respetan */
+/* Si Windows tiene activado "reducir animaciones": nada se desplaza, se agranda ni cambia de
+   altura, pero se mantienen los fundidos cortos, que ayudan a ver qué cambió. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    --tw-enter-scale: 1;
+    --tw-exit-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-enter-blur: 0;
+    --tw-exit-blur: 0;
+  }
+  .animate-enter {
+    animation-name: fade-soft;
   }
 }

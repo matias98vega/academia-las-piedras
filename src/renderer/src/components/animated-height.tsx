@@ -19,7 +19,7 @@ export function AnimatedHeight({ children, className, duration = 320 }: { childr
 
   return (
     <div
-      className={cn('overflow-hidden', className)}
+      className={cn('overflow-hidden motion-reduce:transition-none!', className)}
       style={{ height, transition: height === undefined ? undefined : `height ${duration}ms cubic-bezier(0.32, 0.72, 0, 1)` }}
     >
       <div ref={inner}>{children}</div>

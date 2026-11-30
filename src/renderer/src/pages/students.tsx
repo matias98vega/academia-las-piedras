@@ -169,7 +169,6 @@ export function StudentsPage() {
             <TableRow>
               <SortableHead label="Cédula" sortKey="ci" sort={sort} onSort={toggleSort} className="pl-4" />
               <SortableHead label="Nombre" sortKey="name" sort={sort} onSort={toggleSort} />
-              <SortableHead label="Cat." sortKey="cat" sort={sort} onSort={toggleSort} />
               <SortableHead label="Clases" sortKey="classes" sort={sort} onSort={toggleSort} />
               <SortableHead label="Última clase" sortKey="last" sort={sort} onSort={toggleSort} />
               <SortableHead label="WhatsApp" sortKey="phone" sort={sort} onSort={toggleSort} />
@@ -183,33 +182,28 @@ export function StudentsPage() {
               return (
                 <ContextMenu key={s.ci}>
                 <ContextMenuTrigger asChild>
-                <TableRow className="animate-fade cursor-default data-[state=open]:bg-muted" onClick={() => navigate(`/alumnos/${s.ci}`)}>
+                <TableRow className="cursor-default data-[state=open]:bg-muted" onClick={() => navigate(`/alumnos/${s.ci}`)}>
                   <TableCell className="pl-4 text-muted-foreground">{formatCi(s.ci)}</TableCell>
+                  {/* El aviso va debajo del nombre (y no al lado) para que la tabla entre en la ventana. */}
                   <TableCell className="font-medium">
-                    <Link to={`/alumnos/${s.ci}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
-                      {s.firstName} {s.lastName}
-                    </Link>
-                    {!s.active && (
-                      <Badge variant="secondary" className="ml-2">
-                        Finalizado
-                      </Badge>
-                    )}
-                    {permitsOn && s.active && s.permitExpires && (
-                      <span className="ml-2">
-                        <PermitBadge expires={s.permitExpires} showOk={false} />
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-1">
-                      {courses.map((c) => c.categoryName && <Badge key={c.categoryId} variant="outline">{c.categoryName}</Badge>)}
+                    <div className="flex flex-col items-start gap-1">
+                      <Link to={`/alumnos/${s.ci}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                        {s.firstName} {s.lastName}
+                      </Link>
+                      {!s.active && <Badge variant="secondary">Finalizado</Badge>}
+                      {permitsOn && s.active && s.permitExpires && <PermitBadge expires={s.permitExpires} showOk={false} />}
                     </div>
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col gap-1.5">
                       {courses.map((c) => (
-                        <div key={c.categoryId} className="flex items-center gap-2.5">
-                          <Progress value={c.contracted ? (c.done / c.contracted) * 100 : 0} className="w-20" />
+                        <div key={c.categoryId} className="flex items-center gap-2">
+                          {c.categoryName && (
+                            <Badge variant="outline" className="min-w-8">
+                              {c.categoryName}
+                            </Badge>
+                          )}
+                          <Progress value={c.contracted ? (c.done / c.contracted) * 100 : 0} className="w-12" />
                           <span className="text-xs text-muted-foreground">
                             {c.done} / {c.contracted}
                           </span>
@@ -218,7 +212,14 @@ export function StudentsPage() {
                     </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {s.lastLessonDate ? `${formatDate(s.lastLessonDate)}${s.lastLessonType ? ` · ${s.lastLessonType}` : ''}` : 'Sin clases'}
+                    {s.lastLessonDate ? (
+                      <div className="flex flex-col">
+                        <span>{formatDate(s.lastLessonDate)}</span>
+                        {s.lastLessonType && <span className="text-xs">{s.lastLessonType}</span>}
+                      </div>
+                    ) : (
+                      'Sin clases'
+                    )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{s.phone ? formatPhone(s.phone, settings.countryCode) : <span className="text-warning">Falta</span>}</TableCell>
                   <TableCell>
@@ -292,7 +293,7 @@ export function StudentsPage() {
             })}
             {!loading && students.length === 0 && (
               <TableRow>
-                <TableCell colSpan={paymentsOn ? 8 : 7} className="h-32 text-center text-muted-foreground">
+                <TableCell colSpan={paymentsOn ? 7 : 6} className="h-32 text-center text-muted-foreground">
                   {debounced ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos. Creá el primero con “Nuevo alumno”.'}
                 </TableCell>
               </TableRow>

@@ -74,7 +74,7 @@ export function PaymentsPage() {
             {data.map((d) => (
               <ContextMenu key={d.studentCi}>
                 <ContextMenuTrigger asChild>
-                  <TableRow className="animate-fade data-[state=open]:bg-muted">
+                  <TableRow className="data-[state=open]:bg-muted">
                     <TableCell className="pl-4 font-medium">{d.studentName}</TableCell>
                     <TableCell className="text-muted-foreground">{formatCi(d.studentCi)}</TableCell>
                     <TableCell className="text-right">{money(d.charged)}</TableCell>
@@ -88,7 +88,7 @@ export function PaymentsPage() {
                           <BellIcon /> Recordar
                         </Button>
                         <Button size="sm" onClick={() => pay(d)}>
-                          <PlusIcon /> Pago
+                          <PlusIcon /> Cobrar
                         </Button>
                       </div>
                     </TableCell>

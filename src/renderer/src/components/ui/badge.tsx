@@ -9,7 +9,8 @@ const badgeVariants = cva(
       variant: {
         default: 'border-transparent bg-primary text-primary-foreground',
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
-        destructive: 'border-transparent bg-destructive text-white',
+        // En oscuro el rojo del tema es claro y el texto blanco no se lee: se usa el mismo rojo que en modo claro.
+        destructive: 'border-transparent bg-destructive text-white dark:bg-red-600',
         outline: 'text-foreground',
         warning: 'border-warning/30 bg-warning/10 text-warning',
         success: 'border-success/30 bg-success/10 text-success'
