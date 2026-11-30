@@ -1,0 +1,83 @@
+# Academia Las Piedras — contexto para Claude
+
+App de escritorio para **Academia Las Piedras**, academia de manejo en Las Piedras (Canelones, Uruguay).
+La usa la coordinadora en una notebook con **Windows**. El dueño del proyecto es Matías (GitHub: `matias98vega`), repo público.
+Toda la interfaz, los textos y los mensajes están en **español rioplatense** (voseo: "Agregá", "Elegí").
+
+## Qué hace
+
+- **Alumnos** identificados por **cédula** (CI uruguaya, con dígito verificador). Se buscan por CI o nombre.
+- **Cursos por categoría**: un alumno puede hacer auto (A, B) y moto (G1, …) a la vez. Cada curso tiene sus clases contratadas, su numeración y su progreso.
+- **Puntuaciones por clase**: escala 1–10 de a 0,5. "—" o "/" en la planilla de papel = ese ítem no se practicó ese día ("2/5" en papel significa 2,5).
+- **Envío por WhatsApp sin API**: se abre un link `wa.me` / `web.whatsapp.com` / `whatsapp://` con el texto ya escrito. La coordinadora revisa y envía. El email quedó afuera pero el sistema de canales es extensible (`src/main/channels.ts`).
+- **Plantillas de mensaje** con `{variable}` y bloques opcionales `[[...]]` (se omiten si alguna variable de adentro está vacía). Tipos: lesson, appointment, exam, reminder, payment, permit.
+- **Módulos que se prenden y apagan** sin perder datos (Configuración → Módulos):
+  - **Agenda**: clases y pruebas (teórico+práctico o solo práctico), una columna por instructor, vehículo según categoría, horarios por día, recordatorios de hoy y de mañana.
+  - **Permisos**: vencimiento del permiso de práctica (certificado médico + 180 días, aviso 20 días antes).
+  - **Pagos y paquetes**: paquetes con precio por categoría y clases sueltas con precio por clase; cada contratación guarda nombre y precio del paquete (cambiar el catálogo no altera lo vendido); pagos, saldo, deudores y recordatorio de pago.
+- Menús contextuales (clic derecho) en todos lados, date pickers de shadcn (el calendario grande de la agenda es propio y queda así), modo oscuro, botón "Copiar" opcional (oculto por defecto).
+- **Datos de prueba**: Configuración → Respaldos carga/borra 8 alumnos marcados con la nota interna "Alumno de prueba". Nunca pisan alumnos reales.
+
+## Stack
+
+- Electron + electron-vite + Vite + React 19 + TypeScript.
+- Tailwind v4 con tema shadcn/ui (zinc). Primario claro: azul marino `#10284c`; acento `--brand-orange` `#dc712d`. Fuente Inter local (`@fontsource-variable/inter`).
+- Radix (dialog, select, tabs, switch, popover, context-menu, dropdown…), react-day-picker 9, sonner, lucide-react, react-router (HashRouter).
+- **sql.js** (SQLite en wasm) en el proceso main. Base: `%APPDATA%\Academia Las Piedras\academia.db`. Escritura atómica (tmp + rename). Configuración, catálogos y plantillas viven en la base, así que los respaldos los incluyen.
+- electron-builder (NSIS) + electron-updater (proveedor GitHub): descarga sola y se instala en silencio al cerrar la app.
+
+## Estructura
+
+```
+src/shared/     tipos (types.ts), API tipada (api.ts), formato/validación (format.ts),
+                fechas y agenda (agenda.ts), plantillas y mensajes (message.ts)
+src/main/       db.ts (Store + MIGRATIONS), repo.ts (toda la lógica de datos),
+                api.ts (conecta los métodos IPC), demo.ts, backup.ts, updater.ts, channels.ts
+src/renderer/src/
+  pages/        alumnos, ficha del alumno, cargar clase, enviar, pendientes, configuración
+  components/   layout, diálogos, inputs validados (CI, celular, números), ui/ (shadcn)
+  modules/      agenda/, permits/, payments/ + index.ts (registro), enabled.ts, types.ts
+tests/          vitest: repo.test.ts (base en memoria) y format.test.ts
+```
+
+## Convenciones
+
+- **Agregar un método de datos**: implementarlo en `Repo` (`src/main/repo.ts`), declararlo en la interfaz `Api` y en `API_METHODS` (`src/shared/api.ts`), conectarlo en `src/main/api.ts`. El renderer lo llama con `api.metodo(...)`.
+- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 6). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
+- **Módulos**: cada `AppModule` aporta entradas de menú (con badge), rutas, secciones de configuración, tarjetas en la ficha del alumno y tipos de plantilla. Para saber si está prendido: `useModuleEnabled` de `modules/enabled.ts` (está separado para evitar ciclos de import).
+- **Validaciones**: CI con pesos 2,9,8,7,6,3,4; celular uruguayo `09X XXX XXX`, se guarda con código `598`. Los inputs no aceptan letras donde no corresponde.
+- Estilo visual shadcn, transiciones suaves, nada de alerts del navegador (usar diálogos y toasts de sonner).
+
+## Comandos
+
+```
+npm install
+npm run dev         # app en modo desarrollo
+npm run typecheck
+npm test            # vitest
+npm run build
+```
+
+El instalador de Windows no se arma en Linux (Wine falla); lo arma GitHub Actions.
+
+## Publicar una versión
+
+1. Typecheck, tests y build en verde.
+2. Subir la versión **sin tag**: `npm version patch --no-git-tag-version` (o `minor` para funciones nuevas).
+3. Commit y push a `main`.
+4. El workflow **"Publicar versión"** (`.github/workflows/release.yml`, en `windows-latest`) se dispara cuando cambia `package.json`: arma el instalador `Academia-Las-Piedras-Setup-<versión>.exe` y lo sube con `gh release` junto con `latest.yml`.
+5. Comprobar: `https://github.com/matias98vega/academia-las-piedras/releases/latest/download/latest.yml` debe mostrar la versión nueva. La app de la academia se actualiza sola al cerrarla y abrirla.
+
+No se usan tags pusheados a mano (el proxy de las sesiones en la nube los bloquea); la versión en `package.json` es lo que dispara la publicación. El workflow `ci.yml` ("Verificación") corre en cada push.
+
+## Historial de versiones relevantes
+
+- 0.3.1: auto-actualización silenciosa.
+- 0.6.x: módulos (Agenda, Permisos, Pagos), columnas "Debe" y "Notificación", título "Deudores", "Registrar pago" para cualquier alumno.
+- 0.7.0: paquetes de clases por categoría y clases sueltas (reemplazan el viejo "Precio por clase").
+- 0.7.1: alineación del botón Guardar en Moneda.
+
+## Ideas pendientes (no pedidas todavía)
+
+- Módulo de resultado de la prueba (aprobó / no aprobó, fecha).
+- Envío por email.
