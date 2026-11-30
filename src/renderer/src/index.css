@@ -30,6 +30,12 @@
   --input: oklch(0.92 0.004 286.32);
   --ring: oklch(0.705 0.015 286.067);
   --sidebar: oklch(0.985 0 0);
+  /* gráficos (Estadísticas): azul del logo, naranja de la marca, verde, celeste y gris */
+  --chart-1: oklch(0.42 0.12 258);
+  --chart-2: var(--brand-orange);
+  --chart-3: var(--success);
+  --chart-4: oklch(0.72 0.09 245);
+  --chart-5: oklch(0.705 0.015 286.067);
 }
 
 .dark {
@@ -55,6 +61,11 @@
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.552 0.016 285.938);
   --sidebar: oklch(0.18 0.006 285.885);
+  --chart-1: oklch(0.7 0.13 255);
+  --chart-2: var(--brand-orange);
+  --chart-3: var(--success);
+  --chart-4: oklch(0.52 0.09 258);
+  --chart-5: oklch(0.552 0.016 285.938);
 }
 
 @theme inline {
@@ -85,6 +96,11 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
 }
 
 @layer base {

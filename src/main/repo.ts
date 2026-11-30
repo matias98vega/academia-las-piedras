@@ -33,11 +33,32 @@ import {
   type ExamResult,
   type ExamFailedPart,
   type StudentMessageKind,
-  type MonthSummary
+  type MonthSummary,
+  type OverallSummary,
+  type StatsByName,
+  type StatsPeriod,
+  type YearSummary
 } from '@shared/types'
 import type { Row, Store } from './db'
 
 const now = () => new Date().toISOString()
+
+const emptyPeriod = (key: string): StatsPeriod => ({ key, lessons: 0, hours: 0, newStudents: 0, examsPassed: 0, examsFailed: 0, noShows: 0, collected: 0 })
+
+/** Suma varios períodos en uno. */
+function sumPeriods(key: string, list: StatsPeriod[]): StatsPeriod {
+  const t = emptyPeriod(key)
+  for (const p of list) {
+    t.lessons += p.lessons
+    t.hours += p.hours
+    t.newStudents += p.newStudents
+    t.examsPassed += p.examsPassed
+    t.examsFailed += p.examsFailed
+    t.noShows += p.noShows
+    t.collected += p.collected
+  }
+  return t
+}
 
 function assertKind(kind: CatalogKind): void {
   if (!CATALOG_KINDS.includes(kind)) throw new Error(`Lista desconocida: ${kind}`)
@@ -813,6 +834,15 @@ export class Repo {
       this.s.get<{ n: number }>("SELECT COUNT(*) AS n FROM appointments WHERE status = 'no_show' AND date >= ? AND date <= ?", [from, to])?.n ?? 0
     )
     const collected = Number(this.s.get<{ t: number }>('SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE date >= ? AND date <= ?', [from, to])?.t ?? 0)
+    const perDay = new Map(
+      this.s.all<{ d: string; n: number }>('SELECT date AS d, COUNT(*) AS n FROM lessons WHERE date >= ? AND date <= ? GROUP BY date', [from, to]).map((r) => [String(r.d), Number(r.n)])
+    )
+    const [y, m] = month.split('-').map(Number)
+    const days = new Date(y, m, 0).getDate()
+    const byDay = Array.from({ length: days }, (_, i) => {
+      const date = `${month}-${String(i + 1).padStart(2, '0')}`
+      return { date, lessons: perDay.get(date) ?? 0 }
+    })
     return {
       month,
       lessons: byInstructor.reduce((a, r) => a + r.lessons, 0),
@@ -822,7 +852,8 @@ export class Repo {
       newStudents,
       exams: this.examStats(from, to),
       noShows,
-      collected
+      collected,
+      byDay
     }
   }
 
@@ -834,6 +865,149 @@ export class Repo {
       [from, to]
     )
     return { passed: Number(r?.passed ?? 0), failed: Number(r?.failed ?? 0) }
+  }
+
+  /**
+   * Números agrupados por mes (`len` 7, "YYYY-MM") o por año (`len` 4, "YYYY") entre dos fechas.
+   * Solo devuelve los períodos que tienen algo.
+   */
+  private statsSeries(from: string, to: string, len: 4 | 7): Map<string, StatsPeriod> {
+    const map = new Map<string, StatsPeriod>()
+    const at = (key: string): StatsPeriod => {
+      let p = map.get(key)
+      if (!p) map.set(key, (p = emptyPeriod(key)))
+      return p
+    }
+    const range = [from, to]
+    for (const r of this.s.all<{ k: string; n: number; h: number }>(
+      `SELECT substr(date, 1, ${len}) AS k, COUNT(*) AS n, COALESCE(SUM(hours), 0) AS h FROM lessons WHERE date >= ? AND date <= ? GROUP BY k`,
+      range
+    )) {
+      at(r.k).lessons = Number(r.n)
+      at(r.k).hours = Number(r.h)
+    }
+    for (const r of this.s.all<{ k: string; n: number }>(
+      `SELECT substr(created_at, 1, ${len}) AS k, COUNT(*) AS n FROM students WHERE substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ? GROUP BY k`,
+      range
+    ))
+      at(r.k).newStudents = Number(r.n)
+    for (const r of this.s.all<{ k: string; passed: number; failed: number; noshow: number }>(
+      `SELECT substr(date, 1, ${len}) AS k,
+         COALESCE(SUM(kind = 'exam' AND status != 'cancelled' AND exam_result = 'passed'), 0) AS passed,
+         COALESCE(SUM(kind = 'exam' AND status != 'cancelled' AND exam_result = 'failed'), 0) AS failed,
+         COALESCE(SUM(status = 'no_show'), 0) AS noshow
+       FROM appointments WHERE date >= ? AND date <= ? GROUP BY k`,
+      range
+    )) {
+      at(r.k).examsPassed = Number(r.passed)
+      at(r.k).examsFailed = Number(r.failed)
+      at(r.k).noShows = Number(r.noshow)
+    }
+    for (const r of this.s.all<{ k: string; t: number }>(
+      `SELECT substr(date, 1, ${len}) AS k, COALESCE(SUM(amount), 0) AS t FROM payments WHERE date >= ? AND date <= ? GROUP BY k`,
+      range
+    ))
+      at(r.k).collected = Number(r.t)
+    return map
+  }
+
+  /** Clases y horas por instructor o por categoría entre dos fechas. */
+  private statsBy(column: 'instructor_id' | 'category_id', from: string, to: string): StatsByName[] {
+    const table = column === 'instructor_id' ? 'instructors' : 'categories'
+    return this.s
+      .all<{ name: string | null; n: number; h: number }>(
+        `SELECT t.name AS name, COUNT(*) AS n, COALESCE(SUM(l.hours), 0) AS h
+         FROM lessons l LEFT JOIN ${table} t ON t.id = l.${column}
+         WHERE l.date >= ? AND l.date <= ?
+         GROUP BY l.${column} ORDER BY n DESC, t.name`,
+        [from, to]
+      )
+      .map((r) => ({ name: r.name ?? (column === 'instructor_id' ? 'Sin instructor' : 'Sin categoría'), lessons: Number(r.n), hours: Number(r.h) }))
+  }
+
+  /** Primera fecha con algún dato (alumno, clase, turno o pago), o null si la base está vacía. */
+  private firstDataDate(): string | null {
+    const r = this.s.get<{ d: string | null }>(
+      `SELECT MIN(d) AS d FROM (
+         SELECT MIN(substr(created_at, 1, 10)) AS d FROM students
+         UNION ALL SELECT MIN(date) FROM lessons
+         UNION ALL SELECT MIN(date) FROM appointments
+         UNION ALL SELECT MIN(date) FROM payments)`
+    )
+    return r?.d ? String(r.d) : null
+  }
+
+  /** Resumen de un año: totales, los 12 meses, y clases por instructor y por categoría. */
+  yearSummary(year: number): YearSummary {
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error('Año inválido.')
+    const from = `${year}-01-01`
+    const to = `${year}-12-31`
+    const series = this.statsSeries(from, to, 7)
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const key = `${year}-${String(i + 1).padStart(2, '0')}`
+      return series.get(key) ?? emptyPeriod(key)
+    })
+    const first = this.firstDataDate()
+    return {
+      year,
+      totals: sumPeriods(String(year), months),
+      months,
+      byInstructor: this.statsBy('instructor_id', from, to),
+      byCategory: this.statsBy('category_id', from, to),
+      firstYear: first ? Math.min(Number(first.slice(0, 4)), year) : year
+    }
+  }
+
+  /** Resumen general: desde el primer dato cargado hasta hoy. */
+  overallSummary(today = dateToIso(new Date())): OverallSummary {
+    const since = this.firstDataDate()
+    const from = since ?? today
+    const to = '9999-12-31'
+    const series = this.statsSeries(from, to, 4)
+    const years: StatsPeriod[] = []
+    for (let y = Number(from.slice(0, 4)); y <= Number(today.slice(0, 4)); y++) years.push(series.get(String(y)) ?? emptyPeriod(String(y)))
+    const monthly = this.statsSeries(from, to, 7)
+    const months: StatsPeriod[] = []
+    for (let d = new Date(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, 1); dateToIso(d).slice(0, 7) <= today.slice(0, 7); d.setMonth(d.getMonth() + 1)) {
+      const key = dateToIso(d).slice(0, 7)
+      months.push(monthly.get(key) ?? emptyPeriod(key))
+    }
+    const st = this.s.get<{ total: number; active: number }>('SELECT COUNT(*) AS total, COALESCE(SUM(active), 0) AS active FROM students')
+    const total = Number(st?.total ?? 0)
+    const active = Number(st?.active ?? 0)
+    const lessonsByCat = this.statsBy('category_id', from, to)
+    const studentsByCat = new Map(
+      this.s
+        .all<{ name: string | null; n: number }>(
+          `SELECT c.name AS name, COUNT(DISTINCT x.ci) AS n FROM (
+             SELECT student_ci AS ci, category_id AS cat FROM class_packages
+             UNION SELECT student_ci, category_id FROM lessons) x
+           LEFT JOIN categories c ON c.id = x.cat GROUP BY x.cat`
+        )
+        .map((r) => [r.name ?? 'Sin categoría', Number(r.n)])
+    )
+    const byCategory = [...new Set([...lessonsByCat.map((c) => c.name), ...studentsByCat.keys()])]
+      .map((name) => {
+        const l = lessonsByCat.find((c) => c.name === name)
+        return { name, lessons: l?.lessons ?? 0, hours: l?.hours ?? 0, students: studentsByCat.get(name) ?? 0 }
+      })
+      .sort((a, b) => b.students - a.students || b.lessons - a.lessons)
+    const avg = this.s.get<{ avg: number | null }>(
+      `SELECT AVG(n) AS avg FROM (
+         SELECT (SELECT COUNT(*) FROM lessons l WHERE l.student_ci = a.student_ci
+                   AND (a.category_id IS NULL OR l.category_id = a.category_id) AND l.date <= a.date) AS n
+         FROM appointments a WHERE a.kind = 'exam' AND a.exam_result = 'passed' AND a.status != 'cancelled')`
+    )
+    return {
+      totals: sumPeriods('total', years),
+      years,
+      months,
+      students: { total, active, finished: total - active },
+      byCategory,
+      byInstructor: this.statsBy('instructor_id', from, to),
+      avgLessonsToPass: avg?.avg == null ? null : Number(avg.avg),
+      since
+    }
   }
 
   appointmentDelete(id: number): void {

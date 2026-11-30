@@ -1,47 +1,18 @@
 import * as React from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import type { MonthSummary } from '@shared/types'
-import { MONTHS } from '@shared/agenda'
+import { longDayLabel } from '@shared/agenda'
 import { formatDate, todayIso } from '@shared/format'
 import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
 import { useApp } from '@/hooks/app-context'
 import { useModuleEnabled } from '@/modules/enabled'
 import { PageHeader } from '@/components/layout'
-import { Button } from '@/components/ui/button'
-import { Hint } from '@/components/ui/tooltip'
+import { ColumnChart, hoursLabel, monthLabel, PeriodNav, shiftMonth, Stat, StatGrid } from '@/components/stats'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-/** "2026-11" → "noviembre 2026". */
-function monthLabel(month: string): string {
-  const [y, m] = month.split('-').map(Number)
-  return `${MONTHS[m - 1]} ${y}`
-}
-
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split('-').map(Number)
-  const d = new Date(y, m - 1 + delta, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
-/** 1 → "1 h", 1.5 → "1,5 h". */
-const hoursLabel = (h: number) => `${h.toLocaleString('es-UY', { maximumFractionDigits: 1 })} h`
-
-function Stat({ label, value, detail }: { label: string; value: React.ReactNode; detail?: React.ReactNode }) {
-  return (
-    <Card className="gap-1 py-5">
-      <CardHeader className="px-5">
-        <CardDescription>{label}</CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
-        {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
-      </CardHeader>
-    </Card>
-  )
-}
-
-/** Resumen del mes: lo que pasó en la academia, para cerrar el mes y pagarle a los instructores. */
+/** Estadísticas → Resumen del mes: lo que pasó en la academia, para cerrar el mes y pagarle a los instructores. */
 export function SummaryPage() {
   const { settings, dataVersion } = useApp()
   const agendaOn = useModuleEnabled('agenda')
@@ -59,36 +30,26 @@ export function SummaryPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader
+        breadcrumb={[{ label: 'Estadísticas' }, { label: 'Resumen del mes' }]}
         title="Resumen del mes"
         description="Clases dadas por instructor, uso de los vehículos, alumnos nuevos y más."
         actions={
-          <div className="flex items-center gap-1">
-            <Hint label="Mes anterior">
-              <Button variant="ghost" size="icon" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="Mes anterior">
-                <ChevronLeftIcon />
-              </Button>
-            </Hint>
-            <span className="w-36 text-center text-sm font-medium capitalize">{monthLabel(month)}</span>
-            <Hint label="Mes siguiente">
-              <span className="inline-flex">
-                <Button variant="ghost" size="icon" disabled={month >= current} onClick={() => setMonth((m) => shiftMonth(m, 1))} aria-label="Mes siguiente">
-                  <ChevronRightIcon />
-                </Button>
-              </span>
-            </Hint>
-            {month !== current && (
-              <Button variant="outline" size="sm" className="ml-1" onClick={() => setMonth(current)}>
-                Este mes
-              </Button>
-            )}
-          </div>
+          <PeriodNav
+            unit="Mes"
+            label={monthLabel(month)}
+            onPrev={() => setMonth((m) => shiftMonth(m, -1))}
+            onNext={() => setMonth((m) => shiftMonth(m, 1))}
+            canNext={month < current}
+            onCurrent={month !== current ? () => setMonth(current) : undefined}
+            currentLabel="Este mes"
+          />
         }
       />
 
       {data && (
         <div key={month} className="flex animate-fade flex-col gap-6">
           {/* las tarjetas se reparten en una fila (son 2 a 5, según los módulos prendidos) */}
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-4">
+          <StatGrid>
             <Stat label="Clases dadas" value={data.lessons} detail={data.lessons ? hoursLabel(data.hours) : 'Ninguna cargada'} />
             <Stat label="Alumnos nuevos" value={data.newStudents.length} />
             {agendaOn && (
@@ -100,7 +61,27 @@ export function SummaryPage() {
             )}
             {agendaOn && <Stat label="Faltas" value={data.noShows} detail="Turnos en que el alumno no vino" />}
             {paymentsOn && <Stat label="Cobrado" value={formatMoney(data.collected, settings.currency)} detail="Suma de los pagos del mes" />}
-          </div>
+          </StatGrid>
+
+          {data.lessons > 0 && (
+            <Card className="gap-3">
+              <CardHeader>
+                <CardTitle>Clases por día</CardTitle>
+                <CardDescription>Clases con notas cargadas cada día de {monthLabel(month)}.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ColumnChart
+                  data={data.byDay}
+                  xKey="date"
+                  yKey="lessons"
+                  label="Clases"
+                  tickFormatter={(d) => String(Number(d.slice(8)))}
+                  labelFormatter={(d) => <span className="capitalize">{longDayLabel(d)}</span>}
+                  className="h-48"
+                />
+              </CardContent>
+            </Card>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="gap-3">

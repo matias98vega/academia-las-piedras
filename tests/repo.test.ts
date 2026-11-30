@@ -274,7 +274,46 @@ describe('pruebas y vehículos', () => {
     expect(r.noShows).toBe(1)
     expect(r.collected).toBe(3000)
     expect(r.exams).toEqual({ passed: 0, failed: 0 })
+    expect(r.byDay).toHaveLength(30)
+    expect(r.byDay.find((d) => d.date === '2026-11-10')!.lessons).toBe(1)
     expect(r.newStudents.map((s) => s.name)).toEqual(repo.studentsList({}).filter((s) => s.createdAt.startsWith('2026-11')).map((s) => `${s.firstName} ${s.lastName}`))
+  })
+
+  it('resumen del año y general: mes a mes, por año, por categoría y clases hasta aprobar', () => {
+    addStudent()
+    const [i1] = repo.catalogList('instructors')
+    let n = 0
+    const lesson = (date: string, hours = 1) =>
+      repo.lessonSave({ studentCi: '45123370', number: ++n, date, categoryId: 1, classTypeId: 1, instructorId: i1.id, hours, comment: '', scores: [] })
+    lesson('2025-12-20')
+    lesson('2026-01-10', 1.5)
+    lesson('2026-03-02')
+    lesson('2026-03-09')
+    repo.paymentSave({ studentCi: '45123370', date: '2026-03-01', amount: 2000, method: 'Efectivo', note: '' })
+    const exam = repo.appointmentSave({ kind: 'exam', examMode: 'theory_practice', studentCi: '45123370', date: '2026-03-20', start: '09:00', duration: 60, categoryId: 1, instructorId: i1.id, vehicleId: 1, classTypeId: null, notes: '' })
+    repo.examSetResult(exam.id, 'passed', null, false, '2026-03-21')
+    lesson('2026-04-01') // después de aprobar: no cuenta para el promedio
+
+    const y = repo.yearSummary(2026)
+    expect(y.months).toHaveLength(12)
+    expect(y.months.map((m) => m.lessons)).toEqual([1, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+    expect(y.totals).toMatchObject({ lessons: 4, hours: 4.5, examsPassed: 1, collected: 2000 })
+    expect(y.byInstructor).toEqual([{ name: i1.name, lessons: 4, hours: 4.5 }])
+    expect(y.firstYear).toBe(2025) // la primera clase es de 2025
+
+    const o = repo.overallSummary('2026-11-30')
+    expect(o.since).toBe('2025-12-20')
+    expect(o.years.map((p) => [p.key, p.lessons])).toEqual([
+      ['2025', 1],
+      ['2026', 4]
+    ])
+    expect(o.totals.lessons).toBe(5)
+    expect(o.months[0].key).toBe('2025-12')
+    expect(o.months.at(-1)!.key).toBe('2026-11')
+    expect(o.months.reduce((a, p) => a + p.lessons, 0)).toBe(5)
+    expect(o.students).toEqual({ total: 1, active: 1, finished: 0 })
+    expect(o.byCategory[0]).toMatchObject({ students: 1, lessons: 5 })
+    expect(o.avgLessonsToPass).toBe(4) // las 4 clases hasta el 20/03
   })
 
   it('faltas: "no vino" cuenta por alumno y, si se elige, descuenta una clase', () => {

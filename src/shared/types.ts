@@ -402,6 +402,55 @@ export interface ChannelResult {
 }
 
 /** Resumen de un mes (pantalla "Resumen"). */
+/** Números de un período (un mes o un año) para las estadísticas. */
+export interface StatsPeriod {
+  /** YYYY-MM o YYYY */
+  key: string
+  /** Clases cargadas (con notas) y sus horas. */
+  lessons: number
+  hours: number
+  newStudents: number
+  examsPassed: number
+  examsFailed: number
+  noShows: number
+  collected: number
+}
+
+export interface StatsByName {
+  name: string
+  lessons: number
+  hours: number
+}
+
+/** Resumen del año: totales, mes a mes, y por instructor y categoría. */
+export interface YearSummary {
+  year: number
+  totals: StatsPeriod
+  /** Los 12 meses, de enero a diciembre (los que no llegaron, en cero). */
+  months: StatsPeriod[]
+  byInstructor: StatsByName[]
+  byCategory: StatsByName[]
+  /** Primer año con datos (para no ir más atrás). */
+  firstYear: number
+}
+
+/** Resumen general: desde que se empezó a usar la app. */
+export interface OverallSummary {
+  totals: StatsPeriod
+  /** Año por año, desde el primero con datos. */
+  years: StatsPeriod[]
+  /** Mes a mes, desde el primer mes con datos hasta este. */
+  months: StatsPeriod[]
+  students: { total: number; active: number; finished: number }
+  /** Alumnos (con clases contratadas o cargadas) y clases por categoría. */
+  byCategory: (StatsByName & { students: number })[]
+  byInstructor: StatsByName[]
+  /** Clases que tomó en promedio un alumno hasta aprobar la prueba de esa categoría. */
+  avgLessonsToPass: number | null
+  /** Fecha del primer dato cargado. */
+  since: string | null
+}
+
 export interface MonthSummary {
   /** YYYY-MM */
   month: string
@@ -417,4 +466,6 @@ export interface MonthSummary {
   noShows: number
   /** Total cobrado en el mes (suma de pagos). */
   collected: number
+  /** Clases cargadas cada día del mes (todos los días, aunque sea cero). */
+  byDay: { date: string; lessons: number }[]
 }

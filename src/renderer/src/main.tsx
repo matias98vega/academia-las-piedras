@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from 'lucide-react'
 import './index.css'
@@ -13,6 +13,8 @@ import { SendPage } from '@/pages/send'
 import { PendingPage } from '@/pages/pending'
 import { SettingsPage } from '@/pages/settings'
 import { SummaryPage } from '@/pages/summary'
+import { StatsYearPage } from '@/pages/stats-year'
+import { StatsOverallPage } from '@/pages/stats-overall'
 import { useModules } from '@/modules'
 
 /**
@@ -64,7 +66,14 @@ function App() {
           {modules.flatMap((m) => m.routes ?? []).map((r) => (
             <Route key={r.path} path={r.path} element={r.element} />
           ))}
-          <Route path="resumen" element={<SummaryPage />} />
+          <Route path="estadisticas">
+            <Route index element={<Navigate to="mes" replace />} />
+            <Route path="mes" element={<SummaryPage />} />
+            <Route path="anio" element={<StatsYearPage />} />
+            <Route path="general" element={<StatsOverallPage />} />
+          </Route>
+          {/* la ruta vieja del resumen del mes */}
+          <Route path="resumen" element={<Navigate to="/estadisticas/mes" replace />} />
           <Route path="configuracion" element={<SettingsPage />} />
         </Route>
       </Routes>

@@ -13,6 +13,8 @@ import type {
   ExamResult,
   StudentMessageKind,
   MonthSummary,
+  OverallSummary,
+  YearSummary,
   TemplateKind,
   DebtRow,
   Payment,
@@ -92,6 +94,10 @@ export interface Api {
   examStats(from: string, to: string): Promise<{ passed: number; failed: number }>
   /** Resumen del mes (YYYY-MM): clases por instructor, vehículos, alumnos nuevos, pruebas, faltas, cobrado. */
   monthSummary(month: string): Promise<MonthSummary>
+  /** Resumen del año: totales, mes a mes, por instructor y por categoría. */
+  yearSummary(year: number): Promise<YearSummary>
+  /** Resumen general, desde el primer dato cargado. */
+  overallSummary(): Promise<OverallSummary>
 
   paymentsList(ci: string): Promise<Payment[]>
   paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
@@ -173,6 +179,8 @@ export const API_METHODS: ApiMethod[] = [
   'examSetResult',
   'examStats',
   'monthSummary',
+  'yearSummary',
+  'overallSummary',
   'packageSetPrice',
   'paymentsList',
   'paymentSave',

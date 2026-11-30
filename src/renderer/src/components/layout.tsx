@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
-import { ArrowLeftIcon, ChartColumnIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartColumnIcon, ChartNoAxesCombinedIcon, ChevronRightIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -13,6 +13,8 @@ import { Progress } from '@/components/ui/progress'
 import { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Kbd } from '@/components/ui/kbd'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
@@ -71,7 +73,7 @@ const NAV_SHORTCUTS: Record<string, string> = {
   '/permisos': '3',
   '/pagos': '4',
   '/envios': '5',
-  '/resumen': '6',
+  '/estadisticas/mes': '6',
   '/configuracion': '7'
 }
 
@@ -101,6 +103,106 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
         )}
       </NavLink>
     </Hint>
+  )
+}
+
+/** Las pantallas de Estadísticas (grupo plegable del menú). */
+const STATS_ITEMS = [
+  { to: '/estadisticas/mes', label: 'Resumen del mes', icon: CalendarDaysIcon },
+  { to: '/estadisticas/anio', label: 'Resumen del año', icon: CalendarRangeIcon },
+  { to: '/estadisticas/general', label: 'Resumen general', icon: ChartNoAxesCombinedIcon }
+]
+const STATS_OPEN_KEY = 'menu-estadisticas-abierto'
+
+/** Subítem de un grupo del menú (con la línea a la izquierda). */
+function SubNavItem({ to, label }: { to: string; label: string }) {
+  // igual que NavItem: la clase se calcula acá porque el tooltip le pasa sus propias clases al enlace
+  const isActive = !!useMatch({ path: to, end: true })
+  const key = NAV_SHORTCUTS[to]
+  return (
+    <Hint side="right" label={label} shortcut={key && `Ctrl+${key}`}>
+      <NavLink
+        to={to}
+        className={cn(
+          'flex h-8 items-center rounded-md px-2.5 text-sm whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
+          isActive && 'bg-accent font-medium text-accent-foreground'
+        )}
+      >
+        <span className="truncate">{label}</span>
+      </NavLink>
+    </Hint>
+  )
+}
+
+/**
+ * Grupo del menú con subcategorías (como el sidebar de shadcn): se abre y se cierra con la
+ * flecha y se recuerda. Con la barra colapsada, el ícono abre un menú al costado con las opciones.
+ */
+function NavGroup({ icon: Icon, label, base, items }: { icon: React.ElementType; label: string; base: string; items: typeof STATS_ITEMS }) {
+  const collapsed = React.useContext(SidebarContext)
+  const { pathname } = useLocation()
+  const inside = pathname.startsWith(base)
+  const [open, setOpen] = React.useState(() => {
+    try {
+      return localStorage.getItem(STATS_OPEN_KEY) !== '0'
+    } catch {
+      return true
+    }
+  })
+  const change = (o: boolean) => {
+    setOpen(o)
+    try {
+      localStorage.setItem(STATS_OPEN_KEY, o ? '1' : '0')
+    } catch {
+      // sin almacenamiento: igual se abre, solo que no se recuerda
+    }
+  }
+  // al entrar a una de sus pantallas (con un atajo o desde el buscador), se abre solo
+  React.useEffect(() => {
+    if (inside) setOpen(true)
+  }, [inside])
+  const navigate = useNavigate()
+
+  const row = (
+    <>
+      <Icon />
+      <ItemLabel>{label}</ItemLabel>
+      <ChevronRightIcon className={cn('ml-auto !size-3.5 transition-transform duration-200', fade, collapsed && 'opacity-0', open && 'rotate-90')} />
+    </>
+  )
+  // cerrado (o con la barra colapsada) se marca el grupo si se está en una de sus pantallas
+  const highlighted = inside && (collapsed || !open)
+
+  return (
+    <Collapsible open={open && !collapsed} onOpenChange={change}>
+      {collapsed ? (
+        <DropdownMenu>
+          <SidebarTip label={label}>
+            <DropdownMenuTrigger className={itemClass(highlighted)} aria-label={label}>
+              {row}
+            </DropdownMenuTrigger>
+          </SidebarTip>
+          <DropdownMenuContent side="right" align="start" className="min-w-48">
+            {items.map((it) => (
+              <DropdownMenuItem key={it.to} onSelect={() => navigate(it.to)} className={cn(pathname === it.to && 'bg-accent font-medium')}>
+                <it.icon /> {it.label}
+                {NAV_SHORTCUTS[it.to] && <Kbd className="ml-auto">Ctrl+{NAV_SHORTCUTS[it.to]}</Kbd>}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <CollapsibleTrigger className={itemClass(highlighted)}>{row}</CollapsibleTrigger>
+      )}
+      <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
+        {/* la línea de la izquierda queda justo debajo del centro del ícono */}
+        <div className="ml-[17px] flex flex-col gap-0.5 border-l py-0.5 pl-2">
+          {items.map((it) => (
+            <SubNavItem key={it.to} to={it.to} label={it.label} />
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -218,7 +320,7 @@ export function Layout() {
   }, [])
   // Atajos: Ctrl+B colapsa el menú y Ctrl+1…7 va a cada pantalla (solo las que están prendidas).
   const navigate = useNavigate()
-  const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/resumen', '/configuracion'], [modules])
+  const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/estadisticas/mes', '/configuracion'], [modules])
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Alt+← : volver a la pantalla anterior (como en el navegador)
@@ -265,7 +367,7 @@ export function Layout() {
     { to: '/', label: 'Alumnos', icon: UsersIcon },
     ...modules.flatMap((m) => m.nav ?? []).map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
     { to: '/envios', label: 'Envíos pendientes', icon: SendIcon },
-    { to: '/resumen', label: 'Resumen del mes', icon: ChartColumnIcon },
+    ...STATS_ITEMS.map((it) => ({ ...it, label: `Estadísticas: ${it.label.toLowerCase()}` })),
     { to: '/configuracion', label: 'Configuración', icon: SettingsIcon }
   ].map((s) => ({ ...s, shortcut: NAV_SHORTCUTS[s.to] && `Ctrl+${NAV_SHORTCUTS[s.to]}` }))
 
@@ -305,9 +407,7 @@ export function Layout() {
             <NavItem to="/envios" icon={SendIcon} count={pending}>
               Envíos pendientes
             </NavItem>
-            <NavItem to="/resumen" icon={ChartColumnIcon}>
-              Resumen del mes
-            </NavItem>
+            <NavGroup icon={ChartColumnIcon} label="Estadísticas" base="/estadisticas" items={STATS_ITEMS} />
             <NavItem to="/configuracion" icon={SettingsIcon}>
               Configuración
             </NavItem>
@@ -361,7 +461,7 @@ function BackButton() {
 
 export interface Crumb {
   label: React.ReactNode
-  /** Sin `to` es la pantalla actual. */
+  /** Sin `to`: la pantalla actual si es el último, o una sección sin pantalla propia (solo texto). */
   to?: string
 }
 
@@ -382,8 +482,11 @@ export function PageHeader({ title, description, actions, breadcrumb }: { title:
                       <BreadcrumbLink asChild>
                         <Link to={c.to}>{c.label}</Link>
                       </BreadcrumbLink>
-                    ) : (
+                    ) : i === breadcrumb.length - 1 ? (
                       <BreadcrumbPage>{c.label}</BreadcrumbPage>
+                    ) : (
+                      // una sección sin pantalla propia (p. ej. "Estadísticas"): solo texto
+                      <span>{c.label}</span>
                     )}
                   </BreadcrumbItem>
                 </React.Fragment>
