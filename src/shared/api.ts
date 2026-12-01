@@ -134,6 +134,10 @@ export interface Api {
   backupExport(): Promise<string | null>
   backupRestore(): Promise<boolean>
   openDataFolder(): Promise<void>
+  /** Ficha del alumno en PDF: pregunta dónde guardarla. Devuelve la ruta, o null si se canceló. */
+  studentPdf(ci: string, categoryId: number | null, logo: string | null): Promise<string | null>
+  /** Abre un PDF que guardó la app (la ficha), con el programa de Windows. */
+  openPdf(file: string): Promise<void>
 
   updaterStatus(): Promise<UpdaterStatus>
   updaterCheck(): Promise<void>
@@ -216,6 +220,8 @@ export const API_METHODS: ApiMethod[] = [
   'backupExport',
   'backupRestore',
   'openDataFolder',
+  'studentPdf',
+  'openPdf',
   'updaterStatus',
   'updaterCheck',
   'updaterDownload',

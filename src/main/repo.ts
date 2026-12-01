@@ -1,5 +1,6 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
+import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
 import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
@@ -1200,6 +1201,52 @@ export class Repo {
       })
       .filter((p) => p.daysLeft <= permitWarnDays)
       .sort((a, b) => a.daysLeft - b.daysLeft)
+  }
+
+  /**
+   * Datos de la ficha en PDF de un alumno (sin el logo, que lo pone el renderer). Con categoría,
+   * solo las clases, pruebas y permiso de ese curso (como se ve en la ficha de la app).
+   */
+  studentSheet(ciRaw: string, categoryId: number | null, today = dateToIso(new Date())): Omit<StudentSheet, 'logo'> {
+    const d = this.studentGet(ciRaw)
+    if (!d) throw new Error('No se encontró el alumno.')
+    const settings = this.settingsGet()
+    const lessons = categoryId === null ? d.lessons : d.lessons.filter((l) => (l.categoryId ?? 0) === categoryId)
+    const course = categoryId === null ? null : (d.courses.find((c) => c.categoryId === categoryId) ?? null)
+    const usedIds = new Set(lessons.flatMap((l) => l.scores.map((s) => s.itemId)))
+    const items = this.catalogList('eval_items', true)
+      .filter((i) => i.active || usedIds.has(i.id))
+      .map((i) => ({ id: i.id, name: i.name }))
+    const permit =
+      settings.modules.permits !== false && categoryId !== null ? (this.permitsList(d.student.ci).find((p) => p.categoryId === categoryId) ?? null) : null
+    const exams =
+      settings.modules.agenda !== false
+        ? this.appointmentsList({ from: '2000-01-01', to: '2999-12-31', studentCi: d.student.ci }).filter(
+            (a) => a.kind === 'exam' && (categoryId === null || a.categoryId === categoryId)
+          )
+        : []
+    return {
+      academy: settings.academyName,
+      countryCode: settings.countryCode,
+      generatedOn: today,
+      student: { ci: d.student.ci, firstName: d.student.firstName, lastName: d.student.lastName, phone: d.student.phone, active: d.student.active },
+      categoryName: course?.categoryName ?? (categoryId === null ? d.categoryName : null),
+      course: course ? { done: course.done, contracted: course.contracted, missed: course.missed } : null,
+      permitExpires: permit?.expires ?? null,
+      scoreMin: settings.scoreMin,
+      scoreMax: settings.scoreMax,
+      items,
+      lessons: lessons.map((l) => ({
+        number: l.number,
+        date: l.date,
+        classTypeName: l.classTypeName,
+        instructorName: l.instructorName,
+        scores: Object.fromEntries(l.scores.map((s) => [s.itemId, s.score])),
+        comment: l.comment
+      })),
+      exams: exams.map((a) => ({ date: a.date, mode: a.examMode, result: a.examResult, failedPart: a.examFailedPart })),
+      showComments: settings.shareInstructorComment
+    }
   }
 
   /** ¿El permiso de ese curso está vencido en esa fecha? Devuelve el aviso o null. */

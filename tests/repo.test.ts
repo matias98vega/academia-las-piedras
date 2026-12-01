@@ -8,6 +8,7 @@ import { MIGRATIONS, Store } from '../src/main/db'
 import { Repo } from '../src/main/repo'
 import { nextExamMode } from '../src/shared/types'
 import { seriesDayLabel, weeklyDates } from '../src/shared/agenda'
+import { itemAverage, studentSheetFileName, studentSheetHtml } from '../src/shared/student-sheet'
 
 const require = createRequire(import.meta.url)
 const wasm = require.resolve('sql.js/dist/sql-wasm.wasm')
@@ -159,6 +160,32 @@ describe('repo', () => {
     expect(rem).toContain('que mañana tenés clase')
     repo.appointmentMarkSent(a.id, 'reminder')
     expect(repo.appointmentGet(a.id)!.reminderSentAt).not.toBeNull()
+  })
+
+  it('ficha en PDF: planilla por clase, promedios, pruebas y comentarios solo si se comparten', () => {
+    addStudent()
+    repo.settingsSet({ academyName: 'Academia <Test>' })
+    const items = repo.catalogList('eval_items')
+    const sc = (vals: (number | null)[]) => items.map((it, i) => ({ itemId: it.id, score: vals[i] ?? null }))
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 1, date: '2026-11-16', classTypeId: 1, instructorId: 1, hours: 1, comment: 'Arranque <bien>', scores: sc([1, 2]) })
+    repo.lessonSave({ categoryId: 1, studentCi: '45123370', number: 2, date: '2026-11-19', classTypeId: 1, instructorId: 2, hours: 1, comment: '', scores: sc([2.5, null]) })
+    const ex = repo.appointmentSave({ kind: 'exam', examMode: 'theory_practice', studentCi: '45123370', date: '2026-11-25', start: '09:00', duration: 90, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: null, notes: '' })
+    repo.examSetResult(ex.id, 'failed', 'practice', false, '2026-11-26')
+
+    const sheet = repo.studentSheet('4.512.337-0', 1, '2026-11-30')
+    expect(sheet.course).toEqual({ done: 2, contracted: 10, missed: 0 })
+    expect(sheet.lessons.map((l) => l.number)).toEqual([1, 2])
+    expect(itemAverage({ ...sheet, logo: null }, items[0].id)).toBe(1.8) // (1 + 2,5) / 2 = 1,75 → 1,8
+    expect(itemAverage({ ...sheet, logo: null }, items[1].id)).toBe(2) // el "no se practicó" no cuenta
+    const html = studentSheetHtml({ ...sheet, logo: null })
+    expect(html).toContain('Lucía Fernández')
+    expect(html).toContain('Academia &lt;Test&gt;') // se escapa
+    expect(html).toContain('4.512.337-0')
+    expect(html).toContain('No aprobó</span> (el práctico)')
+    expect(html).not.toContain('Arranque &lt;bien') // comentarios internos por defecto
+    expect(studentSheetFileName({ ...sheet, logo: null })).toBe('Ficha - Lucía Fernández (A).pdf')
+    repo.settingsSet({ shareInstructorComment: true })
+    expect(studentSheetHtml({ ...repo.studentSheet('45123370', 1, '2026-11-30'), logo: null })).toContain('Arranque &lt;bien&gt;')
   })
 
   it('agenda: turnos que se repiten (fechas, todo o nada y una sola confirmación)', () => {

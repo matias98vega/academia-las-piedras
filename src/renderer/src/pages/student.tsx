@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { CalendarPlusIcon, ClipboardCheckIcon, ListChecksIcon, MoreHorizontalIcon, UserXIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
+import { CalendarPlusIcon, ClipboardCheckIcon, FileDownIcon, ListChecksIcon, MoreHorizontalIcon, UserXIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
 import type { Lesson, StudentDetail } from '@shared/types'
 import { formatCi, formatDate, formatPhone, formatScore, parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
@@ -9,6 +9,7 @@ import { notifyDeleted } from '@/lib/undo'
 import { useConfirm } from '@/components/confirm'
 import { useSticky } from '@/hooks/use-sticky'
 import { cn, errorMessage } from '@/lib/utils'
+import logo from '@/assets/logo.png'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { PageSkeleton } from '@/components/page-skeleton'
@@ -100,6 +101,21 @@ function LessonContextMenu({ lesson, onDelete, children }: { lesson: Lesson; onD
       </ContextMenuContent>
     </ContextMenu>
   )
+}
+
+/** El logo de la app como data URL (va embebido en la ficha en PDF). */
+async function logoDataUrl(): Promise<string | null> {
+  try {
+    const blob = await (await fetch(logo)).blob()
+    return await new Promise((resolve) => {
+      const r = new FileReader()
+      r.onload = () => resolve(typeof r.result === 'string' ? r.result : null)
+      r.onerror = () => resolve(null)
+      r.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
 }
 
 function ScoresTable({ title, lessons, onDelete }: { title: React.ReactNode; lessons: Lesson[]; onDelete: (l: Lesson) => void }) {
@@ -400,6 +416,18 @@ export function StudentPage() {
     setToDelete(null)
   }
 
+  /** Ficha en PDF del curso que se está viendo (pregunta dónde guardarla). */
+  async function savePdf() {
+    if (!detail) return
+    try {
+      const file = await api.studentPdf(detail.student.ci, course?.categoryId ?? null, await logoDataUrl())
+      if (!file) return
+      toast.success('Ficha guardada en PDF', { action: { label: 'Abrir', onClick: () => void api.openPdf(file).catch((e) => toast.error(errorMessage(e))) } })
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
   async function deleteStudent() {
     try {
       await api.studentDelete(student.ci)
@@ -451,6 +479,9 @@ export function StudentPage() {
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setAdding(true)}>
                   <PlusIcon /> Sumar clases o nuevo curso
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void savePdf()}>
+                  <FileDownIcon /> Ficha en PDF{course && detail.courses.length > 1 ? ` (categoría ${course.categoryName})` : ''}
                 </DropdownMenuItem>
                 {agendaOn && (
                   <DropdownMenuItem onSelect={() => agenda.newAppointment({ kind: 'exam', studentCi: student.ci, categoryId: course?.categoryId || undefined })}>

@@ -1,5 +1,6 @@
 // Implementación de la API que usa la interfaz (ver src/shared/api.ts).
 
+import { studentSheetFileName, studentSheetHtml } from '@shared/student-sheet'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, nativeTheme, shell } from 'electron'
@@ -18,6 +19,30 @@ export interface ApiDeps {
   repo: Repo
   wasmPath: string
   backupDir: string
+}
+
+/**
+ * Convierte una página HTML en PDF con el motor de la app (ventana oculta, sin JavaScript).
+ * Se escribe a un archivo temporal en vez de un data: URL porque el logo la hace pesada.
+ */
+async function htmlToPdf(html: string): Promise<Buffer> {
+  const tmp = path.join(app.getPath('temp'), `academia-ficha-${process.pid}-${Date.now()}.html`)
+  fs.writeFileSync(tmp, html, 'utf8')
+  const bw = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } })
+  try {
+    await bw.loadFile(tmp)
+    return await bw.webContents.printToPDF({
+      preferCSSPageSize: true,
+      printBackground: true,
+      displayHeaderFooter: true,
+      headerTemplate: '<div></div>',
+      footerTemplate:
+        '<div style="width:100%;font-size:8px;color:#737373;padding:0 12mm;text-align:right;font-family:Segoe UI,sans-serif">Página <span class="pageNumber"></span> de <span class="totalPages"></span></div>'
+    })
+  } finally {
+    bw.destroy()
+    fs.rmSync(tmp, { force: true })
+  }
 }
 
 export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
@@ -298,6 +323,25 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     },
     async openDataFolder() {
       await shell.openPath(path.dirname(store.file))
+    },
+    async studentPdf(ci, categoryId, logo) {
+      // el logo lo manda el renderer: solo se acepta una imagen embebida
+      const sheet = { ...repo.studentSheet(ci, categoryId), logo: logo && /^data:image\/(png|jpeg);base64,/.test(logo) ? logo : null }
+      const opts = {
+        title: 'Guardar la ficha en PDF',
+        defaultPath: path.join(app.getPath('documents'), studentSheetFileName(sheet)),
+        filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      }
+      const w = win()
+      const res = await (w ? dialog.showSaveDialog(w, opts) : dialog.showSaveDialog(opts))
+      if (res.canceled || !res.filePath) return null
+      fs.writeFileSync(res.filePath, await htmlToPdf(studentSheetHtml(sheet)))
+      return res.filePath
+    },
+    async openPdf(file) {
+      if (!/\.pdf$/i.test(file) || !fs.existsSync(file)) throw new Error('No se encontró el PDF.')
+      const err = await shell.openPath(file)
+      if (err) throw new Error(err)
     },
 
     async updaterStatus() {
