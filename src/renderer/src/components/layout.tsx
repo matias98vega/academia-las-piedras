@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
-import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartColumnIcon, ChartNoAxesCombinedIcon, ChevronRightIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModuleEnabled, useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -13,8 +13,6 @@ import { Progress } from '@/components/ui/progress'
 import { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Kbd } from '@/components/ui/kbd'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
@@ -45,7 +43,7 @@ const fade = 'transition-opacity duration-200 ease-linear'
 /** Fila de la barra: el ícono queda siempre en el mismo lugar, colapsada o no. */
 function itemClass(active = false) {
   return cn(
-    'relative flex h-9 w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-left text-sm whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&>svg]:size-4 [&>svg]:shrink-0',
+    'relative flex h-8 w-full shrink-0 items-center gap-2 overflow-hidden rounded-md px-2 text-left text-sm whitespace-nowrap text-foreground/85 outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&>svg]:size-4 [&>svg]:shrink-0',
     active && 'bg-accent font-medium text-accent-foreground'
   )
 }
@@ -100,7 +98,7 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
               </Badge>
             </span>
             {/* colapsada, el contador pasa a ser un punto sobre el ícono */}
-            <span className={cn('absolute top-1.5 left-[22px] size-2 rounded-full bg-primary ring-2 ring-sidebar', fade, !collapsed && 'opacity-0')} />
+            <span className={cn('absolute top-1 left-[20px] size-2 rounded-full bg-primary ring-2 ring-sidebar', fade, !collapsed && 'opacity-0')} />
           </>
         )}
       </NavLink>
@@ -108,103 +106,27 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
   )
 }
 
-/** Las pantallas de Estadísticas (grupo plegable del menú). */
+/** Las pantallas de Estadísticas (grupo del menú). */
 const STATS_ITEMS = [
   { to: '/estadisticas/mes', label: 'Resumen del mes', icon: CalendarDaysIcon },
   { to: '/estadisticas/anio', label: 'Resumen del año', icon: CalendarRangeIcon },
   { to: '/estadisticas/general', label: 'Resumen general', icon: ChartNoAxesCombinedIcon }
 ]
-const STATS_OPEN_KEY = 'menu-estadisticas-abierto'
-
-/** Subítem de un grupo del menú (con la línea a la izquierda). */
-function SubNavItem({ to, label }: { to: string; label: string }) {
-  // igual que NavItem: la clase se calcula acá porque el tooltip le pasa sus propias clases al enlace
-  const isActive = !!useMatch({ path: to, end: true })
-  const key = NAV_SHORTCUTS[to]
-  return (
-    <Hint side="right" label={label} shortcut={key && `Ctrl+${key}`}>
-      <NavLink
-        to={to}
-        className={cn(
-          'flex h-8 items-center rounded-md px-2.5 text-sm whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
-          isActive && 'bg-accent font-medium text-accent-foreground'
-        )}
-      >
-        <span className="truncate">{label}</span>
-      </NavLink>
-    </Hint>
-  )
-}
 
 /**
- * Grupo del menú con subcategorías (como el sidebar de shadcn): se abre y se cierra con la
- * flecha y se recuerda. Con la barra colapsada, el ícono abre un menú al costado con las opciones.
+ * Grupo del menú con título (como "Documents" en el sidebar de shadcn). Con la barra
+ * colapsada el título se desvanece y queda una rayita que separa los íconos.
  */
-function NavGroup({ icon: Icon, label, base, items }: { icon: React.ElementType; label: string; base: string; items: typeof STATS_ITEMS }) {
+function NavSection({ label, children }: { label: string; children: React.ReactNode }) {
   const collapsed = React.useContext(SidebarContext)
-  const { pathname } = useLocation()
-  const inside = pathname.startsWith(base)
-  const [open, setOpen] = React.useState(() => {
-    try {
-      return localStorage.getItem(STATS_OPEN_KEY) !== '0'
-    } catch {
-      return true
-    }
-  })
-  const change = (o: boolean) => {
-    setOpen(o)
-    try {
-      localStorage.setItem(STATS_OPEN_KEY, o ? '1' : '0')
-    } catch {
-      // sin almacenamiento: igual se abre, solo que no se recuerda
-    }
-  }
-  // al entrar a una de sus pantallas (con un atajo o desde el buscador), se abre solo
-  React.useEffect(() => {
-    if (inside) setOpen(true)
-  }, [inside])
-  const navigate = useNavigate()
-
-  const row = (
-    <>
-      <Icon />
-      <ItemLabel>{label}</ItemLabel>
-      <ChevronRightIcon className={cn('ml-auto !size-3.5 transition-transform duration-200', fade, collapsed && 'opacity-0', open && 'rotate-90')} />
-    </>
-  )
-  // cerrado (o con la barra colapsada) se marca el grupo si se está en una de sus pantallas
-  const highlighted = inside && (collapsed || !open)
-
   return (
-    <Collapsible open={open && !collapsed} onOpenChange={change}>
-      {collapsed ? (
-        <DropdownMenu>
-          <SidebarTip label={label}>
-            <DropdownMenuTrigger className={itemClass(highlighted)} aria-label={label}>
-              {row}
-            </DropdownMenuTrigger>
-          </SidebarTip>
-          <DropdownMenuContent side="right" align="start" className="min-w-48">
-            {items.map((it) => (
-              <DropdownMenuItem key={it.to} onSelect={() => navigate(it.to)} className={cn(pathname === it.to && 'bg-accent font-medium')}>
-                <it.icon /> {it.label}
-                {NAV_SHORTCUTS[it.to] && <Kbd className="ml-auto">Ctrl+{NAV_SHORTCUTS[it.to]}</Kbd>}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : (
-        <CollapsibleTrigger className={itemClass(highlighted)}>{row}</CollapsibleTrigger>
-      )}
-      <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
-        {/* la línea de la izquierda queda justo debajo del centro del ícono */}
-        <div className="ml-[17px] flex flex-col gap-0.5 border-l py-0.5 pl-2">
-          {items.map((it) => (
-            <SubNavItem key={it.to} to={it.to} label={it.label} />
-          ))}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <div className="flex flex-col gap-1 pt-4">
+      <div className="relative flex h-6 items-center px-2">
+        <span className={cn('text-xs font-medium whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>{label}</span>
+        <span className={cn('absolute inset-x-2 top-1/2 h-px bg-border', fade, !collapsed && 'opacity-0')} />
+      </div>
+      {children}
+    </div>
   )
 }
 
@@ -260,6 +182,15 @@ function UpdateButton() {
     )
   }
   return null
+}
+
+/** Nombre de la sección en la que se está, para la cabecera del panel. */
+function sectionTitle(pathname: string, nav: NavEntry[]): string {
+  if (pathname === '/' || pathname.startsWith('/alumnos') || pathname.startsWith('/clases')) return 'Alumnos'
+  if (pathname.startsWith('/envios')) return 'Envíos pendientes'
+  if (pathname.startsWith('/estadisticas')) return 'Estadísticas'
+  if (pathname.startsWith('/configuracion')) return 'Configuración'
+  return nav.find((n) => pathname.startsWith(n.to))?.label ?? ''
 }
 
 export function Layout() {
@@ -385,13 +316,13 @@ export function Layout() {
   return (
     <SidebarContext.Provider value={collapsed}>
       <TooltipProvider delayDuration={300} skipDelayDuration={0}>
-        <div className="flex h-full flex-col">
+        <div className="flex h-full flex-col bg-sidebar">
           <TitleBar collapsed={collapsed} name={settings.academyName || 'Academia'} onSearch={() => setPaletteOpen(true)} />
           <div className="flex min-h-0 flex-1">
           <aside
             className={cn(
-              'flex shrink-0 flex-col gap-1 overflow-hidden border-r bg-sidebar px-3 pt-3 pb-4 transition-[width] duration-200 ease-linear',
-              collapsed ? 'w-[61px]' : 'w-60'
+              'flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-2 pb-3 transition-[width] duration-200 ease-linear',
+              collapsed ? 'w-12' : 'w-60'
             )}
           >
             <NavItem to="/" icon={UsersIcon} end>
@@ -405,33 +336,43 @@ export function Layout() {
                 Envíos pendientes
               </NavItem>
             )}
-            {statsOn && <NavGroup icon={ChartColumnIcon} label="Estadísticas" base="/estadisticas" items={STATS_ITEMS} />}
-            <NavItem to="/configuracion" icon={SettingsIcon}>
-              Configuración
-            </NavItem>
-            <div className="mt-auto flex flex-col gap-3">
-              <div className="empty:hidden">
+            {statsOn && (
+              <NavSection label="Estadísticas">
+                {STATS_ITEMS.map((it) => (
+                  <NavItem key={it.to} to={it.to} icon={it.icon}>
+                    {it.label}
+                  </NavItem>
+                ))}
+              </NavSection>
+            )}
+            <div className="mt-auto flex flex-col gap-1">
+              <div className="mb-2 empty:hidden">
                 <UpdateButton />
               </div>
-              {/* Versión a la izquierda y botón de colapsar pegado a la derecha. Como el botón
-                  va alineado a la derecha, acompaña al borde mientras la barra se achica. */}
-              {/* sin gap: colapsada, el botón ocupa justo el ancho que queda */}
-              <div className="flex items-center justify-between">
-                <span className={cn('truncate indent-1 text-xs whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>{version}</span>
-                <Hint label={toggleLabel} shortcut="Ctrl+B" side={collapsed ? 'right' : 'top'}>
-                  <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
-                    <ToggleIcon />
-                  </Button>
-                </Hint>
-              </div>
+              <NavItem to="/configuracion" icon={SettingsIcon}>
+                Configuración
+              </NavItem>
+              <span className={cn('h-6 truncate px-2 pt-1.5 text-xs whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>{version}</span>
             </div>
           </aside>
           <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} screens={screens} />
-          <main ref={mainRef} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-            <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
-              <Outlet />
+          {/* panel principal: flota sobre el fondo, con bordes redondeados (sidebar "inset" de shadcn) */}
+          <div className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
+            <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+              <Hint label={toggleLabel} shortcut="Ctrl+B">
+                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
+                  <ToggleIcon />
+                </Button>
+              </Hint>
+              <span className="h-4 w-px bg-border" />
+              <span className="pl-1 text-sm font-medium">{sectionTitle(location.pathname, modules.flatMap((m) => m.nav ?? []))}</span>
             </div>
-          </main>
+            <main ref={mainRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+              <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
+                <Outlet />
+              </div>
+            </main>
+          </div>
           </div>
         </div>
       </TooltipProvider>
@@ -470,8 +411,8 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
   }, [])
 
   return (
-    <header ref={ref} className="flex shrink-0 items-stretch border-b bg-sidebar text-sidebar-foreground [-webkit-app-region:drag]" style={{ height: TITLEBAR_HEIGHT }}>
-      <div className={cn('flex shrink-0 items-center gap-2.5 overflow-hidden border-r px-4 transition-[width] duration-200 ease-linear', collapsed ? 'w-[61px]' : 'w-60')}>
+    <header ref={ref} className="flex shrink-0 items-stretch bg-sidebar text-sidebar-foreground [-webkit-app-region:drag]" style={{ height: TITLEBAR_HEIGHT }}>
+      <div className={cn('flex shrink-0 items-center gap-2.5 overflow-hidden px-[11px] transition-[width] duration-200 ease-linear', collapsed ? 'w-12' : 'w-60')}>
         <img src={logo} alt="" className="size-[26px] shrink-0 rounded-full" />
         <span className={cn('truncate text-sm font-semibold whitespace-nowrap', fade, collapsed && 'opacity-0')}>{name}</span>
       </div>

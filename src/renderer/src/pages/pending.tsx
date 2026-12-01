@@ -44,7 +44,7 @@ export function PendingPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader title="Envíos pendientes" description="Clases cargadas que todavía no se le mandaron al alumno. Clic derecho sobre una fila para más opciones." />
-      <div className="rounded-lg border">
+      <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>

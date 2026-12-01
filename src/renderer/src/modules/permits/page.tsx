@@ -33,7 +33,7 @@ export function PermitsPage() {
         title="Permisos de práctica"
         description={`Alumnos activos con el permiso vencido o que vence en los próximos ${settings.permitWarnDays} días. Clic derecho sobre una fila para más opciones.`}
       />
-      <div className="rounded-lg border">
+      <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>

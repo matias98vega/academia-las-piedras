@@ -59,7 +59,7 @@ export function PaymentsPage() {
         <h2 className="text-lg font-semibold">Deudores</h2>
         <p className="text-sm text-muted-foreground">Alumnos que todavía deben parte de sus clases. Clic derecho sobre uno para más opciones.</p>
       </div>
-      <div className="-mt-3 rounded-lg border">
+      <div className="-mt-3 overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
