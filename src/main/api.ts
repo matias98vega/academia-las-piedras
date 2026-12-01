@@ -195,6 +195,9 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async appointmentsInAbsences() {
       return repo.appointmentsInAbsences()
     },
+    async todoList() {
+      return repo.todoList()
+    },
     async appointmentSaveSeries(input, dates) {
       return repo.appointmentSaveSeries(input, dates)
     },

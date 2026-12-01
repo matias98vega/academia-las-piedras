@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
-import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, DownloadIcon, ListTodoIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModuleEnabled, useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -19,6 +19,7 @@ import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
 import { TITLEBAR_HEIGHT } from '@shared/api'
 import { useSmoothWheel } from '@/lib/smooth-scroll'
+import { todoCount } from '@shared/todo'
 
 /* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
    queda solo con los íconos. Se recuerda en esta computadora (localStorage).
@@ -76,7 +77,8 @@ const NAV_SHORTCUTS: Record<string, string> = {
   '/pagos': '4',
   '/envios': '5',
   '/estadisticas/mes': '6',
-  '/configuracion': '7'
+  '/configuracion': '7',
+  '/para-hacer': '8'
 }
 
 function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number; also?: string[] }) {
@@ -194,6 +196,7 @@ const CrumbSlot = React.createContext<HTMLElement | null>(null)
 /** Nombre de la sección en la que se está, para la cabecera del panel. */
 function sectionTitle(pathname: string, nav: NavEntry[]): string {
   if (pathname === '/' || pathname.startsWith('/alumnos') || pathname.startsWith('/clases')) return 'Alumnos'
+  if (pathname.startsWith('/para-hacer')) return 'Para hacer'
   if (pathname.startsWith('/envios')) return 'Envíos pendientes'
   if (pathname.startsWith('/estadisticas')) return 'Estadísticas'
   if (pathname.startsWith('/configuracion')) return 'Configuración'
@@ -205,6 +208,7 @@ export function Layout() {
   useSmoothWheel(settings.smoothScroll)
   const location = useLocation()
   const [pending, setPending] = React.useState(0)
+  const [todo, setTodo] = React.useState(0)
 
   const [version, setVersion] = React.useState('')
   // Scroll: al ir a una pantalla nueva, arriba de todo; al volver (Volver, Alt+←, botón del mouse),
@@ -241,6 +245,7 @@ export function Layout() {
 
   React.useEffect(() => {
     void api.pendingSends().then((p) => setPending(p.length))
+    void api.todoList().then((t) => setTodo(todoCount(t)))
   }, [location.pathname, dataVersion])
   const modules = useModules()
   React.useEffect(() => {
@@ -260,12 +265,12 @@ export function Layout() {
       return !c
     })
   }, [])
-  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…7 va a cada pantalla (solo las que están prendidas).
+  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…8 va a cada pantalla (solo las que están prendidas).
   const navigate = useNavigate()
   const sendsOn = useModuleEnabled('sends')
   const statsOn = useModuleEnabled('stats')
   const navPaths = React.useMemo(
-    () => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), ...(sendsOn ? ['/envios'] : []), ...(statsOn ? ['/estadisticas/mes'] : []), '/configuracion'],
+    () => ['/para-hacer', '/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), ...(sendsOn ? ['/envios'] : []), ...(statsOn ? ['/estadisticas/mes'] : []), '/configuracion'],
     [modules, sendsOn, statsOn]
   )
   React.useEffect(() => {
@@ -311,6 +316,7 @@ export function Layout() {
   // buscador general (Ctrl+K): las mismas pantallas del menú, con sus atajos
   const [paletteOpen, setPaletteOpen] = React.useState(false)
   const screens: PaletteScreen[] = [
+    { to: '/para-hacer', label: 'Para hacer', icon: ListTodoIcon },
     { to: '/', label: 'Alumnos', icon: UsersIcon },
     ...modules.flatMap((m) => m.nav ?? []).map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
     ...(sendsOn ? [{ to: '/envios', label: 'Envíos pendientes', icon: SendIcon }] : []),
@@ -342,6 +348,9 @@ export function Layout() {
               />
             </div>
             <div className="mb-1 h-px shrink-0 bg-border" />
+            <NavItem to="/para-hacer" icon={ListTodoIcon} count={todo}>
+              Para hacer
+            </NavItem>
             <NavItem to="/" icon={UsersIcon} end also={['/alumnos', '/clases']}>
               Alumnos
             </NavItem>

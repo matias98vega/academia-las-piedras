@@ -219,6 +219,30 @@ describe('repo', () => {
     expect(() => repo.absenceSave({ instructorId: 1, from: '2026-12-10', to: '2026-12-01', weekdays: null, start: null, end: null, reason: '' })).toThrow(/posterior/)
   })
 
+  it('para hacer: junta recordatorios, confirmaciones, pruebas sin resultado, ausencias y módulos apagados', () => {
+    addStudent() // Lucía, con celular
+    const base = { studentCi: '45123370', duration: 60, categoryId: 1, vehicleId: 1, classTypeId: 1, notes: '' }
+    // martes 01/12/2026 a las 10:00 (600 min)
+    const later = repo.appointmentSave({ ...base, date: '2026-12-01', start: '18:00', instructorId: 1 }) // hoy, más tarde: recordatorio
+    repo.appointmentSave({ ...base, date: '2026-12-01', start: '08:00', instructorId: 2 }) // hoy, ya empezó: nada
+    const week = repo.appointmentSave({ ...base, date: '2026-12-07', start: '09:00', instructorId: 1 }) // en 6 días: confirmación
+    const exam = repo.appointmentSave({ ...base, kind: 'exam', examMode: 'theory_practice', date: '2026-11-28', start: '09:00', instructorId: 1, classTypeId: null })
+    repo.absenceSave({ instructorId: 1, from: '2026-12-07', to: '2026-12-07', weekdays: null, start: null, end: null, reason: 'Trámite' })
+
+    const t = repo.todoList('2026-12-01', 600)
+    expect(t.reminders.map((a) => a.id)).toEqual([later.id])
+    expect(t.reschedule.map((r) => r.appointment.id)).toEqual([week.id]) // cae en la ausencia: va a reagendar, no a confirmar
+    expect(t.confirmations.map((a) => a.id)).not.toContain(week.id)
+    expect(t.examResults.map((a) => a.id)).toEqual([exam.id])
+    repo.appointmentMarkSent(later.id, 'reminder')
+    expect(repo.todoList('2026-12-01', 600).reminders).toHaveLength(0)
+
+    // con la Agenda apagada no aparece nada de turnos
+    repo.settingsSet({ modules: { agenda: false, permits: true, payments: true, sends: true, stats: true } })
+    const off = repo.todoList('2026-12-01', 600)
+    expect(off.reminders.length + off.reschedule.length + off.examResults.length + off.confirmations.length + off.waiting.length).toBe(0)
+  })
+
   it('agenda: turnos que se repiten (fechas, todo o nada y una sola confirmación)', () => {
     // martes 01/12/2026: martes y jueves durante 3 semanas, sin el jueves anterior al inicio
     expect(weeklyDates('2026-12-01', [1, 3], 3)).toEqual(['2026-12-01', '2026-12-03', '2026-12-08', '2026-12-10', '2026-12-15', '2026-12-17'])

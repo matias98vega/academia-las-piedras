@@ -5,7 +5,8 @@ import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
 import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
-import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel, absenceAt, absenceMessage, addDays } from '@shared/agenda'
+import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel, absenceAt, absenceMessage, addDays, nextOpenDay, studentsWithoutNextClass } from '@shared/agenda'
+import { CONFIRM_AHEAD_DAYS, CONGRATS_WITHIN_DAYS, DEBT_REMIND_EVERY_DAYS, type TodoList } from '@shared/todo'
 import {
   CATALOG_KINDS,
   DEFAULT_SETTINGS,
@@ -794,10 +795,56 @@ export class Repo {
   }
 
   /**
+   * Todo lo pendiente para la pantalla "Para hacer". `nowMin` = minutos desde medianoche (lo de
+   * hoy que ya empezó no necesita recordatorio ni confirmación). Respeta los módulos apagados.
+   */
+  todoList(today = dateToIso(new Date()), nowMin = new Date().getHours() * 60 + new Date().getMinutes()): TodoList {
+    const settings = this.settingsGet()
+    const on = (m: keyof typeof settings.modules) => settings.modules[m] !== false
+    const started = (a: Appointment) => a.date < today || (a.date === today && toMinutes(a.start) <= nowMin)
+    const agenda = on('agenda')
+    const upcoming = agenda ? this.appointmentsList({ from: today, to: addDays(today, 730) }).filter((a) => a.status === 'scheduled') : []
+    const reschedule = agenda ? this.appointmentsInAbsences(today, nowMin) : []
+    const rescheduleIds = new Set(reschedule.map((r) => r.appointment.id))
+    const nextDay = nextOpenDay(today, settings.workingHours)
+    const reminders = upcoming.filter((a) => (a.date === today || a.date === nextDay) && !started(a) && !a.reminderSentAt && !!a.studentPhone && !rescheduleIds.has(a.id))
+    const reminderIds = new Set(reminders.map((a) => a.id))
+    const confirmations = upcoming.filter(
+      (a) =>
+        a.date <= addDays(today, CONFIRM_AHEAD_DAYS) &&
+        !started(a) &&
+        !a.confirmationSentAt &&
+        !!a.studentPhone &&
+        !reminderIds.has(a.id) &&
+        !rescheduleIds.has(a.id)
+    )
+    const recentExams = agenda ? this.appointmentsList({ from: addDays(today, -180), to: today }).filter((a) => a.kind === 'exam') : []
+    const examResults = recentExams.filter((a) => a.status === 'scheduled' && !a.examResult && started(a))
+    const congrats = recentExams.filter(
+      (a) => a.examResult === 'passed' && !a.congratsSentAt && !!a.studentPhone && a.date >= addDays(today, -CONGRATS_WITHIN_DAYS)
+    )
+    const debtLimit = addDays(today, -DEBT_REMIND_EVERY_DAYS)
+    return {
+      reschedule,
+      examResults,
+      reminders,
+      permits: on('permits') ? this.permitAlerts(today).filter((p) => !p.lastNoticeAt || p.daysLeft < 0) : [],
+      lessonSends: on('sends') ? this.pendingSends() : [],
+      confirmations,
+      congrats,
+      debts: on('payments') ? this.debts().filter((d) => d.balance > 0 && (!d.lastNoticeAt || d.lastNoticeAt.slice(0, 10) <= debtLimit)) : [],
+      waiting: agenda ? studentsWithoutNextClass(this.studentsList({ status: 'active' }), upcoming, today) : []
+    }
+  }
+
+  /**
    * Clases agendadas (de hoy en adelante) que caen en una ausencia de su instructor: hay que
    * reagendarlas o pasarlas a otro instructor. Para el panel "Clases para reagendar" de la Agenda.
    */
-  appointmentsInAbsences(today = dateToIso(new Date())): { appointment: Appointment; absence: InstructorAbsence }[] {
+  appointmentsInAbsences(
+    today = dateToIso(new Date()),
+    nowMin = new Date().getHours() * 60 + new Date().getMinutes()
+  ): { appointment: Appointment; absence: InstructorAbsence }[] {
     const absences = this.absencesList({ from: today, to: '9999-12-31' })
     if (!absences.length) return []
     const horizon = addDays(today, 366)
@@ -806,7 +853,8 @@ export class Repo {
       return end > m ? end : m
     }, today)
     return this.appointmentsList({ from: today, to: last }).flatMap((a) => {
-      if (a.status !== 'scheduled') return []
+      // las de hoy que ya empezaron no se pueden reagendar
+      if (a.status !== 'scheduled' || (a.date === today && toMinutes(a.start) <= nowMin)) return []
       const absence = absenceAt(absences, a.instructorId, a.date, a.start, a.duration)
       return absence ? [{ appointment: a, absence }] : []
     })
