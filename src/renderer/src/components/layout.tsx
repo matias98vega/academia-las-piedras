@@ -477,17 +477,15 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
       </div>
       {/* a la derecha queda el lugar de los botones de Windows (~140 px) */}
       <div className="flex min-w-0 flex-1 items-center justify-center pr-[140px] pl-4">
-        <Hint label="Buscar un alumno o una pantalla" shortcut="Ctrl+K">
-          <button
-            type="button"
-            onClick={onSearch}
-            className="flex h-7 w-full max-w-md items-center gap-2 rounded-md border bg-background/60 px-2.5 text-sm text-muted-foreground shadow-xs transition-colors outline-none [-webkit-app-region:no-drag] hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"
-          >
-            <SearchIcon className="size-4 shrink-0" />
-            <span className="truncate">Buscar un alumno o una pantalla…</span>
-            <Kbd className="ml-auto">Ctrl+K</Kbd>
-          </button>
-        </Hint>
+        <button
+          type="button"
+          onClick={onSearch}
+          className="flex h-7 w-full max-w-md items-center gap-2 rounded-md border bg-background/60 px-2.5 text-sm text-muted-foreground shadow-xs transition-colors outline-none [-webkit-app-region:no-drag] hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"
+        >
+          <SearchIcon className="size-4 shrink-0" />
+          <span className="truncate">Buscar un alumno o una pantalla…</span>
+          <Kbd className="ml-auto">Ctrl+K</Kbd>
+        </button>
       </div>
     </header>
   )
