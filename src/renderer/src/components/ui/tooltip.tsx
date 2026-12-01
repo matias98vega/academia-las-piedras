@@ -48,15 +48,18 @@ function Hint({
   label,
   shortcut,
   side = 'top',
+  open,
   children
 }: {
   label: React.ReactNode
   shortcut?: string
   side?: React.ComponentProps<typeof TooltipPrimitive.Content>['side']
+  /** Para ocultarlo a la fuerza (ej. mientras se arrastra); sin pasarlo, se maneja solo. */
+  open?: boolean
   children: React.ReactElement
 }) {
   return (
-    <Tooltip>
+    <Tooltip open={open}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side={side} className="max-w-72">
         {label}

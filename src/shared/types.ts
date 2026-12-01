@@ -78,7 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   countryCode: '598',
   whatsappTarget: 'web',
   theme: 'system',
-  smoothScroll: false,
+  smoothScroll: true,
   backupFolder: '',
   backupKeep: 30,
   workingHours: [

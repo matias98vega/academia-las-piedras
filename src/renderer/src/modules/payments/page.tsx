@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Hint, hintText } from '@/components/ui/tooltip'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TablePagination, usePagination } from '@/components/table-pagination'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import { PaymentDialog, type PaymentTarget } from './payment-dialog'
@@ -20,6 +21,7 @@ export function PaymentsPage() {
   const { settings } = useApp()
   const navigate = useNavigate()
   const { data = [], loading, reload } = useAsync(() => api.debts(), [])
+  const pages = usePagination(data, 'deudores')
   const [target, setTarget] = React.useState<PaymentTarget | null>(null)
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
   const money = (n: number) => formatMoney(n, settings.currency)
@@ -80,7 +82,7 @@ export function PaymentsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.map((d) => (
+            {pages.rows.map((d) => (
               <ContextMenu key={d.studentCi}>
                 <ContextMenuTrigger asChild>
                   <TableRow className="data-[state=open]:bg-muted">
@@ -135,6 +137,7 @@ export function PaymentsPage() {
           </TableBody>
         </Table>
       </div>
+      <TablePagination p={pages} noun={['deudor', 'deudores']} />
       <PaymentDialog target={target} onOpenChange={(o) => !o && setTarget(null)} onSaved={reload} />
       <StudentMessageDialog target={msg} onOpenChange={(o) => !o && setMsg(null)} onSent={reload} />
     </div>

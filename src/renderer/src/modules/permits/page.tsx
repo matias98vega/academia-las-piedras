@@ -10,6 +10,7 @@ import { useAsync } from '@/hooks/use-async'
 import { PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TablePagination, usePagination } from '@/components/table-pagination'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import { PermitBadge } from './permit-badge'
@@ -19,6 +20,7 @@ export function PermitsPage() {
   const { settings } = useApp()
   const navigate = useNavigate()
   const { data = [], loading, reload } = useAsync(() => api.permitAlerts(), [])
+  const pages = usePagination(data, 'permisos')
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
   const [editing, setEditing] = React.useState<PermitAlert | null>(null)
   const editingShown = useSticky(editing) // el diálogo mantiene los datos mientras se cierra
@@ -46,7 +48,7 @@ export function PermitsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.map((p) => (
+            {pages.rows.map((p) => (
               <ContextMenu key={`${p.studentCi}-${p.categoryId}`}>
                 <ContextMenuTrigger asChild>
                   <TableRow className="data-[state=open]:bg-muted">
@@ -91,6 +93,7 @@ export function PermitsPage() {
           </TableBody>
         </Table>
       </div>
+      <TablePagination p={pages} noun={['permiso', 'permisos']} />
       <StudentMessageDialog target={msg} onOpenChange={(o) => !o && setMsg(null)} onSent={reload} />
       <PermitDialog
         open={!!editing}

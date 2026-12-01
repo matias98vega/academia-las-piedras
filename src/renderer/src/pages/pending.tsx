@@ -13,9 +13,11 @@ import { PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TablePagination, usePagination } from '@/components/table-pagination'
 
 export function PendingPage() {
   const { data = [], loading, reload } = useAsync(() => api.pendingSends(), [])
+  const pages = usePagination(data, 'envios-pendientes')
   const navigate = useNavigate()
   const { bump } = useApp()
 
@@ -55,7 +57,7 @@ export function PendingPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.map((p) => (
+            {pages.rows.map((p) => (
               <ContextMenu key={p.lessonId}>
               <ContextMenuTrigger asChild>
               <TableRow className="data-[state=open]:bg-muted">
@@ -122,6 +124,7 @@ export function PendingPage() {
           </TableBody>
         </Table>
       </div>
+      <TablePagination p={pages} noun={['envío pendiente', 'envíos pendientes']} />
     </div>
   )
 }

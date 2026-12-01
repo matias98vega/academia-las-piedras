@@ -1,6 +1,10 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { GripVerticalIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { CATALOG_LABELS, type CatalogItem, type CatalogKind } from '@shared/types'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
@@ -13,7 +17,8 @@ import { useConfirm } from '@/components/confirm'
 import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { notifyDeleted } from '@/lib/undo'
 
-function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem; kind: CatalogKind; first: boolean; last: boolean; onMove: (dir: -1 | 1) => void; onChanged: () => void }) {
+function Row({ item, kind, onChanged }: { item: CatalogItem; kind: CatalogKind; onChanged: () => void }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const [name, setName] = React.useState(item.name)
   React.useEffect(() => setName(item.name), [item.name])
 
@@ -42,21 +47,25 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
 
 
   return (
-    <div className={cn('flex flex-col gap-2 border-b py-2 last:border-0', !item.active && 'opacity-60')}>
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn('relative flex flex-col gap-2 border-b bg-card py-2 last:border-0', !item.active && 'opacity-60', isDragging && 'z-10 rounded-md opacity-90 shadow-lg ring-1 ring-border')}
+    >
     {confirmElement}
     <div className="flex items-center gap-2">
-      <div className="flex flex-col">
-        <Hint label="Subir en la lista" side="left">
-          <Button variant="ghost" size="icon" className="size-5" disabled={first} onClick={() => onMove(-1)} aria-label="Subir">
-            <ArrowUpIcon className="size-3.5" />
-          </Button>
-        </Hint>
-        <Hint label="Bajar en la lista" side="left">
-          <Button variant="ghost" size="icon" className="size-5" disabled={last} onClick={() => onMove(1)} aria-label="Bajar">
-            <ArrowDownIcon className="size-3.5" />
-          </Button>
-        </Hint>
-      </div>
+      <Hint label="Arrastrá para cambiar el orden" side="left" open={isDragging ? false : undefined}>
+        <button
+          ref={setActivatorNodeRef}
+          type="button"
+          className="flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing"
+          aria-label={`Mover ${item.name}`}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVerticalIcon className="size-4" />
+        </button>
+      </Hint>
       <Input
         className="flex-1"
         value={name}
@@ -75,7 +84,7 @@ function Row({ item, kind, first, last, onMove, onChanged }: { item: CatalogItem
       </Hint>
     </div>
     {kind === 'vehicles' && (
-      <div className="flex flex-wrap items-center gap-1.5 pl-7 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-1.5 pl-9 text-xs text-muted-foreground">
         Se usa para:
         <ToggleGroup
           type="multiple"
@@ -118,22 +127,39 @@ export function CatalogEditor({ kind, help }: { kind: CatalogKind; help?: string
     }
   }
 
-  async function move(index: number, dir: -1 | 1) {
-    const ids = list.map((i) => i.id)
-    const j = index + dir
-    ;[ids[index], ids[j]] = [ids[j], ids[index]]
-    await api.catalogReorder(kind, ids)
-    await refreshCatalogs()
+  // orden local mientras se guarda, para que la fila no "salte" al soltarla
+  const [order, setOrder] = React.useState<CatalogItem[] | null>(null)
+  React.useEffect(() => setOrder(null), [list])
+  const items = order ?? list
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
+
+  async function onDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const from = items.findIndex((i) => i.id === active.id)
+    const to = items.findIndex((i) => i.id === over.id)
+    const next = arrayMove(items, from, to)
+    setOrder(next)
+    try {
+      await api.catalogReorder(kind, next.map((i) => i.id))
+      await refreshCatalogs()
+    } catch (e) {
+      setOrder(null)
+      toast.error(errorMessage(e))
+    }
   }
 
   return (
     <div className="flex flex-col gap-4">
       {help && <p className="text-sm text-muted-foreground">{help}</p>}
-      <div className="flex flex-col">
-        {list.map((item, i) => (
-          <Row key={item.id} item={item} kind={kind} first={i === 0} last={i === list.length - 1} onMove={(d) => move(i, d)} onChanged={refreshCatalogs} />
-        ))}
-      </div>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis, restrictToParentElement]} onDragEnd={onDragEnd} accessibility={{ screenReaderInstructions: { draggable: 'Para mover, apretá espacio, usá las flechas y volvé a apretar espacio para soltar.' } }}>
+        <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+          <div className="flex flex-col">
+            {items.map((item) => (
+              <Row key={item.id} item={item} kind={kind} onChanged={refreshCatalogs} />
+            ))}
+          </div>
+        </SortableContext>
+      </DndContext>
       <form onSubmit={add} className="flex gap-2">
         <Input placeholder={`Nuevo ${CATALOG_LABELS[kind].singular}…`} value={newName} onChange={(e) => setNewName(e.target.value)} />
         <Button type="submit" variant="outline">

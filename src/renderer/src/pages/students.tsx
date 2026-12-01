@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
+import { TablePagination, usePagination } from '@/components/table-pagination'
 import { SortableHead, useSort } from '@/components/sortable-head'
 import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -89,6 +90,7 @@ export function StudentsPage() {
     [debounced, status, category]
   )
   const students = React.useMemo(() => sortStudents(rawStudents, sort.key, sort.dir), [rawStudents, sort])
+  const pages = usePagination(students, 'alumnos', `${debounced}|${status}|${category}|${sort.key}|${sort.dir}`)
   const agenda = useAgendaDialogs(reload)
   const agendaOn = useModuleEnabled('agenda')
   const paymentsOn = useModuleEnabled('payments')
@@ -185,7 +187,7 @@ export function StudentsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {students.map((s) => {
+            {pages.rows.map((s) => {
               const courses = s.courses.length ? s.courses : [{ categoryId: s.categoryId ?? 0, categoryName: s.categoryName ?? '', contracted: s.classesContracted, done: s.lessonsDone }]
               return (
                 <ContextMenu key={s.ci}>
@@ -316,6 +318,7 @@ export function StudentsPage() {
           </TableBody>
         </Table>
       </div>
+      <TablePagination p={pages} noun={['alumno', 'alumnos']} />
       <StudentDialog open={creating} onOpenChange={setCreating} onSaved={(s) => navigate(`/alumnos/${s.ci}`)} />
       {agenda.element}
       <PaymentDialog target={payTarget} onOpenChange={(o) => !o && setPayTarget(null)} onSaved={reload} />
