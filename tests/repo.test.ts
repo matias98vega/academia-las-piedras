@@ -183,6 +183,7 @@ describe('actualización de una base existente', () => {
 })
 
 describe('datos de prueba', () => {
+  // importa demo.ts recién acá (la primera vez se compila); en las máquinas de GitHub puede pasar los 5 s
   it('se cargan y se quitan sin tocar alumnos reales', async () => {
     const { loadDemoData, removeDemoData, hasDemoData } = await import('../src/main/demo')
     repo.studentSave({ ci: '4.948.124-5', firstName: 'Real', lastName: 'Alumno', categoryId: 1, phone: '', email: '', notes: '', active: true, initialClasses: 10 })
@@ -194,7 +195,7 @@ describe('datos de prueba', () => {
     expect(removeDemoData(repo)).toBe(8)
     expect(repo.studentsList({ status: 'all' }).map((s) => s.firstName)).toEqual(['Real'])
     expect(repo.appointmentsList({ from: '2000-01-01', to: '2999-12-31' })).toHaveLength(0)
-  })
+  }, 20_000)
 })
 
 describe('pruebas y vehículos', () => {
