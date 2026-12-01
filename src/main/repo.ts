@@ -793,6 +793,25 @@ export class Repo {
     this.s.transaction(() => this.s.run('DELETE FROM instructor_absences WHERE id = ?', [id]))
   }
 
+  /**
+   * Clases agendadas (de hoy en adelante) que caen en una ausencia de su instructor: hay que
+   * reagendarlas o pasarlas a otro instructor. Para el panel "Clases para reagendar" de la Agenda.
+   */
+  appointmentsInAbsences(today = dateToIso(new Date())): { appointment: Appointment; absence: InstructorAbsence }[] {
+    const absences = this.absencesList({ from: today, to: '9999-12-31' })
+    if (!absences.length) return []
+    const horizon = addDays(today, 366)
+    const last = absences.reduce((m, a) => {
+      const end = a.to === null || a.to > horizon ? horizon : a.to
+      return end > m ? end : m
+    }, today)
+    return this.appointmentsList({ from: today, to: last }).flatMap((a) => {
+      if (a.status !== 'scheduled') return []
+      const absence = absenceAt(absences, a.instructorId, a.date, a.start, a.duration)
+      return absence ? [{ appointment: a, absence }] : []
+    })
+  }
+
   /** Turnos agendados que quedan dentro de una ausencia (para avisar y reasignarlos). */
   absenceClashes(input: InstructorAbsenceInput, today = dateToIso(new Date())): Appointment[] {
     const from = input.from < today ? today : input.from

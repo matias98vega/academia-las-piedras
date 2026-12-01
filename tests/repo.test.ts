@@ -197,6 +197,10 @@ describe('repo', () => {
     const vac = { instructorId: 1, from: '2026-12-08', to: '2026-12-12', weekdays: null, start: null, end: null, reason: 'Vacaciones' }
     expect(repo.absenceClashes(vac, '2026-12-01').map((a) => a.date)).toEqual(['2026-12-10'])
     repo.absenceSave(vac)
+    // la clase que ya estaba queda para reagendar (panel de la Agenda)
+    const toFix = repo.appointmentsInAbsences('2026-12-01')
+    expect(toFix.map((x) => [x.appointment.date, x.absence.reason])).toEqual([['2026-12-10', 'Vacaciones']])
+    expect(repo.appointmentsInAbsences('2026-12-11')).toHaveLength(0) // ya pasó
     expect(() => repo.appointmentSave({ ...base, date: '2026-12-09', start: '15:00', instructorId: 1 })).toThrow('Enzo no está disponible: Vacaciones (todo el día).')
     // otro instructor ese día, sí
     expect(repo.appointmentSave({ ...base, date: '2026-12-09', start: '15:00', instructorId: 2 }).id).toBeGreaterThan(0)

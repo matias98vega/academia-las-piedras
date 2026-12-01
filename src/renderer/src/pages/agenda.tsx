@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon, UserRoundSearchIcon, UserXIcon, XIcon } from 'lucide-react'
+import { BellIcon, CalendarX2Icon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon, UserRoundSearchIcon, UserXIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
 import type { Appointment, InstructorAbsence } from '@shared/types'
-import { absenceHours, absenceOnDate, absenceWhen, addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
+import { absenceAt, absenceHours, absenceMessage, absenceOnDate, absenceWhen, addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
 import { formatPhone, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -32,17 +32,18 @@ function useNow(): Date {
   return now
 }
 
-function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: number; onClick: () => void; actions: AgendaActions }) {
+function AppointmentBlock({ a, top, onClick, actions, away }: { a: Appointment; top: number; onClick: () => void; actions: AgendaActions; away?: InstructorAbsence | null }) {
   const height = Math.max(22, a.duration * PX_PER_MIN - 3)
   const compact = height < 50
   return (
+    // fondo opaco debajo del color del turno: así no se transparenta la franja rayada de una ausencia
+    <div style={{ top, height }} className={cn('absolute inset-x-1 z-[2] animate-fade rounded-md bg-card hover:z-10', away && 'ring-2 ring-warning ring-offset-1 ring-offset-card')}>
     <AppointmentContextMenu a={a} actions={actions}>
     <button
       type="button"
       onClick={onClick}
-      style={{ top, height }}
       className={cn(
-        'absolute inset-x-1 flex animate-fade flex-col overflow-hidden rounded-md border px-2 py-1 text-left text-xs shadow-xs transition-[transform,box-shadow] hover:z-10 hover:shadow-md',
+        'flex size-full flex-col overflow-hidden rounded-md border px-2 py-1 text-left text-xs shadow-xs transition-[transform,box-shadow] hover:shadow-md',
         a.status === 'no_show'
           ? // falta: tenue y en rojo, para que se note que el turno no se aprovechó
             'border-destructive/30 bg-destructive/5 text-muted-foreground hover:bg-destructive/10'
@@ -59,6 +60,11 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
         {a.status === 'no_show' && (
           <Hint label={a.noShowCharged ? 'No vino · se descontó la clase' : 'No vino'}>
             <UserXIcon className="size-3 shrink-0 text-destructive" aria-label="No vino" />
+          </Hint>
+        )}
+        {away && (
+          <Hint label={`${absenceMessage(away)} Hay que reagendarla.`}>
+            <CalendarX2Icon className="size-3 shrink-0 text-warning" aria-label="El instructor no está" />
           </Hint>
         )}
         {a.kind === 'exam' && <ClipboardCheckIcon className="size-3 shrink-0 text-amber-700 dark:text-amber-300" />}
@@ -83,6 +89,7 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
       )}
     </button>
     </AppointmentContextMenu>
+    </div>
   )
 }
 
@@ -147,7 +154,7 @@ function DayView({
           const label = (
             <>
               {c.name}
-              <span className="text-xs font-normal text-muted-foreground">{n ? `${n} ${n === 1 ? 'clase' : 'clases'}` : allDayOff ? 'no está' : 'libre'}</span>
+              <span className="text-xs font-normal text-muted-foreground">{allDayOff ? (n ? `no está · ${n} ${n === 1 ? 'clase' : 'clases'}` : 'no está') : n ? `${n} ${n === 1 ? 'clase' : 'clases'}` : 'libre'}</span>
             </>
           )
           return c.id === null ? (
@@ -229,7 +236,14 @@ function DayView({
             {appointments
               .filter((a) => a.instructorId === c.id)
               .map((a) => (
-                <AppointmentBlock key={a.id} a={a} top={(toMinutes(a.start) - from) * PX_PER_MIN + 1} onClick={() => onOpen(a)} actions={actions} />
+                <AppointmentBlock
+                  key={a.id}
+                  a={a}
+                  top={(toMinutes(a.start) - from) * PX_PER_MIN + 1}
+                  onClick={() => onOpen(a)}
+                  actions={actions}
+                  away={a.status === 'scheduled' ? absenceAt(dayAbsences, a.instructorId, a.date, a.start, a.duration) : null}
+                />
               ))}
           </div>
         ))}
@@ -292,19 +306,77 @@ function agoLabel(days: number): string {
  * Panel plegable de la columna de la Agenda (Accordion de shadcn con aspecto de tarjeta).
  * Los paneles van dentro de un mismo <Accordion type="single">: se abre uno a la vez.
  */
-function AgendaPanel({ value, icon: Icon, title, summary, children }: { value: string; icon: React.ElementType; title: string; summary: React.ReactNode; children?: React.ReactNode }) {
+function AgendaPanel({
+  value,
+  icon: Icon,
+  title,
+  summary,
+  children,
+  tone
+}: {
+  value: string
+  icon: React.ElementType
+  title: string
+  summary: React.ReactNode
+  children?: React.ReactNode
+  /** warning = algo que hay que resolver (borde e ícono en naranja) */
+  tone?: 'warning'
+}) {
   return (
-    <AccordionItem value={value} disabled={!children} className="rounded-xl border bg-card text-card-foreground shadow-sm last:border-b">
+    <AccordionItem
+      value={value}
+      disabled={!children}
+      className={cn('rounded-xl border bg-card text-card-foreground shadow-sm last:border-b', tone === 'warning' && 'border-warning/50 last:border-warning/50')}
+    >
       <AccordionTrigger className="items-center rounded-xl px-6 py-4 hover:bg-accent/40 hover:no-underline disabled:opacity-100 [&:disabled>svg]:hidden">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-center gap-2 leading-none font-semibold">
-            <Icon className="size-4" /> {title}
+            <Icon className={cn('size-4', tone === 'warning' && 'text-warning')} /> {title}
           </span>
           <span className="text-sm font-normal text-muted-foreground">{summary}</span>
         </span>
       </AccordionTrigger>
       {children && <AccordionContent className="flex flex-col px-6 pb-4">{children}</AccordionContent>}
     </AccordionItem>
+  )
+}
+
+/**
+ * Clases agendadas que caen en una ausencia del instructor (licencia, vacaciones…): hay que
+ * reagendarlas o pasarlas a otro instructor. Va primero en la columna; no aparece si no hay.
+ */
+function RescheduleCard({ rows, today, actions, onGo }: { rows: { appointment: Appointment; absence: InstructorAbsence }[]; today: string; actions: AgendaActions; onGo: (date: string) => void }) {
+  if (!rows.length) return null
+  return (
+    <AgendaPanel
+      value="reschedule"
+      tone="warning"
+      icon={CalendarX2Icon}
+      title="Clases para reagendar"
+      summary={rows.length === 1 ? '1 clase cae en una ausencia del instructor' : `${rows.length} clases caen en una ausencia del instructor`}
+    >
+      {rows.map(({ appointment: a, absence }) => (
+        <AppointmentContextMenu key={a.id} a={a} actions={actions}>
+          <div className="flex animate-fade items-center gap-2.5 border-b py-2 text-sm last:border-0">
+            <Hint label="Ver ese día en la agenda">
+              <button type="button" onClick={() => onGo(a.date)} className="flex w-11 shrink-0 flex-col text-left text-muted-foreground hover:text-foreground">
+                <span>{a.date === today ? 'Hoy' : a.date.slice(5).split('-').reverse().join('/')}</span>
+                <span className="text-xs">{a.start}</span>
+              </button>
+            </Hint>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">{a.studentName}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {absence.instructorName}: {absence.reason || 'no está'}
+              </span>
+            </span>
+            <Button size="sm" variant="outline" onClick={() => actions.edit(a)}>
+              Reagendar
+            </Button>
+          </div>
+        </AppointmentContextMenu>
+      ))}
+    </AgendaPanel>
   )
 }
 
@@ -447,7 +519,20 @@ export function AgendaPage() {
   const dialogs = useAgendaDialogs(reload)
   // recordatorios: uno abierto a la vez. De entrada, hoy si quedan por mandar; si no, el próximo día.
   // undefined = todavía no se decidió; null = los dos cerrados.
-  const [openReminders, setOpenReminders] = React.useState<'today' | 'next' | 'waiting' | null | undefined>(undefined)
+  const [openReminders, setOpenReminders] = React.useState<'reschedule' | 'today' | 'next' | 'waiting' | null | undefined>(undefined)
+  // clases que caen en una ausencia del instructor: si hay, ese panel arranca abierto
+  const [toReschedule, setToReschedule] = React.useState<{ appointment: Appointment; absence: InstructorAbsence }[]>([])
+  const openedReschedule = React.useRef(false)
+  React.useEffect(() => {
+    void api.appointmentsInAbsences().then((rows) => {
+      setToReschedule(rows)
+      if (rows.length && !openedReschedule.current) {
+        openedReschedule.current = true
+        setOpenReminders('reschedule')
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, dataVersion])
 
   const select = (iso: string) => {
     setParams({ dia: iso }, { replace: true })
@@ -518,9 +603,10 @@ export function AgendaPage() {
             type="single"
             collapsible
             value={openReminders ?? ''}
-            onValueChange={(v) => setOpenReminders((v || null) as 'today' | 'next' | 'waiting' | null)}
+            onValueChange={(v) => setOpenReminders((v || null) as 'reschedule' | 'today' | 'next' | 'waiting' | null)}
             className="flex flex-col gap-4"
           >
+            <RescheduleCard rows={toReschedule} today={today} actions={dialogs} onGo={select} />
             <Reminders
               date={today}
               today={today}

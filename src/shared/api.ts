@@ -87,6 +87,8 @@ export interface Api {
   absenceDelete(id: number): Promise<void>
   /** Turnos agendados que caen dentro de esa ausencia (para avisar antes de guardarla). */
   absenceClashes(input: InstructorAbsenceInput): Promise<Appointment[]>
+  /** Clases agendadas de hoy en adelante que caen en una ausencia de su instructor. */
+  appointmentsInAbsences(): Promise<{ appointment: Appointment; absence: InstructorAbsence }[]>
   /** Turno que se repite: uno por fecha, todos o ninguno. */
   appointmentSaveSeries(input: AppointmentInput, dates: string[]): Promise<Appointment[]>
   /** Confirmación de una serie (todas las fechas en un mensaje). */
@@ -190,6 +192,7 @@ export const API_METHODS: ApiMethod[] = [
   'absenceSave',
   'absenceDelete',
   'absenceClashes',
+  'appointmentsInAbsences',
   'appointmentSaveSeries',
   'appointmentSeriesMessage',
   'appointmentSeriesSendWhatsApp',

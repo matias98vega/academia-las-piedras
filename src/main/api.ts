@@ -192,6 +192,9 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async absenceClashes(input) {
       return repo.absenceClashes(input)
     },
+    async appointmentsInAbsences() {
+      return repo.appointmentsInAbsences()
+    },
     async appointmentSaveSeries(input, dates) {
       return repo.appointmentSaveSeries(input, dates)
     },
