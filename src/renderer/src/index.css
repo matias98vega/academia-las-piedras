@@ -13,8 +13,8 @@
   --card-foreground: oklch(0.141 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.141 0 0);
-  /* azul del logo de Academia Las Piedras */
-  --primary: #10284c;
+  /* casi negro neutro (como el dashboard de shadcn); el azul del logo quedaba fuera de tono */
+  --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
   --brand-orange: #dc712d;
   --secondary: oklch(0.967 0 0);
@@ -46,7 +46,7 @@
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.92 0 0);
-  --primary-foreground: #10284c;
+  --primary-foreground: oklch(0.205 0 0);
   --brand-orange: #e8833f;
   --secondary: oklch(0.274 0 0);
   --secondary-foreground: oklch(0.985 0 0);

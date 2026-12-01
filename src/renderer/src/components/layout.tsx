@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
 import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModuleEnabled, useModules } from '@/modules'
@@ -44,7 +45,8 @@ const fade = 'transition-opacity duration-200 ease-linear'
 function itemClass(active = false) {
   return cn(
     'relative flex h-8 w-full shrink-0 items-center gap-2 overflow-hidden rounded-md px-2 text-left text-sm whitespace-nowrap text-foreground/85 outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&>svg]:size-4 [&>svg]:shrink-0',
-    active && 'bg-accent font-medium text-accent-foreground'
+    // la pantalla actual: pastilla del color principal (como "Quick Create" del sidebar de shadcn)
+    active && 'bg-primary font-medium text-primary-foreground shadow-xs hover:bg-primary/90 hover:text-primary-foreground'
   )
 }
 
@@ -77,11 +79,13 @@ const NAV_SHORTCUTS: Record<string, string> = {
   '/configuracion': '7'
 }
 
-function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number }) {
+function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number; also?: string[] }) {
   const collapsed = React.useContext(SidebarContext)
   // La clase se calcula acá (y no con la función de NavLink) porque el tooltip le pasa sus
   // propias clases al enlace y una función no se puede combinar.
-  const isActive = !!useMatch({ path: useResolvedPath(to).pathname, end: !!end })
+  const { pathname } = useLocation()
+  // `also`: otras rutas que son parte de esta sección (la ficha del alumno es parte de Alumnos)
+  const isActive = !!useMatch({ path: useResolvedPath(to).pathname, end: !!end }) || !!also?.some((p) => pathname.startsWith(p))
   const key = NAV_SHORTCUTS[to]
   return (
     // El atajo se muestra siempre al pasar el mouse; colapsada, también el nombre y el contador.
@@ -93,12 +97,12 @@ function NavItem({ to, icon: Icon, children, end, count }: { to: string; icon: R
           <>
             {/* el fundido del colapso va afuera: la animación de entrada del número fija su opacidad */}
             <span className={cn('ml-auto flex', fade, collapsed && 'opacity-0')}>
-              <Badge key={count} className="animate-fade">
+              <Badge key={count} variant={isActive ? 'secondary' : 'default'} className="animate-fade">
                 {count}
               </Badge>
             </span>
             {/* colapsada, el contador pasa a ser un punto sobre el ícono */}
-            <span className={cn('absolute top-1 left-[20px] size-2 rounded-full bg-primary ring-2 ring-sidebar', fade, !collapsed && 'opacity-0')} />
+            <span className={cn('absolute top-1 left-[20px] size-2 rounded-full ring-2', isActive ? 'bg-primary-foreground ring-primary' : 'bg-primary ring-sidebar', fade, !collapsed && 'opacity-0')} />
           </>
         )}
       </NavLink>
@@ -184,6 +188,9 @@ function UpdateButton() {
   return null
 }
 
+/** Lugar de la cabecera del panel donde cada pantalla pone su breadcrumb (ver PageHeader). */
+const CrumbSlot = React.createContext<HTMLElement | null>(null)
+
 /** Nombre de la sección en la que se está, para la cabecera del panel. */
 function sectionTitle(pathname: string, nav: NavEntry[]): string {
   if (pathname === '/' || pathname.startsWith('/alumnos') || pathname.startsWith('/clases')) return 'Alumnos'
@@ -242,6 +249,7 @@ export function Layout() {
   }, [])
 
   const [collapsed, setCollapsed] = React.useState(readCollapsed)
+  const [crumbSlot, setCrumbSlot] = React.useState<HTMLElement | null>(null)
   const toggle = React.useCallback(() => {
     setCollapsed((c) => {
       try {
@@ -325,7 +333,7 @@ export function Layout() {
               collapsed ? 'w-12' : 'w-60'
             )}
           >
-            <NavItem to="/" icon={UsersIcon} end>
+            <NavItem to="/" icon={UsersIcon} end also={['/alumnos', '/clases']}>
               Alumnos
             </NavItem>
             {modules.flatMap((m) => m.nav ?? []).map((n) => (
@@ -364,12 +372,17 @@ export function Layout() {
                   <ToggleIcon />
                 </Button>
               </Hint>
-              <span className="h-4 w-px bg-border" />
-              <span className="pl-1 text-sm font-medium">{sectionTitle(location.pathname, modules.flatMap((m) => m.nav ?? []))}</span>
+              <span className="mr-1 h-4 w-px bg-border" />
+              <BackButton />
+              {/* si la pantalla tiene breadcrumb va acá; si no, el nombre de la sección */}
+              <div ref={setCrumbSlot} className="peer flex min-w-0 items-center empty:hidden" />
+              <span className="hidden pl-1 text-sm font-medium peer-empty:inline">{sectionTitle(location.pathname, modules.flatMap((m) => m.nav ?? []))}</span>
             </div>
             <main ref={mainRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
               <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
-                <Outlet />
+                <CrumbSlot.Provider value={crumbSlot}>
+                  <Outlet />
+                </CrumbSlot.Provider>
               </div>
             </main>
           </div>
@@ -444,7 +457,7 @@ function BackButton() {
   if (!useCanGoBack()) return null
   return (
     <Hint label="Volver a la pantalla anterior" shortcut="Alt+←">
-      <Button variant="ghost" size="sm" className="-ml-2.5 h-7 gap-1 px-2 text-muted-foreground" onClick={() => navigate(-1)}>
+      <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-muted-foreground" onClick={() => navigate(-1)}>
         <ArrowLeftIcon /> Volver
       </Button>
     </Hint>
@@ -457,36 +470,38 @@ export interface Crumb {
   to?: string
 }
 
+function PageBreadcrumb({ items }: { items: Crumb[] }) {
+  return (
+    <Breadcrumb className="pl-1">
+      <BreadcrumbList>
+        {items.map((c, i) => (
+          <React.Fragment key={i}>
+            {i > 0 && <BreadcrumbSeparator />}
+            <BreadcrumbItem>
+              {c.to ? (
+                <BreadcrumbLink asChild>
+                  <Link to={c.to}>{c.label}</Link>
+                </BreadcrumbLink>
+              ) : i === items.length - 1 ? (
+                <BreadcrumbPage>{c.label}</BreadcrumbPage>
+              ) : (
+                // una sección sin pantalla propia (p. ej. "Estadísticas"): solo texto
+                <span>{c.label}</span>
+              )}
+            </BreadcrumbItem>
+          </React.Fragment>
+        ))}
+      </BreadcrumbList>
+    </Breadcrumb>
+  )
+}
+
 export function PageHeader({ title, description, actions, breadcrumb }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; breadcrumb?: Crumb[] }) {
+  const slot = React.useContext(CrumbSlot)
   return (
     <div className="flex flex-col gap-3">
-      {/* fila de arriba: Volver y, si hay, dónde estoy (breadcrumb) */}
-      <div className="flex min-h-7 items-center gap-3 empty:hidden">
-        <BackButton />
-        {breadcrumb && (
-          <Breadcrumb>
-            <BreadcrumbList>
-              {breadcrumb.map((c, i) => (
-                <React.Fragment key={i}>
-                  {i > 0 && <BreadcrumbSeparator />}
-                  <BreadcrumbItem>
-                    {c.to ? (
-                      <BreadcrumbLink asChild>
-                        <Link to={c.to}>{c.label}</Link>
-                      </BreadcrumbLink>
-                    ) : i === breadcrumb.length - 1 ? (
-                      <BreadcrumbPage>{c.label}</BreadcrumbPage>
-                    ) : (
-                      // una sección sin pantalla propia (p. ej. "Estadísticas"): solo texto
-                      <span>{c.label}</span>
-                    )}
-                  </BreadcrumbItem>
-                </React.Fragment>
-              ))}
-            </BreadcrumbList>
-          </Breadcrumb>
-        )}
-      </div>
+      {/* dónde estoy (breadcrumb): va arriba, en la cabecera del panel */}
+      {breadcrumb && slot && createPortal(<PageBreadcrumb items={breadcrumb} />, slot)}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
