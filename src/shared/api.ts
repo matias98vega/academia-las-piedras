@@ -28,8 +28,7 @@ import type {
   StudentSummary,
   Template,
   ThemeMode,
-  UpdaterStatus
-} from './types'
+  UpdaterStatus, InstructorAbsence, InstructorAbsenceInput } from './types'
 
 export interface StudentQuery {
   search?: string
@@ -82,6 +81,12 @@ export interface Api {
   appointmentCounts(from: string, to: string): Promise<Record<string, number>>
   appointmentGet(id: number): Promise<Appointment | null>
   appointmentSave(input: AppointmentInput): Promise<Appointment>
+  /** Ausencias de instructores que tocan ese rango (sin rango: las vigentes y futuras). */
+  absencesList(range?: { from: string; to: string }): Promise<InstructorAbsence[]>
+  absenceSave(input: InstructorAbsenceInput): Promise<InstructorAbsence>
+  absenceDelete(id: number): Promise<void>
+  /** Turnos agendados que caen dentro de esa ausencia (para avisar antes de guardarla). */
+  absenceClashes(input: InstructorAbsenceInput): Promise<Appointment[]>
   /** Turno que se repite: uno por fecha, todos o ninguno. */
   appointmentSaveSeries(input: AppointmentInput, dates: string[]): Promise<Appointment[]>
   /** Confirmación de una serie (todas las fechas en un mensaje). */
@@ -181,12 +186,17 @@ export const API_METHODS: ApiMethod[] = [
   'appointmentCounts',
   'appointmentGet',
   'appointmentSave',
+  'absencesList',
+  'absenceSave',
+  'absenceDelete',
+  'absenceClashes',
   'appointmentSaveSeries',
   'appointmentSeriesMessage',
   'appointmentSeriesSendWhatsApp',
   'appointmentSeriesMarkSent',
   'appointmentSetStatus',
   'appointmentDelete',
+  'absenceDelete',
   'appointmentMessage',
   'appointmentSendWhatsApp',
   'appointmentMarkSent',

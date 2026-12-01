@@ -2,8 +2,8 @@ import * as React from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ClipboardCheckIcon, PlusIcon, UserRoundSearchIcon, UserXIcon, XIcon } from 'lucide-react'
 import { EXAM_MODE_LABELS } from '@shared/types'
-import type { Appointment } from '@shared/types'
-import { addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
+import type { Appointment, InstructorAbsence } from '@shared/types'
+import { absenceHours, absenceOnDate, absenceWhen, addDays, dayLabel, endTime, fromMinutes, longDayLabel, nextOpenDay, studentsWithoutNextClass, toMinutes, weekdayIndex, type WaitingCourse } from '@shared/agenda'
 import { formatPhone, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -11,6 +11,7 @@ import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { MonthCalendar, monthGridStart } from '@/components/agenda/month-calendar'
 import { useAgendaDialogs, type AgendaActions } from '@/components/agenda/use-agenda-dialogs'
+import { AbsenceDialog, type AbsenceDraft } from '@/components/agenda/absence-dialog'
 import { AppointmentContextMenu, NewAppointmentContextMenu } from '@/components/agenda/appointment-menu'
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { CalendarSearchIcon } from 'lucide-react'
@@ -88,12 +89,18 @@ function AppointmentBlock({ a, top, onClick, actions }: { a: Appointment; top: n
 function DayView({
   date,
   appointments,
+  absences,
+  onAbsence,
   onSlot,
   onOpen,
   actions
 }: {
   date: string
   appointments: Appointment[]
+  /** Ausencias de instructores que tocan este día. */
+  absences: InstructorAbsence[]
+  /** Cargar o editar una ausencia (desde la cabecera de la columna o el bloque rayado). */
+  onAbsence: (draft: AbsenceDraft) => void
   onSlot: (instructorId: number | null, start: string) => void
   onOpen: (a: Appointment) => void
   actions: AgendaActions
@@ -123,6 +130,8 @@ function DayView({
   const hours: number[] = []
   for (let m = from; m <= to; m += 60) hours.push(m)
 
+  const dayAbsences = absences.filter((a) => absenceOnDate(a, date))
+
   const isToday = date === todayIso()
   const nowMin = now.getHours() * 60 + now.getMinutes()
   const openFrom = day?.open ? toMinutes(day.start) : -1
@@ -134,11 +143,27 @@ function DayView({
         <div className="w-14 shrink-0" />
         {columns.map((c) => {
           const n = appointments.filter((a) => a.instructorId === c.id).length
-          return (
-            <div key={c.id ?? 'none'} className="flex flex-1 items-center justify-center gap-2 border-l py-2.5 text-sm font-medium">
+          const allDayOff = c.id !== null && dayAbsences.some((a) => a.instructorId === c.id && !a.start)
+          const label = (
+            <>
               {c.name}
-              <span className="text-xs font-normal text-muted-foreground">{n ? `${n} ${n === 1 ? 'clase' : 'clases'}` : 'libre'}</span>
+              <span className="text-xs font-normal text-muted-foreground">{n ? `${n} ${n === 1 ? 'clase' : 'clases'}` : allDayOff ? 'no está' : 'libre'}</span>
+            </>
+          )
+          return c.id === null ? (
+            <div key="none" className="flex flex-1 items-center justify-center gap-2 border-l py-2.5 text-sm font-medium">
+              {label}
             </div>
+          ) : (
+            <Hint key={c.id} label={`Marcar una ausencia de ${c.name}`}>
+              <button
+                type="button"
+                onClick={() => onAbsence({ instructorId: c.id!, from: date, to: date })}
+                className="flex flex-1 items-center justify-center gap-2 border-l py-2.5 text-sm font-medium transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
+              >
+                {label}
+              </button>
+            </Hint>
           )
         })}
       </div>
@@ -181,6 +206,26 @@ function DayView({
                 </NewAppointmentContextMenu>
               )
             })}
+            {/* ausencias: franja rayada que tapa los horarios (no se puede agendar ahí) */}
+            {dayAbsences
+              .filter((a) => a.instructorId === c.id)
+              .map((a) => {
+                const top = Math.max(from, a.start ? toMinutes(a.start) : from)
+                const bottom = Math.min(to, a.end ? toMinutes(a.end) : to)
+                if (bottom <= top) return null
+                return (
+                  <Hint key={a.id} label={`${a.reason || 'No está'} · ${absenceWhen(a)} · ${absenceHours(a)}. Tocá para editar.`}>
+                    <button
+                      type="button"
+                      onClick={() => onAbsence(a)}
+                      style={{ top: (top - from) * PX_PER_MIN, height: (bottom - top) * PX_PER_MIN }}
+                      className="absolute inset-x-0 z-[1] flex items-start justify-center overflow-hidden border-y border-border/60 bg-[repeating-linear-gradient(135deg,var(--color-muted)_0_6px,transparent_6px_12px)] pt-2 text-xs font-medium text-muted-foreground"
+                    >
+                      <span className="rounded-md bg-card/90 px-2 py-0.5 shadow-xs">{a.reason || 'No está'}</span>
+                    </button>
+                  </Hint>
+                )
+              })}
             {appointments
               .filter((a) => a.instructorId === c.id)
               .map((a) => (
@@ -394,6 +439,8 @@ export function AgendaPage() {
   const selected = params.get('dia') ?? today
   const [month, setMonth] = React.useState(selected.slice(0, 7) + '-01')
   const [appointments, setAppointments] = React.useState<Appointment[]>([])
+  const [absences, setAbsences] = React.useState<InstructorAbsence[]>([])
+  const [absenceDraft, setAbsenceDraft] = React.useState<AbsenceDraft | null>(null)
   const [counts, setCounts] = React.useState<Record<string, number>>({})
   const [tick, setTick] = React.useState(0)
   const reload = React.useCallback(() => setTick((t) => t + 1), [])
@@ -409,6 +456,7 @@ export function AgendaPage() {
 
   React.useEffect(() => {
     void api.appointmentsList({ from: selected, to: selected }).then(setAppointments)
+    void api.absencesList({ from: selected, to: selected }).then(setAbsences)
   }, [selected, tick, dataVersion])
 
   React.useEffect(() => {
@@ -537,6 +585,8 @@ export function AgendaPage() {
             <DayView
               date={selected}
               appointments={appointments}
+              absences={absences}
+              onAbsence={setAbsenceDraft}
               onSlot={(instructorId, start) => dialogs.newAppointment({ date: selected, start, instructorId })}
               onOpen={dialogs.showDetails}
               actions={dialogs}
@@ -545,6 +595,7 @@ export function AgendaPage() {
         </Card>
       </div>
       {dialogs.element}
+      <AbsenceDialog draft={absenceDraft} onOpenChange={(o) => !o && setAbsenceDraft(null)} onSaved={() => setTick((t) => t + 1)} />
     </div>
   )
 }

@@ -7,7 +7,7 @@ import initSqlJs from 'sql.js'
 import { MIGRATIONS, Store } from '../src/main/db'
 import { Repo } from '../src/main/repo'
 import { nextExamMode } from '../src/shared/types'
-import { seriesDayLabel, weeklyDates } from '../src/shared/agenda'
+import { absenceHours, absenceWhen, seriesDayLabel, weeklyDates } from '../src/shared/agenda'
 import { itemAverage, studentSheetFileName, studentSheetHtml } from '../src/shared/student-sheet'
 
 const require = createRequire(import.meta.url)
@@ -186,6 +186,33 @@ describe('repo', () => {
     expect(studentSheetFileName({ ...sheet, logo: null })).toBe('Ficha - Lucía Fernández (A).pdf')
     repo.settingsSet({ shareInstructorComment: true })
     expect(studentSheetHtml({ ...repo.studentSheet('45123370', 1, '2026-11-30'), logo: null })).toContain('Arranque &lt;bien&gt;')
+  })
+
+  it('disponibilidad: las ausencias bloquean al agendar y avisan de las clases que ya había', () => {
+    addStudent()
+    const base = { studentCi: '45123370', duration: 60, categoryId: 1, vehicleId: 1, classTypeId: 1, notes: '' }
+    // clase ya agendada con Enzo (1) el jueves 10/12 a las 10
+    repo.appointmentSave({ ...base, date: '2026-12-10', start: '10:00', instructorId: 1 })
+    // vacaciones del 08/12 al 12/12, todo el día: avisa de esa clase
+    const vac = { instructorId: 1, from: '2026-12-08', to: '2026-12-12', weekdays: null, start: null, end: null, reason: 'Vacaciones' }
+    expect(repo.absenceClashes(vac, '2026-12-01').map((a) => a.date)).toEqual(['2026-12-10'])
+    repo.absenceSave(vac)
+    expect(() => repo.appointmentSave({ ...base, date: '2026-12-09', start: '15:00', instructorId: 1 })).toThrow('Enzo no está disponible: Vacaciones (todo el día).')
+    // otro instructor ese día, sí
+    expect(repo.appointmentSave({ ...base, date: '2026-12-09', start: '15:00', instructorId: 2 }).id).toBeGreaterThan(0)
+
+    // Mauro (2) no trabaja los sábados a la mañana, desde el 01/12 y sin fin
+    const sab = repo.absenceSave({ instructorId: 2, from: '2026-12-01', to: null, weekdays: [5], start: '08:00', end: '12:00', reason: '' })
+    expect(absenceWhen(sab)).toBe('los sábados')
+    expect(absenceHours(sab)).toBe('de 08:00 a 12:00')
+    expect(() => repo.appointmentSave({ ...base, date: '2027-03-06', start: '11:30', instructorId: 2 })).toThrow(/Mauro no está disponible/)
+    expect(repo.appointmentSave({ ...base, date: '2027-03-06', start: '12:00', instructorId: 2 }).id).toBeGreaterThan(0) // justo después
+    expect(repo.appointmentSave({ ...base, date: '2027-03-05', start: '09:00', instructorId: 2 }).id).toBeGreaterThan(0) // viernes
+
+    // una serie que pisa las vacaciones no se crea
+    expect(() => repo.appointmentSaveSeries({ ...base, date: '2026-12-03', start: '18:00', instructorId: 1 }, ['2026-12-03', '2026-12-10'])).toThrow('jueves 10/12: Enzo no está disponible')
+    expect(repo.absencesList({ from: '2026-12-01', to: '2026-12-31' })).toHaveLength(2)
+    expect(() => repo.absenceSave({ instructorId: 1, from: '2026-12-10', to: '2026-12-01', weekdays: null, start: null, end: null, reason: '' })).toThrow(/posterior/)
   })
 
   it('agenda: turnos que se repiten (fechas, todo o nada y una sola confirmación)', () => {

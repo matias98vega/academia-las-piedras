@@ -10,6 +10,7 @@ import { CatalogEditor } from '@/components/catalog-editor'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AppModule } from '../types'
 import { AgendaSettings } from './settings'
+import { AbsencesSettings } from './absences'
 import { ExamHistory, UpcomingAppointments } from './student-section'
 
 /** Recordatorios pendientes: los de hoy que todavía no empezaron y los del próximo día hábil. */
@@ -53,6 +54,7 @@ export const agendaModule: AppModule = {
   routes: [{ path: 'agenda', element: <AgendaPage /> }],
   settings: [
     { id: 'agenda', label: 'Agenda y horarios', element: <AgendaSettings /> },
+    { id: 'absences', label: 'Disponibilidad', element: <AbsencesSettings /> },
     { id: 'vehicles', label: 'Vehículos', element: <VehiclesSettings /> }
   ],
   studentSections: [UpcomingAppointments, ExamHistory],

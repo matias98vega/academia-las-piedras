@@ -180,6 +180,18 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async appointmentMarkSent(id, kind) {
       repo.appointmentMarkSent(id, kind)
     },
+    async absencesList(range) {
+      return repo.absencesList(range)
+    },
+    async absenceSave(input) {
+      return repo.absenceSave(input)
+    },
+    async absenceDelete(id) {
+      repo.absenceDelete(id)
+    },
+    async absenceClashes(input) {
+      return repo.absenceClashes(input)
+    },
     async appointmentSaveSeries(input, dates) {
       return repo.appointmentSaveSeries(input, dates)
     },

@@ -244,6 +244,23 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
   // v9: faltas ("no vino"): si la falta descontó una clase contratada
   (db) => {
     db.exec(`ALTER TABLE appointments ADD COLUMN no_show_charged INTEGER NOT NULL DEFAULT 0;`)
+  },
+  // v10: disponibilidad de instructores (licencias, vacaciones, días libres de todas las semanas)
+  (db) => {
+    db.exec(`
+      CREATE TABLE instructor_absences (
+        id INTEGER PRIMARY KEY,
+        instructor_id INTEGER NOT NULL REFERENCES instructors(id) ON DELETE CASCADE,
+        date_from TEXT NOT NULL,
+        date_to TEXT,
+        weekdays TEXT,
+        start TEXT,
+        end TEXT,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_absences_instructor ON instructor_absences(instructor_id);
+    `)
   }
 ]
 

@@ -293,6 +293,26 @@ export interface Template {
 /** no_show = el alumno no vino (falta). */
 export type AppointmentStatus = 'scheduled' | 'done' | 'cancelled' | 'no_show'
 
+/**
+ * Ausencia de un instructor (licencia, vacaciones, día libre, trámite). La agenda no ofrece esos
+ * horarios. Puede ser:
+ * - por fechas: del `from` al `to` (un solo día: from = to);
+ * - todas las semanas: `weekdays` (0 = lunes … 6 = domingo), desde `from` y hasta `to` (null = sin fin).
+ * Sin `start`/`end` es todo el día; con horas, solo esa franja.
+ */
+export interface InstructorAbsence {
+  id: number
+  instructorId: number
+  instructorName: string
+  from: string
+  to: string | null
+  weekdays: number[] | null
+  start: string | null
+  end: string | null
+  reason: string
+}
+export type InstructorAbsenceInput = Omit<InstructorAbsence, 'id' | 'instructorName'> & { id?: number }
+
 /** class = clase de manejo; exam = prueba para la licencia. */
 export type AppointmentKind = 'class' | 'exam'
 /** theory_practice = teórico y práctico (primera vez); practice = solo práctico. */

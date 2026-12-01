@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { AlertTriangleIcon, CircleAlertIcon, MessageCircleIcon } from 'lucide-react'
-import type { Appointment, AppointmentInput, AppointmentKind, CatalogItem, ExamMode, StudentSummary } from '@shared/types'
+import type { Appointment, AppointmentInput, AppointmentKind, CatalogItem, ExamMode, InstructorAbsence, StudentSummary } from '@shared/types'
 import { EXAM_MODE_LABELS, nextExamMode } from '@shared/types'
-import { conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex, weeklyDates, WEEKDAYS_SHORT } from '@shared/agenda'
+import { absenceAt, absenceMessage, conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex, weeklyDates, WEEKDAYS_SHORT } from '@shared/agenda'
 import { validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
@@ -83,6 +83,11 @@ export function AppointmentDialog({
   const [notes, setNotes] = React.useState('')
   const [sameDay, setSameDay] = React.useState<Appointment[]>([])
   const [saving, setSaving] = React.useState(false)
+  // ausencias de los instructores (licencias, días libres): esos horarios no se ofrecen
+  const [absences, setAbsences] = React.useState<InstructorAbsence[]>([])
+  React.useEffect(() => {
+    if (open) void api.absencesList({ from: '0000-01-01', to: '9999-12-31' }).then(setAbsences)
+  }, [open])
   // turnos que se repiten: cada semana, en estos días (0 = lunes), durante tantas semanas
   const [repeat, setRepeat] = React.useState(false)
   const [repeatDays, setRepeatDays] = React.useState<number[]>([])
@@ -153,7 +158,9 @@ export function AppointmentDialog({
   const probe = (over: Partial<AppointmentInput>) =>
     findConflicts(sameDay, { id: draft?.id, date, start, duration: dur, instructorId: instr, vehicleId: veh, studentCi: student?.ci ?? '', ...over })
 
-  const conflicts = start && date ? conflictMessages(probe({})) : []
+  const awayFor = (instructorId: number | null, t: string, d: string) => absenceAt(absences, instructorId, d, t, dur)
+  const away = start && date ? awayFor(instr, start, date) : null
+  const conflicts = start && date ? [...conflictMessages(probe({})), ...(away ? [absenceMessage(away)] : [])] : []
 
   // ---- repetir cada semana ----
   const canRepeat = !editing && !isExam
@@ -170,8 +177,12 @@ export function AppointmentDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seriesKey])
   const series = seriesDates.map((d) => {
+    const offDay = start ? awayFor(instr, start, d) : null
     const clash = start
-      ? conflictMessages(findConflicts(rangeAppts.filter((a) => a.date === d), { date: d, start, duration: dur, instructorId: instr, vehicleId: veh, studentCi: student?.ci ?? '' }))
+      ? [
+          ...conflictMessages(findConflicts(rangeAppts.filter((a) => a.date === d), { date: d, start, duration: dur, instructorId: instr, vehicleId: veh, studentCi: student?.ci ?? '' })),
+          ...(offDay ? [absenceMessage(offDay)] : [])
+        ]
       : []
     const warn = (start ? outsideHours(settings.workingHours, d, start, dur) : null) ?? permitByDate[d] ?? null
     return { date: d, conflict: clash[0] ?? null, warn, included: !clash.length && !skipped.includes(d) }
@@ -323,10 +334,11 @@ export function AppointmentDialog({
               <SelectContent className="max-h-72">
                 {times.map((t) => {
                   const busy = !!probe({ start: t }).instructor
+                  const out = !busy && !!date && !!awayFor(instr, t, date)
                   return (
-                    <SelectItem key={t} value={t} disabled={busy && t !== start}>
+                    <SelectItem key={t} value={t} disabled={(busy || out) && t !== start}>
                       {t}
-                      {busy ? ' · ocupado' : ''}
+                      {busy ? ' · ocupado' : out ? ' · no está' : ''}
                     </SelectItem>
                   )
                 })}
@@ -359,10 +371,11 @@ export function AppointmentDialog({
                   .filter((i) => i.active || String(i.id) === instructorId)
                   .map((i) => {
                     const busy = !!start && !!probe({ instructorId: i.id }).instructor
+                    const out = !busy && !!start && !!date && !!awayFor(i.id, start, date)
                     return (
-                      <SelectItem key={i.id} value={String(i.id)} disabled={busy && String(i.id) !== instructorId}>
+                      <SelectItem key={i.id} value={String(i.id)} disabled={(busy || out) && String(i.id) !== instructorId}>
                         {i.name}
-                        {busy ? ' · ocupado' : ''}
+                        {busy ? ' · ocupado' : out ? ' · no está' : ''}
                       </SelectItem>
                     )
                   })}

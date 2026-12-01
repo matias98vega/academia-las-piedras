@@ -1,10 +1,11 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
+import type { InstructorAbsence, InstructorAbsenceInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
 import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
-import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel } from '@shared/agenda'
+import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel, absenceAt, absenceMessage, addDays } from '@shared/agenda'
 import {
   CATALOG_KINDS,
   DEFAULT_SETTINGS,
@@ -731,6 +732,78 @@ export class Repo {
     return ids.map((id) => this.appointmentGet(id)!)
   }
 
+  // ---------- disponibilidad de instructores ----------
+
+  private mapAbsence(r: Row): InstructorAbsence {
+    let weekdays: number[] | null = null
+    try {
+      const w = r.weekdays ? JSON.parse(String(r.weekdays)) : null
+      weekdays = Array.isArray(w) && w.length ? w.map(Number) : null
+    } catch {
+      weekdays = null
+    }
+    return {
+      id: Number(r.id),
+      instructorId: Number(r.instructor_id),
+      instructorName: String(r.instructor_name ?? ''),
+      from: String(r.date_from),
+      to: r.date_to ? String(r.date_to) : null,
+      weekdays,
+      start: r.start ? String(r.start) : null,
+      end: r.end ? String(r.end) : null,
+      reason: String(r.reason ?? '')
+    }
+  }
+
+  /** Ausencias que tocan ese rango de fechas (sin rango: todas las que no terminaron antes de hoy). */
+  absencesList(range?: { from: string; to: string }): InstructorAbsence[] {
+    const from = range?.from ?? dateToIso(new Date())
+    const to = range?.to ?? '9999-12-31'
+    return this.s
+      .all<Row>(
+        `SELECT x.*, i.name AS instructor_name FROM instructor_absences x JOIN instructors i ON i.id = x.instructor_id
+         WHERE x.date_from <= ? AND (x.date_to IS NULL OR x.date_to >= ?) ORDER BY x.date_from, i.sort, i.id`,
+        [to, from]
+      )
+      .map((r) => this.mapAbsence(r))
+  }
+
+  absenceSave(input: InstructorAbsenceInput): InstructorAbsence {
+    if (!this.s.get('SELECT 1 FROM instructors WHERE id = ?', [input.instructorId])) throw new Error('Elegí el instructor.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.from)) throw new Error('Falta la fecha de inicio.')
+    if (input.to !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(input.to) || input.to < input.from)) throw new Error('La fecha de fin tiene que ser igual o posterior a la de inicio.')
+    const weekdays = input.weekdays?.length ? [...new Set(input.weekdays.map(Number))].filter((d) => d >= 0 && d <= 6).sort() : null
+    if (!weekdays && input.to === null) throw new Error('Falta hasta cuándo.')
+    const hasHours = !!input.start || !!input.end
+    if (hasHours && (!/^\d{2}:\d{2}$/.test(input.start ?? '') || !/^\d{2}:\d{2}$/.test(input.end ?? '') || toMinutes(input.end!) <= toMinutes(input.start!)))
+      throw new Error('La hora de fin tiene que ser después de la de inicio.')
+    const vals = [input.instructorId, input.from, input.to, weekdays ? JSON.stringify(weekdays) : null, hasHours ? input.start : null, hasHours ? input.end : null, input.reason.trim()]
+    const id = this.s.transaction(() => {
+      if (input.id) {
+        this.s.run('UPDATE instructor_absences SET instructor_id = ?, date_from = ?, date_to = ?, weekdays = ?, start = ?, end = ?, reason = ? WHERE id = ?', [...vals, input.id])
+        return input.id
+      }
+      this.s.run('INSERT INTO instructor_absences (instructor_id, date_from, date_to, weekdays, start, end, reason, created_at) VALUES (?,?,?,?,?,?,?,?)', [...vals, now()])
+      return this.s.lastId()
+    })
+    return this.absencesList({ from: '0000-01-01', to: '9999-12-31' }).find((a) => a.id === id)!
+  }
+
+  absenceDelete(id: number): void {
+    this.s.transaction(() => this.s.run('DELETE FROM instructor_absences WHERE id = ?', [id]))
+  }
+
+  /** Turnos agendados que quedan dentro de una ausencia (para avisar y reasignarlos). */
+  absenceClashes(input: InstructorAbsenceInput, today = dateToIso(new Date())): Appointment[] {
+    const from = input.from < today ? today : input.from
+    const to = input.to ?? addDays(from, 366)
+    if (to < from) return []
+    const probe: InstructorAbsence = { ...input, id: input.id ?? 0, instructorName: '', weekdays: input.weekdays?.length ? input.weekdays : null }
+    return this.appointmentsList({ from, to }).filter(
+      (a) => a.status === 'scheduled' && a.instructorId === input.instructorId && !!absenceAt([probe], a.instructorId, a.date, a.start, a.duration)
+    )
+  }
+
   /** Valida un turno (alumno, fecha, hora, duración y que el horario esté libre); devuelve la cédula normalizada. */
   private checkAppointment(input: AppointmentInput): string {
     const ci = normalizeCi(input.studentCi)
@@ -742,6 +815,8 @@ export class Repo {
     const sameDay = this.appointmentsList({ from: input.date, to: input.date })
     const msgs = conflictMessages(findConflicts(sameDay, { ...input, studentCi: ci }))
     if (msgs.length) throw new Error(msgs.join(' '))
+    const away = absenceAt(this.absencesList({ from: input.date, to: input.date }), input.instructorId, input.date, input.start, input.duration)
+    if (away) throw new Error(absenceMessage(away))
     return ci
   }
 

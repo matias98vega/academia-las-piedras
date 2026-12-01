@@ -1,6 +1,6 @@
 // Utilidades de agenda: horas, días y choques entre turnos. Sin dependencias, se usa en la app y en la base.
 
-import type { Appointment, AppointmentInput, Course, StudentSummary, WorkDay } from './types'
+import type { Appointment, AppointmentInput, Course, StudentSummary, WorkDay, InstructorAbsence } from './types'
 
 export const WEEKDAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 export const WEEKDAYS_SHORT = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do']
@@ -127,6 +127,46 @@ export function conflictMessages(c: Conflicts): string[] {
   if (c.vehicle) out.push(`${c.vehicle.vehicleName ?? 'El vehículo'} ya está ocupado con ${c.vehicle.studentName} de ${at(c.vehicle)}.`)
   if (c.student) out.push(`El alumno ya tiene un turno de ${at(c.student)} ese día.`)
   return out
+}
+
+/** ¿La ausencia corre ese día? (fechas y, si es semanal, el día de la semana) */
+export function absenceOnDate(a: InstructorAbsence, date: string): boolean {
+  if (date < a.from || (a.to !== null && date > a.to)) return false
+  return !a.weekdays || a.weekdays.includes(weekdayIndex(date))
+}
+
+/** La ausencia del instructor que pisa ese horario, si hay (todo el día o una franja que se superpone). */
+export function absenceAt(absences: InstructorAbsence[], instructorId: number | null, date: string, start: string, duration: number): InstructorAbsence | null {
+  if (!instructorId) return null
+  return (
+    absences.find(
+      (a) =>
+        a.instructorId === instructorId &&
+        absenceOnDate(a, date) &&
+        (!a.start || !a.end || overlaps(a.start, toMinutes(a.end) - toMinutes(a.start), start, duration))
+    ) ?? null
+  )
+}
+
+/** "todo el día" o "de 14:00 a 16:00" */
+export function absenceHours(a: Pick<InstructorAbsence, 'start' | 'end'>): string {
+  return a.start && a.end ? `de ${a.start} a ${a.end}` : 'todo el día'
+}
+
+/** Cuándo: "del 15/12 al 31/12", "el 04/12", "los sábados", "los martes y jueves desde el 01/12". */
+export function absenceWhen(a: Pick<InstructorAbsence, 'from' | 'to' | 'weekdays'>): string {
+  const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+  if (a.weekdays?.length) {
+    const days = joinList([...a.weekdays].sort((x, y) => x - y).map((d) => (WEEKDAYS[d].endsWith('s') ? WEEKDAYS[d] : `${WEEKDAYS[d]}s`)))
+    return `los ${days}${a.to ? ` hasta el ${dm(a.to)}` : ''}`
+  }
+  return !a.to || a.to === a.from ? `el ${weekdayLabelShort(a.from)}` : `del ${dm(a.from)} al ${dm(a.to)}`
+}
+const weekdayLabelShort = (iso: string) => `${WEEKDAYS[weekdayIndex(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+
+/** Mensaje de choque: "Enzo no está disponible: vacaciones (todo el día)." */
+export function absenceMessage(a: InstructorAbsence): string {
+  return `${a.instructorName} no está disponible${a.reason.trim() ? `: ${a.reason.trim()}` : ''} (${absenceHours(a)}).`
 }
 
 /** ¿El turno cae fuera del horario de la academia para ese día? */
