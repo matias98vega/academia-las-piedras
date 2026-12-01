@@ -18,6 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
+import { TITLEBAR_HEIGHT } from '@shared/api'
 import { useSmoothWheel } from '@/lib/smooth-scroll'
 
 /* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
@@ -384,27 +385,15 @@ export function Layout() {
   return (
     <SidebarContext.Provider value={collapsed}>
       <TooltipProvider delayDuration={300} skipDelayDuration={0}>
-        <div className="flex h-full">
+        <div className="flex h-full flex-col">
+          <TitleBar collapsed={collapsed} name={settings.academyName || 'Academia'} onSearch={() => setPaletteOpen(true)} />
+          <div className="flex min-h-0 flex-1">
           <aside
             className={cn(
-              'flex shrink-0 flex-col gap-1 overflow-hidden border-r bg-sidebar px-3 py-4 transition-[width] duration-200 ease-linear',
+              'flex shrink-0 flex-col gap-1 overflow-hidden border-r bg-sidebar px-3 pt-3 pb-4 transition-[width] duration-200 ease-linear',
               collapsed ? 'w-[61px]' : 'w-60'
             )}
           >
-            <div className="flex items-center gap-3 pb-4">
-              <img src={logo} alt="" className="size-9 shrink-0 rounded-full" />
-              <div className={cn('flex min-w-0 flex-col whitespace-nowrap', fade, collapsed && 'opacity-0')}>
-                <span className="truncate text-sm leading-tight font-semibold">{settings.academyName || 'Academia'}</span>
-                <span className="truncate text-xs text-muted-foreground">Gestión de la academia</span>
-              </div>
-            </div>
-            <Hint side="right" label="Buscar un alumno o una pantalla" shortcut="Ctrl+K">
-              <button type="button" className={itemClass()} onClick={() => setPaletteOpen(true)} aria-label={collapsed ? 'Buscar' : undefined}>
-                <SearchIcon />
-                <ItemLabel>Buscar…</ItemLabel>
-                <Kbd className={cn('ml-auto', fade, collapsed && 'opacity-0')}>Ctrl+K</Kbd>
-              </button>
-            </Hint>
             <NavItem to="/" icon={UsersIcon} end>
               Alumnos
             </NavItem>
@@ -443,9 +432,64 @@ export function Layout() {
               <Outlet />
             </div>
           </main>
+          </div>
         </div>
       </TooltipProvider>
     </SidebarContext.Provider>
+  )
+}
+
+/**
+ * Barra de título propia (la ventana se crea con titleBarStyle 'hidden'): logo y nombre arriba
+ * del menú, el buscador al medio y, a la derecha, el lugar de los botones de Windows
+ * (minimizar, maximizar, cerrar), que dibuja el sistema con los colores que le manda la app.
+ * Toda la franja sirve para arrastrar la ventana; lo que se toca va con app-region: no-drag.
+ */
+function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: string; onSearch: () => void }) {
+  const ref = React.useRef<HTMLElement>(null)
+  // al cambiar el tema, los botones de Windows toman el fondo y el color de texto de la barra
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const toHex = (css: string) => {
+      const c = document.createElement('canvas').getContext('2d')
+      if (!c) return '#000000'
+      c.fillStyle = css
+      c.fillRect(0, 0, 1, 1)
+      const [r, g, b] = c.getImageData(0, 0, 1, 1).data
+      return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`
+    }
+    const send = () => {
+      const s = getComputedStyle(el)
+      window.bridge.setTitleBarColors?.(toHex(s.backgroundColor), toHex(s.color))
+    }
+    send()
+    const obs = new MutationObserver(send)
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => obs.disconnect()
+  }, [])
+
+  return (
+    <header ref={ref} className="flex shrink-0 items-stretch border-b bg-sidebar text-sidebar-foreground [-webkit-app-region:drag]" style={{ height: TITLEBAR_HEIGHT }}>
+      <div className={cn('flex shrink-0 items-center gap-2.5 overflow-hidden border-r px-4 transition-[width] duration-200 ease-linear', collapsed ? 'w-[61px]' : 'w-60')}>
+        <img src={logo} alt="" className="size-[26px] shrink-0 rounded-full" />
+        <span className={cn('truncate text-sm font-semibold whitespace-nowrap', fade, collapsed && 'opacity-0')}>{name}</span>
+      </div>
+      {/* a la derecha queda el lugar de los botones de Windows (~140 px) */}
+      <div className="flex min-w-0 flex-1 items-center justify-center pr-[140px] pl-4">
+        <Hint label="Buscar un alumno o una pantalla" shortcut="Ctrl+K">
+          <button
+            type="button"
+            onClick={onSearch}
+            className="flex h-7 w-full max-w-md items-center gap-2 rounded-md border bg-background/60 px-2.5 text-sm text-muted-foreground shadow-xs transition-colors outline-none [-webkit-app-region:no-drag] hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"
+          >
+            <SearchIcon className="size-4 shrink-0" />
+            <span className="truncate">Buscar un alumno o una pantalla…</span>
+            <Kbd className="ml-auto">Ctrl+K</Kbd>
+          </button>
+        </Hint>
+      </div>
+    </header>
   )
 }
 

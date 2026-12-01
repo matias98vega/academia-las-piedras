@@ -1,6 +1,7 @@
 import path from 'node:path'
-import { app, BrowserWindow, ipcMain, Menu, shell, dialog } from 'electron'
-import { API_METHODS, IPC_INVOKE, UNDOABLE_METHODS, type Api } from '@shared/api'
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, dialog } from 'electron'
+import { API_METHODS, IPC_INVOKE, IPC_TITLEBAR, TITLEBAR_HEIGHT, UNDOABLE_METHODS, type Api } from '@shared/api'
+import type { ThemeMode } from '@shared/types'
 import { Store } from './db'
 import { Repo } from './repo'
 import { createApi } from './api'
@@ -26,8 +27,19 @@ function wasmPath(): string {
 
 let mainWindow: BrowserWindow | null = null
 
-function createWindow(): void {
+/** Colores iniciales de la barra (los mismos que --sidebar y --foreground); después los manda el renderer. */
+function titleBarColors(theme: ThemeMode): { color: string; symbolColor: string } {
+  const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
+  return dark ? { color: '#141417', symbolColor: '#fafafa' } : { color: '#fafafa', symbolColor: '#09090b' }
+}
+
+function createWindow(theme: ThemeMode): void {
   mainWindow = new BrowserWindow({
+    // Barra de título propia (la dibuja la app, con el buscador). Los botones de minimizar,
+    // maximizar y cerrar siguen siendo los de Windows (acomodar ventanas, bordes redondeados).
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { ...titleBarColors(theme), height: TITLEBAR_HEIGHT - 1 },
+    backgroundColor: titleBarColors(theme).color,
     width: 1280,
     height: 820,
     minWidth: 1000,
@@ -108,7 +120,10 @@ app.whenReady().then(async () => {
   backup()
   app.on('before-quit', backup)
 
-  createWindow()
+  ipcMain.on(IPC_TITLEBAR, (e, colors: { color: string; symbolColor: string }) => {
+    BrowserWindow.fromWebContents(e.sender)?.setTitleBarOverlay({ ...colors, height: TITLEBAR_HEIGHT - 1 })
+  })
+  createWindow(repo.settingsGet().theme)
   initUpdater()
 })
 

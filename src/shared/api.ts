@@ -215,6 +215,10 @@ export const API_METHODS: ApiMethod[] = [
 export const IPC_INVOKE = 'api:invoke'
 export const IPC_UPDATER_EVENT = 'updater:status'
 export const IPC_DATA_RESET = 'data:reset'
+/** El renderer avisa los colores de la barra de título (los botones de Windows) al cambiar el tema. */
+export const IPC_TITLEBAR = 'window:titlebar'
+/** Alto de la barra de título propia (px), con su borde de abajo; los botones de Windows ocupan un píxel menos para no taparlo. */
+export const TITLEBAR_HEIGHT = 40
 
 /** Métodos que borran o pisan datos: antes se guarda una copia para poder "Deshacer". */
 export const UNDOABLE_METHODS: ApiMethod[] = [
