@@ -17,11 +17,14 @@ export type AppointmentMessageKind = 'appointment' | 'reminder'
 /** Revisar y mandar por WhatsApp la confirmación o el recordatorio de un turno. */
 export function MessageDialog({
   appointment,
+  series,
   kind,
   onOpenChange,
   onSent
 }: {
   appointment: Appointment | null
+  /** Turnos que se repiten: una sola confirmación con todas las fechas. */
+  series?: Appointment[]
   kind: AppointmentMessageKind
   onOpenChange: (o: boolean) => void
   onSent: () => void
@@ -33,11 +36,11 @@ export function MessageDialog({
   // el diálogo se abre recién cuando el mensaje está listo: si no, aparece vacío y crece (y salta)
   const [loadedFor, setLoadedFor] = React.useState<Appointment | null>(null)
 
+  const ids = series && series.length > 1 ? series.map((a) => a.id) : null
   React.useEffect(() => {
     if (!appointment) return
     let alive = true
-    api
-      .appointmentMessage(appointment.id, kind)
+    ;(ids ? api.appointmentSeriesMessage(ids) : api.appointmentMessage(appointment.id, kind))
       .then((t) => {
         if (!alive) return
         setEditing(false)
@@ -62,7 +65,7 @@ export function MessageDialog({
     if (!appointment) return
     setBusy(true)
     try {
-      const r = await api.appointmentSendWhatsApp(appointment.id, kind, text)
+      const r = ids ? await api.appointmentSeriesSendWhatsApp(ids, text) : await api.appointmentSendWhatsApp(appointment.id, kind, text)
       if (r.ok) {
         toast.success('Se abrió el chat con el mensaje escrito. Solo falta tocar enviar en WhatsApp.')
         bump()
@@ -78,7 +81,8 @@ export function MessageDialog({
 
   async function markSent() {
     if (!appointment) return
-    await api.appointmentMarkSent(appointment.id, kind)
+    if (ids) await api.appointmentSeriesMarkSent(ids)
+    else await api.appointmentMarkSent(appointment.id, kind)
     toast.success('Marcado como enviado')
     bump()
     onOpenChange(false)
@@ -86,7 +90,7 @@ export function MessageDialog({
   }
 
   const isExam = shown?.kind === 'exam'
-  const title = kind === 'appointment' ? (isExam ? 'Confirmación de la prueba' : 'Confirmación de la clase') : 'Recordatorio'
+  const title = kind === 'appointment' ? (isExam ? 'Confirmación de la prueba' : ids ? `Confirmación de las ${ids.length} clases` : 'Confirmación de la clase') : 'Recordatorio'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="overflow-x-hidden sm:max-w-2xl">

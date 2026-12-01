@@ -3,10 +3,10 @@ import { toast } from 'sonner'
 import { AlertTriangleIcon, CircleAlertIcon, MessageCircleIcon } from 'lucide-react'
 import type { Appointment, AppointmentInput, AppointmentKind, CatalogItem, ExamMode, StudentSummary } from '@shared/types'
 import { EXAM_MODE_LABELS, nextExamMode } from '@shared/types'
-import { conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex } from '@shared/agenda'
+import { conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex, weeklyDates, WEEKDAYS_SHORT } from '@shared/agenda'
 import { validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
-import { errorMessage } from '@/lib/utils'
+import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,10 @@ import { DatePicker } from '@/components/date-picker'
 
 const NONE = 'none'
 const DURATIONS = [30, 45, 60, 90, 120]
+const WEEK_COUNTS = [2, 3, 4, 5, 6, 8, 10, 12]
+
+/** "Ma 02/12" */
+const shortDay = (iso: string) => `${WEEKDAYS_SHORT[weekdayIndex(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
 export interface AppointmentDraft extends Partial<AppointmentInput> {
   id?: number
@@ -60,8 +64,8 @@ export function AppointmentDialog({
   open: boolean
   onOpenChange: (o: boolean) => void
   draft: AppointmentDraft | null
-  /** notify = el usuario eligió "Guardar y avisar por WhatsApp" */
-  onSaved: (a: Appointment, notify: boolean) => void
+  /** notify = el usuario eligió "Guardar y avisar por WhatsApp"; series = todos los turnos si se repite */
+  onSaved: (a: Appointment, notify: boolean, series?: Appointment[]) => void
 }) {
   const { settings, catalogs } = useApp()
   const editing = !!draft?.id
@@ -79,6 +83,13 @@ export function AppointmentDialog({
   const [notes, setNotes] = React.useState('')
   const [sameDay, setSameDay] = React.useState<Appointment[]>([])
   const [saving, setSaving] = React.useState(false)
+  // turnos que se repiten: cada semana, en estos días (0 = lunes), durante tantas semanas
+  const [repeat, setRepeat] = React.useState(false)
+  const [repeatDays, setRepeatDays] = React.useState<number[]>([])
+  const [weeks, setWeeks] = React.useState('4')
+  const [skipped, setSkipped] = React.useState<string[]>([]) // fechas que se sacaron a mano
+  const [rangeAppts, setRangeAppts] = React.useState<Appointment[]>([])
+  const [permitByDate, setPermitByDate] = React.useState<Record<string, string | null>>({})
 
   // cargar el borrador al abrir
   React.useEffect(() => {
@@ -95,6 +106,9 @@ export function AppointmentDialog({
     setExamMode(draft.examMode ?? 'theory_practice')
     setNotes(draft.notes ?? '')
     setCategoryId(draft.categoryId ? String(draft.categoryId) : NONE)
+    setRepeat(false)
+    setWeeks('4')
+    setSkipped([])
     setStudent(null)
     if (draft.studentCi) void findStudent(draft.studentCi).then(setStudent)
   }, [open, draft, settings.defaultDuration, catalogs.instructors, catalogs.class_types])
@@ -140,6 +154,30 @@ export function AppointmentDialog({
     findConflicts(sameDay, { id: draft?.id, date, start, duration: dur, instructorId: instr, vehicleId: veh, studentCi: student?.ci ?? '', ...over })
 
   const conflicts = start && date ? conflictMessages(probe({})) : []
+
+  // ---- repetir cada semana ----
+  const canRepeat = !editing && !isExam
+  const repeating = canRepeat && repeat && !!date
+  const seriesDates = React.useMemo(() => (repeating ? weeklyDates(date, repeatDays, Number(weeks)) : []), [repeating, date, repeatDays, weeks])
+  const seriesKey = seriesDates.join(',')
+  // el día de la fecha elegida siempre es parte de la serie
+  React.useEffect(() => {
+    if (repeat && date && !repeatDays.includes(weekdayIndex(date))) setRepeatDays((d) => [...d, weekdayIndex(date)])
+  }, [repeat, date, repeatDays])
+  React.useEffect(() => {
+    if (!seriesDates.length) return setRangeAppts([])
+    void api.appointmentsList({ from: seriesDates[0], to: seriesDates[seriesDates.length - 1] }).then(setRangeAppts)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seriesKey])
+  const series = seriesDates.map((d) => {
+    const clash = start
+      ? conflictMessages(findConflicts(rangeAppts.filter((a) => a.date === d), { date: d, start, duration: dur, instructorId: instr, vehicleId: veh, studentCi: student?.ci ?? '' }))
+      : []
+    const warn = (start ? outsideHours(settings.workingHours, d, start, dur) : null) ?? permitByDate[d] ?? null
+    return { date: d, conflict: clash[0] ?? null, warn, included: !clash.length && !skipped.includes(d) }
+  })
+  const chosen = series.filter((s) => s.included).map((s) => s.date)
+  const toggleSkip = (d: string) => setSkipped((l) => (l.includes(d) ? l.filter((x) => x !== d) : [...l, d]))
   const permitsOn = useModuleEnabled('permits')
   const [permitWarning, setPermitWarning] = React.useState<string | null>(null)
   React.useEffect(() => {
@@ -147,6 +185,18 @@ export function AppointmentDialog({
     void api.permitWarning(student.ci, Number(categoryId), date).then(setPermitWarning)
   }, [open, permitsOn, student, categoryId, date])
   const hoursWarning = start && date ? outsideHours(settings.workingHours, date, start, dur) : null
+  // permiso: en una serie se revisa fecha por fecha
+  React.useEffect(() => {
+    if (!permitsOn || !student || categoryId === NONE || !seriesDates.length) return setPermitByDate({})
+    let alive = true
+    void Promise.all(seriesDates.map((d) => api.permitWarning(student.ci, Number(categoryId), d))).then((r) => {
+      if (alive) setPermitByDate(Object.fromEntries(seriesDates.map((d, i) => [d, r[i]])))
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [permitsOn, student, categoryId, seriesKey])
 
   const day = date ? settings.workingHours[weekdayIndex(date)] : undefined
   const times = timeOptions(day?.open ? day.start : '07:00', day?.open ? day.end : '21:00', settings.agendaStep)
@@ -162,7 +212,8 @@ export function AppointmentDialog({
   const course = student?.courses.find((c) => c.categoryId === catNum)
 
   const noPhone = !!student && (!student.phone.trim() || !!validatePhone(student.phone, settings.countryCode))
-  const valid = !!student && !!date && !!start && dur > 0 && !!catNum && conflicts.length === 0
+  const valid = !!student && !!date && !!start && dur > 0 && !!catNum && (repeating ? chosen.length > 0 : conflicts.length === 0)
+  const remaining = course ? course.contracted - course.done : null
   const showVehicle = vehicleChoices.length > 1
   const vehicleName = catalogs.vehicles.find((v) => v.id === veh)?.name
 
@@ -170,7 +221,7 @@ export function AppointmentDialog({
     if (!student) return
     setSaving(true)
     try {
-      const a = await api.appointmentSave({
+      const input = {
         id: draft?.id,
         kind,
         examMode: isExam ? examMode : null,
@@ -183,7 +234,15 @@ export function AppointmentDialog({
         vehicleId: veh,
         classTypeId: isExam || typeId === NONE ? null : Number(typeId),
         notes
-      })
+      }
+      if (repeating) {
+        const list = await api.appointmentSaveSeries({ ...input, date: chosen[0] }, chosen)
+        toast.success(list.length === 1 ? 'Clase agendada' : `Se agendaron ${list.length} clases`)
+        onOpenChange(false)
+        onSaved(list[0], notify, list)
+        return
+      }
+      const a = await api.appointmentSave(input)
       toast.success(editing ? 'Turno actualizado' : isExam ? 'Prueba agendada' : 'Clase agendada')
       onOpenChange(false)
       onSaved(a, notify)
@@ -352,6 +411,108 @@ export function AppointmentDialog({
               </Select>
             </Field>
           )}
+          {canRepeat && (
+            <Field label="Repetir" className="col-span-6">
+              <div className="flex flex-wrap items-center gap-3">
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  value={repeat ? 'weekly' : 'once'}
+                  onValueChange={(v) => v && setRepeat(v === 'weekly')}
+                  aria-label="Si se repite"
+                >
+                  <ToggleGroupItem value="once" className={cn('px-3', TOGGLE_ON_PRIMARY)}>
+                    Una vez
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="weekly" className={cn('px-3', TOGGLE_ON_PRIMARY)}>
+                    Cada semana
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                {repeat && (
+                  <>
+                    <ToggleGroup
+                      type="multiple"
+                      variant="outline"
+                      className="animate-fade"
+                      value={repeatDays.map(String)}
+                      onValueChange={(v) => setRepeatDays(v.map(Number))}
+                      aria-label="Qué días de la semana"
+                    >
+                      {WEEKDAYS_SHORT.map((d, i) => (
+                        <ToggleGroupItem key={d} value={String(i)} disabled={!!date && i === weekdayIndex(date)} className={cn('w-10 disabled:opacity-100', TOGGLE_ON_PRIMARY)}>
+                          {d}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                    <Select value={weeks} onValueChange={setWeeks}>
+                      <SelectTrigger className="w-44 animate-fade" aria-label="Durante cuántas semanas">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {WEEK_COUNTS.map((n) => (
+                          <SelectItem key={n} value={String(n)}>
+                            durante {n} semanas
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </>
+                )}
+              </div>
+            </Field>
+          )}
+          {repeating && series.length > 0 && (
+            <div className="col-span-6 flex animate-fade flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+              <div className="flex flex-wrap gap-1.5">
+                {series.map((s) => (
+                  <button
+                    key={s.date}
+                    type="button"
+                    disabled={!!s.conflict}
+                    onClick={() => toggleSkip(s.date)}
+                    aria-pressed={s.included}
+                    title={s.conflict ?? s.warn ?? (s.included ? 'Tocá para sacar esta fecha' : 'Tocá para volver a agregarla')}
+                    className={cn(
+                      'h-7 rounded-md border px-2 text-xs font-medium tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                      s.conflict
+                        ? 'cursor-not-allowed border-destructive/40 text-destructive line-through'
+                        : s.included
+                          ? cn('border-primary bg-primary text-primary-foreground hover:bg-primary/90', s.warn && 'border-warning ring-1 ring-warning')
+                          : 'bg-background text-muted-foreground line-through hover:text-foreground'
+                    )}
+                  >
+                    {shortDay(s.date)}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col gap-0.5 text-xs">
+                <span className="text-muted-foreground">
+                  {chosen.length === 1 ? 'Se va a agendar 1 clase' : `Se van a agendar ${chosen.length} clases`}
+                  {start ? ` a las ${start}` : ''}. Tocá una fecha para sacarla.
+                </span>
+                {series
+                  .filter((s) => s.conflict)
+                  .map((s) => (
+                    <span key={s.date} className="text-destructive">
+                      {shortDay(s.date)}: {s.conflict} No se agenda.
+                    </span>
+                  ))}
+                {series
+                  .filter((s) => s.included && s.warn)
+                  .map((s) => (
+                    <span key={s.date} className="text-warning">
+                      {shortDay(s.date)}: {s.warn}
+                    </span>
+                  ))}
+                {remaining !== null && chosen.length > remaining && (
+                  <span className="text-warning">
+                    {remaining <= 0 ? 'Ya usó todas las clases contratadas' : `Le quedan ${remaining} ${remaining === 1 ? 'clase contratada' : 'clases contratadas'}`} de esta
+                    categoría: se pueden agendar igual.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           <Field label="Notas (opcional)" className="col-span-6" hint="Se incluyen en el mensaje de confirmación">
             <Textarea
               rows={2}
@@ -362,7 +523,7 @@ export function AppointmentDialog({
           </Field>
         </div>
 
-        {conflicts.length > 0 && (
+        {!repeating && conflicts.length > 0 && (
           <Alert variant="destructive" className="animate-fade">
             <CircleAlertIcon />
             <AlertTitle>Ese horario no está libre</AlertTitle>
@@ -373,7 +534,7 @@ export function AppointmentDialog({
             </AlertDescription>
           </Alert>
         )}
-        {(hoursWarning || permitWarning) && (
+        {!repeating && (hoursWarning || permitWarning) && (
           <Alert variant="warning" className="animate-fade">
             <AlertTriangleIcon />
             <AlertTitle>Se puede agendar igual</AlertTitle>

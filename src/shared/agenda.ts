@@ -44,6 +44,39 @@ export function weekdayIndex(iso: string): number {
   return (isoToDate(iso).getDay() + 6) % 7
 }
 
+/**
+ * Fechas de un turno que se repite cada semana: desde `from` (incluido), en esos días de la
+ * semana (0 = lunes … 6 = domingo), durante `weeks` semanas contando la de `from`.
+ */
+export function weeklyDates(from: string, days: number[], weeks: number): string[] {
+  const monday = addDays(from, -weekdayIndex(from))
+  const sorted = [...new Set(days)].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b)
+  const out: string[] = []
+  for (let w = 0; w < weeks; w++) for (const d of sorted) {
+    const iso = addDays(monday, w * 7 + d)
+    if (iso >= from) out.push(iso)
+  }
+  return out
+}
+
+/** "a, b y c" */
+export function joinList(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`
+}
+
+/**
+ * Las fechas de una serie para un mensaje: "martes 02/12, 09/12 y 16/12" si caen todas el mismo
+ * día de la semana; si no, "martes 02/12, jueves 04/12 y martes 09/12".
+ */
+export function seriesDayLabel(dates: string[]): string {
+  const sorted = [...dates].sort()
+  if (!sorted.length) return ''
+  const sameWeekday = sorted.every((d) => weekdayIndex(d) === weekdayIndex(sorted[0]))
+  if (!sameWeekday) return joinList(sorted.map(dayLabel))
+  const short = sorted.map((d) => d.slice(8, 10) + '/' + d.slice(5, 7))
+  return `${WEEKDAYS[weekdayIndex(sorted[0])]} ${joinList(short)}`
+}
+
 /** "sábado 29/11" */
 export function dayLabel(iso: string): string {
   const [, m, d] = iso.split('-')

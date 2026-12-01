@@ -155,6 +155,23 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async appointmentMarkSent(id, kind) {
       repo.appointmentMarkSent(id, kind)
     },
+    async appointmentSaveSeries(input, dates) {
+      return repo.appointmentSaveSeries(input, dates)
+    },
+    async appointmentSeriesMessage(ids) {
+      return repo.appointmentSeriesMessage(ids)
+    },
+    async appointmentSeriesSendWhatsApp(ids, text) {
+      const a = ids.length ? repo.appointmentGet(ids[0]) : null
+      if (!a) return { ok: false, error: 'Los turnos no existen.' }
+      const student = repo.studentGet(a.studentCi)!.student
+      const result = await whatsapp.send(student, text, repo.settingsGet())
+      if (result.ok) for (const id of ids) repo.appointmentMarkSent(id, 'appointment')
+      return result
+    },
+    async appointmentSeriesMarkSent(ids) {
+      for (const id of ids) repo.appointmentMarkSent(id, 'appointment')
+    },
     async appointmentMarkNoShow(id, charge) {
       return repo.appointmentMarkNoShow(id, charge)
     },

@@ -82,6 +82,13 @@ export interface Api {
   appointmentCounts(from: string, to: string): Promise<Record<string, number>>
   appointmentGet(id: number): Promise<Appointment | null>
   appointmentSave(input: AppointmentInput): Promise<Appointment>
+  /** Turno que se repite: uno por fecha, todos o ninguno. */
+  appointmentSaveSeries(input: AppointmentInput, dates: string[]): Promise<Appointment[]>
+  /** Confirmación de una serie (todas las fechas en un mensaje). */
+  appointmentSeriesMessage(ids: number[]): Promise<string>
+  /** Manda la confirmación de una serie y la marca enviada en todos sus turnos. */
+  appointmentSeriesSendWhatsApp(ids: number[], text: string): Promise<ChannelResult>
+  appointmentSeriesMarkSent(ids: number[]): Promise<void>
   appointmentSetStatus(id: number, status: AppointmentStatus, lessonId?: number | null): Promise<void>
   appointmentDelete(id: number): Promise<void>
   appointmentMessage(id: number, kind: 'appointment' | 'reminder', templateId?: number): Promise<string>
@@ -170,6 +177,10 @@ export const API_METHODS: ApiMethod[] = [
   'appointmentCounts',
   'appointmentGet',
   'appointmentSave',
+  'appointmentSaveSeries',
+  'appointmentSeriesMessage',
+  'appointmentSeriesSendWhatsApp',
+  'appointmentSeriesMarkSent',
   'appointmentSetStatus',
   'appointmentDelete',
   'appointmentMessage',

@@ -7,6 +7,7 @@ import initSqlJs from 'sql.js'
 import { MIGRATIONS, Store } from '../src/main/db'
 import { Repo } from '../src/main/repo'
 import { nextExamMode } from '../src/shared/types'
+import { seriesDayLabel, weeklyDates } from '../src/shared/agenda'
 
 const require = createRequire(import.meta.url)
 const wasm = require.resolve('sql.js/dist/sql-wasm.wasm')
@@ -158,6 +159,32 @@ describe('repo', () => {
     expect(rem).toContain('que mañana tenés clase')
     repo.appointmentMarkSent(a.id, 'reminder')
     expect(repo.appointmentGet(a.id)!.reminderSentAt).not.toBeNull()
+  })
+
+  it('agenda: turnos que se repiten (fechas, todo o nada y una sola confirmación)', () => {
+    // martes 01/12/2026: martes y jueves durante 3 semanas, sin el jueves anterior al inicio
+    expect(weeklyDates('2026-12-01', [1, 3], 3)).toEqual(['2026-12-01', '2026-12-03', '2026-12-08', '2026-12-10', '2026-12-15', '2026-12-17'])
+    expect(weeklyDates('2026-12-03', [1, 3], 2)).toEqual(['2026-12-03', '2026-12-08', '2026-12-10'])
+    expect(seriesDayLabel(['2026-12-15', '2026-12-01', '2026-12-08'])).toBe('martes 01/12, 08/12 y 15/12')
+    expect(seriesDayLabel(['2026-12-01', '2026-12-03'])).toBe('martes 01/12 y jueves 03/12')
+
+    addStudent()
+    repo.studentSave({ ci: '3.987.650-9', firstName: 'Sofía', lastName: 'Rodríguez', categoryId: 1, phone: '', email: '', notes: '', active: true })
+    const base = { studentCi: '45123370', start: '18:00', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: 1, notes: '' }
+    // Enzo ya tiene clase el 08/12 a las 18: la serie no se crea (ninguna fecha) y el error dice cuál
+    repo.appointmentSave({ ...base, studentCi: '39876509', date: '2026-12-08' })
+    expect(() => repo.appointmentSaveSeries({ ...base, date: '2026-12-01' }, ['2026-12-01', '2026-12-08', '2026-12-15'])).toThrow(/martes 08\/12: Enzo ya tiene clase/)
+    expect(repo.appointmentsList({ from: '2026-12-01', to: '2026-12-31', studentCi: '45123370' })).toHaveLength(0)
+
+    // sin la fecha ocupada sí se crea, una por fecha
+    const list = repo.appointmentSaveSeries({ ...base, date: '2026-12-01' }, ['2026-12-15', '2026-12-01'])
+    expect(list.map((a) => a.date)).toEqual(['2026-12-01', '2026-12-15'])
+    const conf = repo.appointmentSeriesMessage(list.map((a) => a.id), '2026-11-30')
+    expect(conf).toContain('tus clases de manejo')
+    expect(conf).toContain('📅 martes 01/12 y 15/12')
+    expect(conf).toContain('🕐 18:00 a 19:00')
+    list.forEach((a) => repo.appointmentMarkSent(a.id, 'appointment'))
+    expect(repo.appointmentsList({ from: '2026-12-01', to: '2026-12-31', studentCi: '45123370' }).every((a) => a.confirmationSentAt)).toBe(true)
   })
 })
 

@@ -1,9 +1,9 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
 import type { StudentQuery } from '@shared/api'
-import { normalizeCi, validateCi, validatePhone } from '@shared/format'
+import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
-import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry } from '@shared/agenda'
+import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel } from '@shared/agenda'
 import {
   CATALOG_KINDS,
   DEFAULT_SETTINGS,
@@ -704,6 +704,34 @@ export class Repo {
   }
 
   appointmentSave(input: AppointmentInput): Appointment {
+    const ci = this.checkAppointment(input)
+    const id = this.s.transaction(() => this.writeAppointment(input, ci))
+    return this.appointmentGet(id)!
+  }
+
+  /**
+   * Turno que se repite (ej. todos los martes a las 18 por 5 semanas): crea uno por fecha, todos
+   * o ninguno. Si alguna fecha choca con otro turno, no se crea nada y el error dice cuál.
+   */
+  appointmentSaveSeries(input: AppointmentInput, dates: string[]): Appointment[] {
+    if (input.id) throw new Error('Una serie solo se puede crear, no editar.')
+    const list = [...new Set(dates)].sort()
+    if (!list.length) throw new Error('Elegí al menos una fecha.')
+    if (list.length > 60) throw new Error('Son demasiadas fechas de una vez (máximo 60).')
+    let ci = ''
+    for (const date of list) {
+      try {
+        ci = this.checkAppointment({ ...input, date })
+      } catch (e) {
+        throw new Error(`El ${dayLabel(date)}: ${(e as Error).message}`)
+      }
+    }
+    const ids = this.s.transaction(() => list.map((date) => this.writeAppointment({ ...input, date }, ci)))
+    return ids.map((id) => this.appointmentGet(id)!)
+  }
+
+  /** Valida un turno (alumno, fecha, hora, duración y que el horario esté libre); devuelve la cédula normalizada. */
+  private checkAppointment(input: AppointmentInput): string {
     const ci = normalizeCi(input.studentCi)
     if (!this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) throw new Error('Elegí un alumno.')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('Falta la fecha.')
@@ -713,25 +741,27 @@ export class Repo {
     const sameDay = this.appointmentsList({ from: input.date, to: input.date })
     const msgs = conflictMessages(findConflicts(sameDay, { ...input, studentCi: ci }))
     if (msgs.length) throw new Error(msgs.join(' '))
+    return ci
+  }
+
+  /** Inserta o actualiza el turno (sin validar ni abrir transacción: eso lo hace quien llama). */
+  private writeAppointment(input: AppointmentInput, ci: string): number {
     const t = now()
     const kind = input.kind === 'exam' ? 'exam' : 'class'
     const examMode = kind === 'exam' ? (input.examMode === 'theory_practice' ? 'theory_practice' : 'practice') : null
     const vals = [ci, input.date, input.start, Math.round(input.duration), input.categoryId, input.instructorId, input.vehicleId, input.classTypeId, input.notes.trim(), kind, examMode]
-    const id = this.s.transaction(() => {
-      if (input.id) {
-        this.s.run(
-          'UPDATE appointments SET student_ci = ?, date = ?, start = ?, duration = ?, category_id = ?, instructor_id = ?, vehicle_id = ?, class_type_id = ?, notes = ?, kind = ?, exam_mode = ?, updated_at = ? WHERE id = ?',
-          [...vals, t, input.id]
-        )
-        return input.id
-      }
+    if (input.id) {
       this.s.run(
-        'INSERT INTO appointments (student_ci, date, start, duration, category_id, instructor_id, vehicle_id, class_type_id, notes, kind, exam_mode, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        [...vals, t, t]
+        'UPDATE appointments SET student_ci = ?, date = ?, start = ?, duration = ?, category_id = ?, instructor_id = ?, vehicle_id = ?, class_type_id = ?, notes = ?, kind = ?, exam_mode = ?, updated_at = ? WHERE id = ?',
+        [...vals, t, input.id]
       )
-      return this.s.lastId()
-    })
-    return this.appointmentGet(id)!
+      return input.id
+    }
+    this.s.run(
+      'INSERT INTO appointments (student_ci, date, start, duration, category_id, instructor_id, vehicle_id, class_type_id, notes, kind, exam_mode, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [...vals, t, t]
+    )
+    return this.s.lastId()
   }
 
   appointmentSetStatus(id: number, status: AppointmentStatus, lessonId?: number | null): void {
@@ -1023,6 +1053,29 @@ export class Repo {
     const template = templates.find((t) => t.id === templateId) ?? templates.find((t) => t.isDefault) ?? templates[0]
     const ctx = buildAppointmentContext({ ...a, firstName: st.firstName, lastName: st.lastName }, this.settingsGet().academyName, today)
     return renderTemplate(template?.body ?? '', ctx)
+  }
+
+  /**
+   * Confirmación de varios turnos juntos (una serie): la plantilla de confirmación del primero,
+   * con todas las fechas en {dia}, {fecha} y {cuando} ("martes 02/12, 09/12 y 16/12").
+   */
+  appointmentSeriesMessage(ids: number[], today = dateToIso(new Date())): string {
+    const list = ids.map((id) => this.appointmentGet(id)).filter((a): a is Appointment => !!a).sort((a, b) => a.date.localeCompare(b.date))
+    if (!list.length) throw new Error('Los turnos no existen.')
+    if (list.length === 1) return this.appointmentMessage(list[0].id, 'appointment', undefined, today)
+    const first = list[0]
+    const st = this.studentGet(first.studentCi)!.student
+    const templates = this.templatesList(first.kind === 'exam' ? 'exam' : 'appointment')
+    const template = templates.find((t) => t.isDefault) ?? templates[0]
+    const days = seriesDayLabel(list.map((a) => a.date))
+    const ctx = {
+      ...buildAppointmentContext({ ...first, firstName: st.firstName, lastName: st.lastName }, this.settingsGet().academyName, today),
+      dia: days,
+      fecha: joinList(list.map((a) => formatDate(a.date))),
+      cuando: `el ${days}`
+    }
+    // la plantilla habla de "tu clase": con varias fechas queda en plural
+    return renderTemplate(template?.body ?? '', ctx).replace(/\btu clase\b/g, 'tus clases')
   }
 
   appointmentMarkSent(id: number, kind: 'appointment' | 'reminder'): void {

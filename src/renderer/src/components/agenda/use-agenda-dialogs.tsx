@@ -45,7 +45,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
   const [draft, setDraft] = React.useState<AppointmentDraft | null>(null)
   const [formOpen, setFormOpen] = React.useState(false)
   const [detail, setDetail] = React.useState<Appointment | null>(null)
-  const [msg, setMsg] = React.useState<{ a: Appointment; kind: AppointmentMessageKind } | null>(null)
+  const [msg, setMsg] = React.useState<{ a: Appointment; kind: AppointmentMessageKind; series?: Appointment[] } | null>(null)
   const [toDelete, setToDelete] = React.useState<Appointment | null>(null)
   const deleting = useSticky(toDelete) // para que el título no desaparezca mientras se cierra
   const [resultFor, setResultFor] = React.useState<Appointment | null>(null)
@@ -119,9 +119,9 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
         open={formOpen}
         onOpenChange={setFormOpen}
         draft={draft}
-        onSaved={(a, notify) => {
+        onSaved={(a, notify, series) => {
           changed()
-          if (notify) setMsg({ a, kind: 'appointment' })
+          if (notify) setMsg({ a, kind: 'appointment', series })
         }}
       />
       <AppointmentDetails
@@ -152,7 +152,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
         }}
       />
       <StudentMessageDialog target={congrats} onOpenChange={(o) => !o && setCongrats(null)} onSent={onChanged} />
-      <MessageDialog appointment={msg?.a ?? null} kind={msg?.kind ?? 'appointment'} onOpenChange={(o) => !o && setMsg(null)} onSent={onChanged} />
+      <MessageDialog appointment={msg?.a ?? null} series={msg?.series} kind={msg?.kind ?? 'appointment'} onOpenChange={(o) => !o && setMsg(null)} onSent={onChanged} />
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
