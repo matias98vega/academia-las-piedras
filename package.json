@@ -1,7 +1,7 @@
 {
   "name": "academia-las-piedras",
   "productName": "Academia Las Piedras",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Academia Las Piedras: puntuaciones por clase y envío al alumno por WhatsApp",
   "main": "./out/main/index.js",
   "author": "Academia de manejo",
