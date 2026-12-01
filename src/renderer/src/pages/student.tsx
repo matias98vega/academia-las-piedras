@@ -102,7 +102,7 @@ function LessonContextMenu({ lesson, onDelete, children }: { lesson: Lesson; onD
   )
 }
 
-function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: Lesson) => void }) {
+function ScoresTable({ title, lessons, onDelete }: { title: React.ReactNode; lessons: Lesson[]; onDelete: (l: Lesson) => void }) {
   const { catalogs } = useApp()
   const usedIds = new Set(lessons.flatMap((l) => l.scores.map((s) => s.itemId)))
   const items = catalogs.eval_items.filter((i) => i.active || usedIds.has(i.id))
@@ -113,6 +113,10 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
 
   if (!lessons.length) {
     return (
+      <>
+      <div className="px-6">
+        <CardTitle>{title}</CardTitle>
+      </div>
       <Empty className="py-10">
         <EmptyHeader>
           <EmptyMedia>
@@ -122,12 +126,14 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
           <EmptyDescription>Cuando cargues la primera, acá vas a ver sus puntajes y cómo va mejorando.</EmptyDescription>
         </EmptyHeader>
       </Empty>
+      </>
     )
   }
 
   return (
     <Tabs defaultValue="items" className="gap-0">
-      <div className="flex items-center justify-end border-b px-6 pb-4">
+      <div className="flex items-center justify-between gap-4 border-b px-6 pb-4">
+        <CardTitle>{title}</CardTitle>
         <TabsList>
           <TabsTrigger value="items">Ítems × clases</TabsTrigger>
           <TabsTrigger value="sheet">Como la planilla</TabsTrigger>
@@ -138,7 +144,7 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="sticky left-0 z-10 bg-card pl-6">Ítem</TableHead>
+              <TableHead className="sticky left-0 z-10 bg-[color-mix(in_oklab,var(--color-muted)_50%,var(--color-card))] pl-6">Ítem</TableHead>
               {lessons.map((l) => (
                 <LessonContextMenu key={l.id} lesson={l} onDelete={onDelete}>
                 <TableHead className="text-center data-[state=open]:bg-muted">
@@ -176,7 +182,7 @@ function ScoresTable({ lessons, onDelete }: { lessons: Lesson[]; onDelete: (l: L
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="sticky left-0 z-10 bg-card pl-6">N°</TableHead>
+              <TableHead className="sticky left-0 z-10 bg-[color-mix(in_oklab,var(--color-muted)_50%,var(--color-card))] pl-6">N°</TableHead>
               <TableHead>Fecha</TableHead>
               <TableHead>Tipo</TableHead>
               <TableHead>Instructor</TableHead>
@@ -528,10 +534,12 @@ export function StudentPage() {
       </div>
 
       <Card className="gap-4 overflow-hidden pb-0">
-        <CardHeader>
-          <CardTitle>Puntuaciones por clase{course && detail.courses.length > 1 ? ` · Categoría ${course.categoryName}` : ''}</CardTitle>
-        </CardHeader>
-        <ScoresTable key={course?.categoryId ?? 'all'} lessons={lessons} onDelete={setToDelete} />
+        <ScoresTable
+          key={course?.categoryId ?? 'all'}
+          title={`Puntuaciones por clase${course && detail.courses.length > 1 ? ` · Categoría ${course.categoryName}` : ''}`}
+          lessons={lessons}
+          onDelete={setToDelete}
+        />
       </Card>
 
       {modules.flatMap((m) => m.studentSections ?? []).map((Section, i) => (
