@@ -191,3 +191,48 @@
     animation-name: fade-soft;
   }
 }
+
+/*
+ * Avisos (sonner) con el movimiento del Toast de shadcn (Base UI): entra desde más abajo con
+ * una curva que frena suave, los de atrás se achican un 10% cada uno y al cerrarse caen y se
+ * desvanecen. Se anima aunque Windows tenga "reducir movimiento" (sonner lo apagaba del
+ * todo y los avisos aparecían de golpe): es un movimiento corto y ayuda a notar el aviso.
+ */
+[data-sonner-toaster] [data-sonner-toast] {
+  transition:
+    transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 150ms ease,
+    box-shadow 200ms !important;
+}
+[data-sonner-toaster] [data-sonner-toast] > * {
+  transition: opacity 400ms !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-removed='true'][data-front='false'][data-swipe-out='false'][data-expanded='false'] {
+  transition:
+    transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-swiping='true'] {
+  transition: none !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-swipe-out='true'] {
+  animation-duration: 200ms !important;
+  animation-timing-function: ease-out !important;
+  animation-fill-mode: forwards !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-swipe-out='true'][data-swipe-direction='right'] {
+  animation-name: swipe-out-right !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-swipe-out='true'][data-swipe-direction='down'] {
+  animation-name: swipe-out-down !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-y-position='bottom']:not([data-mounted='true']) {
+  --y: translateY(150%);
+}
+[data-sonner-toaster] [data-sonner-toast][data-expanded='false'][data-front='false'] {
+  --scale: var(--toasts-before) * 0.1 + 1;
+}
+[data-sonner-toaster] [data-sonner-toast][data-y-position='bottom'][data-removed='true'][data-front='true'][data-swipe-out='false'] {
+  --y: translateY(150%);
+}
