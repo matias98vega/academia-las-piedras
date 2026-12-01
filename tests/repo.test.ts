@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import initSqlJs from 'sql.js'
 import { MIGRATIONS, Store } from '../src/main/db'
 import { Repo } from '../src/main/repo'
-import { nextExamMode } from '../src/shared/types'
+import { nextExamMode, todoSectionsOrder } from '../src/shared/types'
 import { absenceHours, absenceWhen, seriesDayLabel, weeklyDates } from '../src/shared/agenda'
 import { itemAverage, studentSheetFileName, studentSheetHtml } from '../src/shared/student-sheet'
 
@@ -241,6 +241,14 @@ describe('repo', () => {
     repo.settingsSet({ modules: { agenda: false, permits: true, payments: true, sends: true, stats: true } })
     const off = repo.todoList('2026-12-01', 600)
     expect(off.reminders.length + off.reschedule.length + off.examResults.length + off.confirmations.length + off.waiting.length).toBe(0)
+  })
+
+  it('para hacer: el orden guardado se respeta y se completa con las secciones que falten', () => {
+    expect(repo.settingsGet().todoSections.slice(0, 2)).toEqual([{ id: 'reschedule', highlight: true }, { id: 'examResults', highlight: true }])
+    repo.settingsSet({ todoSections: [{ id: 'debts', highlight: true }, { id: 'debts', highlight: false }, { id: 'nada' as never, highlight: true }, { id: 'reschedule', highlight: false }] })
+    const order = todoSectionsOrder(repo.settingsGet().todoSections)
+    expect(order.slice(0, 3)).toEqual([{ id: 'debts', highlight: true }, { id: 'reschedule', highlight: false }, { id: 'examResults', highlight: true }])
+    expect(order).toHaveLength(9)
   })
 
   it('agenda: turnos que se repiten (fechas, todo o nada y una sola confirmación)', () => {

@@ -71,14 +71,14 @@ function SidebarTip({ label, children }: { label: React.ReactNode; children: Rea
 
 /* Atajos del menú: Ctrl + número, fijos aunque se apague un módulo (así no cambian). */
 const NAV_SHORTCUTS: Record<string, string> = {
-  '/': '1',
-  '/agenda': '2',
-  '/permisos': '3',
-  '/pagos': '4',
-  '/envios': '5',
-  '/estadisticas/mes': '6',
-  '/configuracion': '7',
-  '/para-hacer': '8'
+  '/para-hacer': '1',
+  '/': '2',
+  '/agenda': '3',
+  '/permisos': '4',
+  '/pagos': '5',
+  '/envios': '6',
+  '/estadisticas/mes': '7',
+  '/configuracion': '0'
 }
 
 function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number; also?: string[] }) {
@@ -265,7 +265,7 @@ export function Layout() {
       return !c
     })
   }, [])
-  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…8 va a cada pantalla (solo las que están prendidas).
+  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…7 (y Ctrl+0 Configuración) va a cada pantalla (solo las que están prendidas).
   const navigate = useNavigate()
   const sendsOn = useModuleEnabled('sends')
   const statsOn = useModuleEnabled('stats')

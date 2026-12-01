@@ -1,18 +1,7 @@
 import * as React from 'react'
 import { Link } from 'react-router-dom'
-import {
-  BellIcon,
-  CalendarCheckIcon,
-  CalendarPlusIcon,
-  CalendarX2Icon,
-  ClipboardCheckIcon,
-  FileBadgeIcon,
-  PartyPopperIcon,
-  SendIcon,
-  UserRoundSearchIcon,
-  WalletIcon
-} from 'lucide-react'
-import type { Appointment } from '@shared/types'
+import { CalendarCheckIcon, CalendarPlusIcon } from 'lucide-react'
+import type { Appointment, TodoSectionId } from '@shared/types'
 import { addDays, endTime } from '@shared/agenda'
 import { formatDate, todayIso } from '@shared/format'
 import { formatMoney, permitWhenLabel } from '@shared/message'
@@ -22,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { PageSkeleton } from '@/components/page-skeleton'
+import { TODO_SECTION_META, useTodoSections } from '@/components/todo-sections'
 import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -37,35 +27,21 @@ function dayShort(iso: string, today: string): string {
   return formatDate(iso, true)
 }
 
-/** Una tarjeta de la pantalla: un tipo de pendiente con su lista. No aparece si está vacía. */
-function Section({
-  icon: Icon,
-  title,
-  description,
-  count,
-  urgent,
-  children
-}: {
-  icon: React.ElementType
-  title: string
-  description: string
-  count: number
-  /** Lo que conviene resolver primero (borde e ícono en naranja). */
-  urgent?: boolean
-  children: React.ReactNode
-}) {
-  if (!count) return null
+/** Una tarjeta: un tipo de pendiente con su lista. */
+function Section({ id, count, highlight, children }: { id: TodoSectionId; count: number; highlight: boolean; children: React.ReactNode }) {
+  const meta = TODO_SECTION_META[id]
+  const Icon = meta.icon
   return (
-    <Card className={cn('animate-fade gap-3', urgent && 'border-warning/50')}>
+    <Card className={cn('animate-fade gap-3', highlight && 'border-warning/50')}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Icon className={cn('size-4', urgent && 'text-warning')} />
-          {title}
+          <Icon className={cn('size-4', highlight && 'text-warning')} />
+          {meta.title}
           <Badge variant="secondary" className="ml-1 tabular-nums">
             {count}
           </Badge>
         </CardTitle>
-        <CardDescription>{description}</CardDescription>
+        <CardDescription>{meta.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col">{children}</CardContent>
     </Card>
@@ -99,9 +75,10 @@ const whenAt = (a: Appointment, today: string) => (
   </span>
 )
 
-/** Para hacer: todo lo pendiente en un solo lugar, para ponerse al día. */
+/** Para hacer: todo lo pendiente en un solo lugar, para ponerse al día. El orden y qué se destaca se eligen en Configuración. */
 export function TodoPage() {
   const { settings, dataVersion } = useApp()
+  const order = useTodoSections()
   const [data, setData] = React.useState<TodoList | null>(null)
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
   const reload = React.useCallback(() => void api.todoList().then(setData), [])
@@ -113,13 +90,170 @@ export function TodoPage() {
   const total = todoCount(data)
   const cur = settings.currency
 
+  // contenido de cada sección (se muestran en el orden de la configuración)
+  const sections: Record<TodoSectionId, { count: number; rows: () => React.ReactNode }> = {
+    reschedule: {
+      count: data.reschedule.length,
+      rows: () =>
+        data.reschedule.map(({ appointment: a, absence }) => (
+          <Row
+            key={a.id}
+            when={whenAt(a, today)}
+            title={<StudentLink ci={a.studentCi} name={a.studentName} />}
+            detail={`${absence.instructorName}: ${absence.reason || 'no está'}`}
+            action={
+              <Button size="sm" variant="outline" onClick={() => dialogs.edit(a)}>
+                Reagendar
+              </Button>
+            }
+          />
+        ))
+    },
+    examResults: {
+      count: data.examResults.length,
+      rows: () =>
+        data.examResults.map((a) => (
+          <Row
+            key={a.id}
+            when={whenAt(a, today)}
+            title={<StudentLink ci={a.studentCi} name={a.studentName} />}
+            detail={a.categoryName ? `Categoría ${a.categoryName}` : 'Prueba'}
+            action={
+              <Button size="sm" variant="outline" onClick={() => dialogs.examResult(a)}>
+                Cargar
+              </Button>
+            }
+          />
+        ))
+    },
+    reminders: {
+      count: data.reminders.length,
+      rows: () =>
+        data.reminders.map((a) => (
+          <Row
+            key={a.id}
+            when={whenAt(a, today)}
+            title={<StudentLink ci={a.studentCi} name={a.studentName} />}
+            detail={`${a.kind === 'exam' ? 'Prueba' : 'Clase'} de ${a.start} a ${endTime(a.start, a.duration)}${a.instructorName ? ` · ${a.instructorName}` : ''}`}
+            action={
+              <Button size="sm" variant="outline" onClick={() => dialogs.sendMessage(a, 'reminder')}>
+                Enviar
+              </Button>
+            }
+          />
+        ))
+    },
+    permits: {
+      count: data.permits.length,
+      rows: () =>
+        data.permits.map((p) => (
+          <Row
+            key={`${p.studentCi}-${p.categoryId}`}
+            title={<StudentLink ci={p.studentCi} name={p.studentName} />}
+            detail={
+              <span className={cn(p.daysLeft < 0 && 'text-destructive')}>
+                Categoría {p.categoryName} · {permitWhenLabel(p.daysLeft)}
+                {p.lastNoticeAt ? ' · ya se le avisó' : ''}
+              </span>
+            }
+            action={
+              <Button size="sm" variant="outline" disabled={!p.studentPhone} onClick={() => setMsg({ kind: 'permit', ci: p.studentCi, name: p.studentName, ref: String(p.categoryId) })}>
+                {p.studentPhone ? 'Avisar' : 'Sin celular'}
+              </Button>
+            }
+          />
+        ))
+    },
+    lessonSends: {
+      count: data.lessonSends.length,
+      rows: () =>
+        data.lessonSends.map((p) => (
+          <Row
+            key={p.lessonId}
+            when={dayShort(p.date, today)}
+            title={<StudentLink ci={p.studentCi} name={p.studentName} />}
+            detail={`Clase ${p.number}${p.classTypeName ? ` · ${p.classTypeName}` : ''}${p.hasPhone ? '' : ' · falta el celular'}`}
+            action={
+              <Button size="sm" variant="outline" asChild>
+                <Link to={`/clases/${p.lessonId}/enviar`}>Revisar y enviar</Link>
+              </Button>
+            }
+          />
+        ))
+    },
+    confirmations: {
+      count: data.confirmations.length,
+      rows: () =>
+        data.confirmations.map((a) => (
+          <Row
+            key={a.id}
+            when={whenAt(a, today)}
+            title={<StudentLink ci={a.studentCi} name={a.studentName} />}
+            detail={`${a.kind === 'exam' ? 'Prueba' : 'Clase'}${a.instructorName ? ` con ${a.instructorName}` : ''}`}
+            action={
+              <Button size="sm" variant="outline" onClick={() => dialogs.sendMessage(a, 'appointment')}>
+                Enviar
+              </Button>
+            }
+          />
+        ))
+    },
+    congrats: {
+      count: data.congrats.length,
+      rows: () =>
+        data.congrats.map((a) => (
+          <Row
+            key={a.id}
+            when={dayShort(a.date, today)}
+            title={<StudentLink ci={a.studentCi} name={a.studentName} />}
+            detail={a.categoryName ? `Aprobó la categoría ${a.categoryName}` : 'Aprobó la prueba'}
+            action={
+              <Button size="sm" variant="outline" onClick={() => setMsg({ kind: 'exam_passed', ci: a.studentCi, name: a.studentName, ref: String(a.id) })}>
+                Felicitar
+              </Button>
+            }
+          />
+        ))
+    },
+    debts: {
+      count: data.debts.length,
+      rows: () =>
+        data.debts.map((d) => (
+          <Row
+            key={d.studentCi}
+            title={<StudentLink ci={d.studentCi} name={d.studentName} />}
+            detail={`Debe ${formatMoney(d.balance, cur)}${d.lastNoticeAt ? ` · último aviso ${formatDate(d.lastNoticeAt.slice(0, 10), true)}` : ''}`}
+            action={
+              <Button size="sm" variant="outline" disabled={!d.studentPhone} onClick={() => setMsg({ kind: 'payment', ci: d.studentCi, name: d.studentName })}>
+                {d.studentPhone ? 'Recordar' : 'Sin celular'}
+              </Button>
+            }
+          />
+        ))
+    },
+    waiting: {
+      count: data.waiting.length,
+      rows: () =>
+        data.waiting.map((r) => (
+          <Row
+            key={`${r.student.ci}-${r.course.categoryId}`}
+            title={<StudentLink ci={r.student.ci} name={`${r.student.firstName} ${r.student.lastName}`} />}
+            detail={`${r.student.courses.length > 1 ? `Cat. ${r.course.categoryName} · ` : ''}${r.remaining === 1 ? 'le queda 1 clase' : `le quedan ${r.remaining} clases`}`}
+            action={
+              <Button size="sm" variant="outline" onClick={() => dialogs.newAppointment({ studentCi: r.student.ci, categoryId: r.course.categoryId })}>
+                <CalendarPlusIcon /> Agendar
+              </Button>
+            }
+          />
+        ))
+    }
+  }
+
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader
         title="Para hacer"
-        description={
-          total ? `${total === 1 ? 'Hay 1 cosa pendiente' : `Hay ${total} cosas pendientes`}. Lo más urgente va primero.` : 'Todo lo que queda pendiente aparece acá.'
-        }
+        description={total ? `${total === 1 ? 'Hay 1 cosa pendiente' : `Hay ${total} cosas pendientes`}.` : 'Todo lo que queda pendiente aparece acá.'}
       />
 
       {total === 0 ? (
@@ -136,163 +270,13 @@ export function TodoPage() {
         </Card>
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-2">
-          <Section
-            icon={CalendarX2Icon}
-            urgent
-            title="Clases para reagendar"
-            description="Caen en una ausencia del instructor: cambiá el día o el instructor."
-            count={data.reschedule.length}
-          >
-            {data.reschedule.map(({ appointment: a, absence }) => (
-              <Row
-                key={a.id}
-                when={whenAt(a, today)}
-                title={<StudentLink ci={a.studentCi} name={a.studentName} />}
-                detail={`${absence.instructorName}: ${absence.reason || 'no está'}`}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => dialogs.edit(a)}>
-                    Reagendar
-                  </Button>
-                }
-              />
+          {order
+            .filter((s) => sections[s.id].count > 0)
+            .map((s) => (
+              <Section key={s.id} id={s.id} count={sections[s.id].count} highlight={s.highlight}>
+                {sections[s.id].rows()}
+              </Section>
             ))}
-          </Section>
-
-          <Section
-            icon={ClipboardCheckIcon}
-            urgent
-            title="Resultados de pruebas"
-            description="Pruebas que ya pasaron y falta cargar si aprobó."
-            count={data.examResults.length}
-          >
-            {data.examResults.map((a) => (
-              <Row
-                key={a.id}
-                when={whenAt(a, today)}
-                title={<StudentLink ci={a.studentCi} name={a.studentName} />}
-                detail={a.categoryName ? `Categoría ${a.categoryName}` : 'Prueba'}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => dialogs.examResult(a)}>
-                    Cargar
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={BellIcon} title="Recordatorios" description="Clases de hoy y del próximo día hábil sin el recordatorio." count={data.reminders.length}>
-            {data.reminders.map((a) => (
-              <Row
-                key={a.id}
-                when={whenAt(a, today)}
-                title={<StudentLink ci={a.studentCi} name={a.studentName} />}
-                detail={`${a.kind === 'exam' ? 'Prueba' : 'Clase'} de ${a.start} a ${endTime(a.start, a.duration)}${a.instructorName ? ` · ${a.instructorName}` : ''}`}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => dialogs.sendMessage(a, 'reminder')}>
-                    Enviar
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={FileBadgeIcon} title="Avisos de permiso" description="Permisos de práctica que vencen pronto o ya vencieron." count={data.permits.length}>
-            {data.permits.map((p) => (
-              <Row
-                key={`${p.studentCi}-${p.categoryId}`}
-                title={<StudentLink ci={p.studentCi} name={p.studentName} />}
-                detail={
-                  <span className={cn(p.daysLeft < 0 && 'text-destructive')}>
-                    Categoría {p.categoryName} · {permitWhenLabel(p.daysLeft)}
-                    {p.lastNoticeAt ? ' · ya se le avisó' : ''}
-                  </span>
-                }
-                action={
-                  <Button size="sm" variant="outline" disabled={!p.studentPhone} onClick={() => setMsg({ kind: 'permit', ci: p.studentCi, name: p.studentName, ref: String(p.categoryId) })}>
-                    {p.studentPhone ? 'Avisar' : 'Sin celular'}
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={SendIcon} title="Resúmenes de clase" description="Clases cargadas que todavía no se le mandaron al alumno." count={data.lessonSends.length}>
-            {data.lessonSends.map((p) => (
-              <Row
-                key={p.lessonId}
-                when={dayShort(p.date, today)}
-                title={<StudentLink ci={p.studentCi} name={p.studentName} />}
-                detail={`Clase ${p.number}${p.classTypeName ? ` · ${p.classTypeName}` : ''}${p.hasPhone ? '' : ' · falta el celular'}`}
-                action={
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to={`/clases/${p.lessonId}/enviar`}>Revisar y enviar</Link>
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={CalendarCheckIcon} title="Confirmaciones" description="Turnos de las próximas 2 semanas sin la confirmación por WhatsApp." count={data.confirmations.length}>
-            {data.confirmations.map((a) => (
-              <Row
-                key={a.id}
-                when={whenAt(a, today)}
-                title={<StudentLink ci={a.studentCi} name={a.studentName} />}
-                detail={`${a.kind === 'exam' ? 'Prueba' : 'Clase'}${a.instructorName ? ` con ${a.instructorName}` : ''}`}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => dialogs.sendMessage(a, 'appointment')}>
-                    Confirmar
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={PartyPopperIcon} title="Felicitaciones" description="Aprobaron la prueba y todavía no se los felicitó." count={data.congrats.length}>
-            {data.congrats.map((a) => (
-              <Row
-                key={a.id}
-                when={dayShort(a.date, today)}
-                title={<StudentLink ci={a.studentCi} name={a.studentName} />}
-                detail={a.categoryName ? `Aprobó la categoría ${a.categoryName}` : 'Aprobó la prueba'}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => setMsg({ kind: 'exam_passed', ci: a.studentCi, name: a.studentName, ref: String(a.id) })}>
-                    Felicitar
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={WalletIcon} title="Pagos por recordar" description="Deben algo y no se les recordó en la última semana." count={data.debts.length}>
-            {data.debts.map((d) => (
-              <Row
-                key={d.studentCi}
-                title={<StudentLink ci={d.studentCi} name={d.studentName} />}
-                detail={`Debe ${formatMoney(d.balance, cur)}${d.lastNoticeAt ? ` · último aviso ${formatDate(d.lastNoticeAt.slice(0, 10), true)}` : ''}`}
-                action={
-                  <Button size="sm" variant="outline" disabled={!d.studentPhone} onClick={() => setMsg({ kind: 'payment', ci: d.studentCi, name: d.studentName })}>
-                    {d.studentPhone ? 'Recordar' : 'Sin celular'}
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
-
-          <Section icon={UserRoundSearchIcon} title="Sin próxima clase" description="Tienen clases contratadas y nada agendado: conviene llamarlos." count={data.waiting.length}>
-            {data.waiting.map((r) => (
-              <Row
-                key={`${r.student.ci}-${r.course.categoryId}`}
-                title={<StudentLink ci={r.student.ci} name={`${r.student.firstName} ${r.student.lastName}`} />}
-                detail={`${r.student.courses.length > 1 ? `Cat. ${r.course.categoryName} · ` : ''}${r.remaining === 1 ? 'le queda 1 clase' : `le quedan ${r.remaining} clases`}`}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => dialogs.newAppointment({ studentCi: r.student.ci, categoryId: r.course.categoryId })}>
-                    <CalendarPlusIcon /> Agendar
-                  </Button>
-                }
-              />
-            ))}
-          </Section>
         </div>
       )}
 

@@ -16,6 +16,7 @@ import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useUpdater } from '@/hooks/use-updater'
 import { PageHeader } from '@/components/layout'
+import { TodoSettings } from '@/components/todo-sections'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Field } from '@/components/field'
@@ -43,6 +44,7 @@ import {
 const CORE_SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'modules', label: 'Módulos' },
+  { id: 'todo', label: 'Para hacer' },
   { id: 'templates', label: 'Plantillas de mensaje' },
   { id: 'eval_items', label: 'Ítems de evaluación' },
   { id: 'instructors', label: 'Instructores' },
@@ -676,6 +678,7 @@ export function SettingsPage() {
         <div key={active} className="min-w-0 flex-1 animate-enter">
           {active === 'general' && <GeneralSection />}
           {active === 'modules' && <ModulesSection />}
+          {active === 'todo' && <TodoSettings />}
           {active === 'templates' && <TemplatesSection />}
           {moduleSections.find((s) => s.id === active)?.element}
           {(CATALOG_SECTIONS as readonly string[]).includes(active) && (

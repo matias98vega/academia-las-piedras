@@ -43,6 +43,15 @@ export interface WorkDay {
 }
 export type WhatsAppTarget = 'web' | 'desktop'
 
+/** Secciones de la pantalla "Para hacer" (el orden de fábrica es este). */
+export const TODO_SECTION_IDS = ['reschedule', 'examResults', 'reminders', 'permits', 'lessonSends', 'confirmations', 'congrats', 'debts', 'waiting'] as const
+export type TodoSectionId = (typeof TODO_SECTION_IDS)[number]
+export interface TodoSectionSetting {
+  id: TodoSectionId
+  /** Se marca en naranja (lo que conviene resolver primero). */
+  highlight: boolean
+}
+
 export interface Settings {
   academyName: string
   scoreMin: number
@@ -69,6 +78,8 @@ export interface Settings {
   permitWarnDays: number // avisar cuando falten estos días
   currency: string // símbolo de moneda, ej. "$"
   classPrice: number // precio sugerido por clase (0 = sin sugerencia)
+  /** Pantalla "Para hacer": orden de las secciones y cuáles se destacan en naranja. */
+  todoSections: TodoSectionSetting[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -101,7 +112,18 @@ export const DEFAULT_SETTINGS: Settings = {
   permitDays: 180,
   permitWarnDays: 20,
   currency: '$',
-  classPrice: 0
+  classPrice: 0,
+  todoSections: TODO_SECTION_IDS.map((id) => ({ id, highlight: id === 'reschedule' || id === 'examResults' }))
+}
+
+/** El orden guardado, sin repetidos ni secciones que ya no existen, y con las nuevas al final. */
+export function todoSectionsOrder(saved: TodoSectionSetting[] | undefined): TodoSectionSetting[] {
+  const out: TodoSectionSetting[] = []
+  for (const s of saved ?? []) {
+    if ((TODO_SECTION_IDS as readonly string[]).includes(s?.id) && !out.some((o) => o.id === s.id)) out.push({ id: s.id, highlight: !!s.highlight })
+  }
+  for (const d of DEFAULT_SETTINGS.todoSections) if (!out.some((o) => o.id === d.id)) out.push(d)
+  return out
 }
 
 export interface Student {
