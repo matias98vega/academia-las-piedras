@@ -66,9 +66,36 @@ export function useSmoothWheel(enabled: boolean): void {
       return [from + dist * easeOut(t), t >= 1 ? 0 : (3 * dist * (1 - t) ** 2) / dur]
     }
 
+    /**
+     * scrollTop solo se mueve de a píxeles enteros. Al final del frenado (sobre todo en monitores
+     * de 144/165 Hz) el avance por cuadro es de menos de un píxel y la pantalla quedaba
+     * "1 px, quieta, quieta, 1 px…". Por eso, mientras desliza, el resto fraccionario se dibuja
+     * corriendo el contenido unos décimos de píxel por GPU (`translate`, que no choca con las
+     * animaciones de entrada que usan `transform`); al terminar se saca.
+     */
+    let shifted: HTMLElement | null = null
+    const contentOf = (scroller: HTMLElement) =>
+      scroller !== document.scrollingElement && scroller !== document.body && scroller.childElementCount === 1 ? (scroller.firstElementChild as HTMLElement) : null
+    const shift = (content: HTMLElement | null, px: number) => {
+      if (!content) return
+      if (shifted !== content) {
+        clearShift()
+        shifted = content
+        content.style.willChange = 'translate'
+      }
+      content.style.translate = px ? `0 ${-px}px` : ''
+    }
+    const clearShift = () => {
+      if (!shifted) return
+      shifted.style.translate = ''
+      shifted.style.willChange = ''
+      shifted = null
+    }
+
     const stop = () => {
       cancelAnimationFrame(frame)
       frame = 0
+      clearShift()
       el = null
     }
 
@@ -76,9 +103,12 @@ export function useSmoothWheel(enabled: boolean): void {
       if (!el || !el.isConnected) return stop()
       // si algo más movió el scroll (barra, teclado, "Volver"), se suelta
       if (Math.abs(el.scrollTop - applied) > 2) return stop()
-      el.scrollTop = at(now)[0]
+      const pos = at(now)[0]
+      const content = contentOf(el)
+      el.scrollTop = content ? Math.floor(pos) : pos
       applied = el.scrollTop
       if (now - start >= dur) return stop()
+      shift(content, pos - applied)
       frame = requestAnimationFrame(tick)
     }
 
@@ -101,7 +131,7 @@ export function useSmoothWheel(enabled: boolean): void {
       }
       const [pos, speed] = at(now)
       const max = scroller.scrollHeight - scroller.clientHeight
-      to = Math.max(0, Math.min(max, to + e.deltaY * unit))
+      to = Math.round(Math.max(0, Math.min(max, to + e.deltaY * unit)))
       const d = to - pos
       if (!d) return
       // Tramo nuevo desde donde va ahora. Sale con la velocidad que traía (así no hay un frenazo
