@@ -1,11 +1,12 @@
 import * as React from 'react'
 import { useLocation } from 'react-router-dom'
-import { CalendarDaysIcon } from 'lucide-react'
+import { CalendarDaysIcon, PresentationIcon } from 'lucide-react'
 import { nextOpenDay, toMinutes } from '@shared/agenda'
 import { todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { useApp } from '@/hooks/app-context'
 import { AgendaPage } from '@/pages/agenda'
+import { WhiteboardPage } from '@/pages/whiteboard'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AppModule } from '../types'
@@ -50,8 +51,13 @@ function VehiclesSettings() {
 
 export const agendaModule: AppModule = {
   id: 'agenda',
-  nav: [{ to: '/agenda', label: 'Agenda', icon: CalendarDaysIcon, useBadge: useReminderCount }],
-  routes: [{ path: 'agenda', element: <AgendaPage /> }],
+  nav: [{ to: '/agenda', label: 'Agenda', icon: CalendarDaysIcon, useBadge: useReminderCount },
+    { to: '/pizarra', label: 'Pizarra', icon: PresentationIcon }
+  ],
+  routes: [
+    { path: 'agenda', element: <AgendaPage /> },
+    { path: 'pizarra', element: <WhiteboardPage /> }
+  ],
   settings: [
     { id: 'agenda', label: 'Agenda y horarios', element: <AgendaSettings /> },
     { id: 'absences', label: 'Disponibilidad', element: <AbsencesSettings /> },
