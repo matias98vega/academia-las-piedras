@@ -329,10 +329,19 @@ export function Layout() {
           <div className="flex min-h-0 flex-1">
           <aside
             className={cn(
-              'flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-14 pb-3 transition-[width] duration-200 ease-linear',
+              'flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-2 pb-3 transition-[width] duration-200 ease-linear',
               collapsed ? 'w-12' : 'w-60'
             )}
           >
+            {/* logo grande y centrado debajo del nombre (la barra de título); colapsada, chico */}
+            <div className={cn('flex shrink-0 items-center justify-center transition-[height] duration-200 ease-linear', collapsed ? 'h-10' : 'h-24')}>
+              <img
+                src={logo}
+                alt=""
+                className={cn('shrink-0 rounded-full transition-[width,height] duration-200 ease-linear', collapsed ? 'size-8' : 'size-20')}
+              />
+            </div>
+            <div className="mb-1 h-px shrink-0 bg-border" />
             <NavItem to="/" icon={UsersIcon} end also={['/alumnos', '/clases']}>
               Alumnos
             </NavItem>
@@ -425,8 +434,8 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
 
   return (
     <header ref={ref} className="flex shrink-0 items-stretch bg-sidebar text-sidebar-foreground [-webkit-app-region:drag]" style={{ height: TITLEBAR_HEIGHT }}>
-      <div className={cn('flex shrink-0 items-center gap-2.5 overflow-hidden px-[11px] transition-[width] duration-200 ease-linear', collapsed ? 'w-12' : 'w-60')}>
-        <img src={logo} alt="" className="size-[26px] shrink-0 rounded-full" />
+      {/* el nombre, centrado sobre el menú (el logo va debajo, en el menú) */}
+      <div className={cn('flex shrink-0 items-center justify-center overflow-hidden px-2 transition-[width] duration-200 ease-linear', collapsed ? 'w-12' : 'w-60')}>
         <span className={cn('truncate text-sm font-semibold whitespace-nowrap', fade, collapsed && 'opacity-0')}>{name}</span>
       </div>
       {/* a la derecha queda el lugar de los botones de Windows (~140 px) */}
