@@ -50,6 +50,8 @@ export interface Settings {
   countryCode: string
   whatsappTarget: WhatsAppTarget
   theme: ThemeMode
+  /** Ruedita del mouse con desplazamiento suave (deslizar en vez de saltar). */
+  smoothScroll: boolean
   backupFolder: string
   backupKeep: number
   workingHours: WorkDay[]
@@ -76,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   countryCode: '598',
   whatsappTarget: 'web',
   theme: 'system',
+  smoothScroll: false,
   backupFolder: '',
   backupKeep: 30,
   workingHours: [

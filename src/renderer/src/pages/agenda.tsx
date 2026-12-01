@@ -200,48 +200,38 @@ function DayView({
 }
 
 /**
- * Pruebas: las que ya pasaron y todavía no tienen resultado (para no olvidarse de cargarlo)
- * y el porcentaje de aprobados del año. Si no hay nada de eso, no aparece.
+ * Pruebas que ya pasaron y todavía no tienen resultado (para no olvidarse de cargarlo).
+ * Si no hay ninguna, no aparece. El % de aprobados está en Estadísticas.
  */
 function ExamsCard({ today, version, actions }: { today: string; version: number; actions: AgendaActions }) {
   const [pending, setPending] = React.useState<Appointment[]>([])
-  const [stats, setStats] = React.useState({ passed: 0, failed: 0 })
   React.useEffect(() => {
     void api
       .appointmentsList({ from: addDays(today, -180), to: today })
       .then((l) => setPending(l.filter((a) => a.kind === 'exam' && a.status === 'scheduled' && !a.examResult).reverse()))
-    void api.examStats(`${today.slice(0, 4)}-01-01`, today).then(setStats)
   }, [today, version])
-  const total = stats.passed + stats.failed
-  if (!pending.length && !total) return null
+  if (!pending.length) return null
   return (
     <Card className="gap-3">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <ClipboardCheckIcon className="size-4" /> Pruebas
         </CardTitle>
-        <CardDescription>
-          {total
-            ? `En ${today.slice(0, 4)}: ${stats.passed} aprobada${stats.passed === 1 ? '' : 's'} de ${total} (${Math.round((stats.passed / total) * 100)}%)`
-            : 'Todavía no hay resultados cargados este año.'}
-        </CardDescription>
+        <CardDescription>Ya pasaron y falta cargar el resultado.</CardDescription>
       </CardHeader>
-      {pending.length > 0 && (
-        <CardContent className="flex flex-col">
-          <span className="pb-1 text-xs font-medium text-muted-foreground">Falta cargar el resultado</span>
-          {pending.map((a) => (
-            <AppointmentContextMenu key={a.id} a={a} actions={actions}>
-              <div className="flex items-center gap-3 border-b py-2 text-sm last:border-0">
-                <span className="w-16 shrink-0 text-muted-foreground">{a.date === today ? 'Hoy' : a.date.slice(5).split('-').reverse().join('/')}</span>
-                <span className="min-w-0 flex-1 truncate">{a.studentName}</span>
-                <Button size="sm" variant="outline" onClick={() => actions.examResult(a)}>
-                  Cargar
-                </Button>
-              </div>
-            </AppointmentContextMenu>
-          ))}
-        </CardContent>
-      )}
+      <CardContent className="flex flex-col">
+        {pending.map((a) => (
+          <AppointmentContextMenu key={a.id} a={a} actions={actions}>
+            <div className="flex items-center gap-3 border-b py-2 text-sm last:border-0">
+              <span className="w-16 shrink-0 text-muted-foreground">{a.date === today ? 'Hoy' : a.date.slice(5).split('-').reverse().join('/')}</span>
+              <span className="min-w-0 flex-1 truncate">{a.studentName}</span>
+              <Button size="sm" variant="outline" onClick={() => actions.examResult(a)}>
+                Cargar
+              </Button>
+            </div>
+          </AppointmentContextMenu>
+        ))}
+      </CardContent>
     </Card>
   )
 }

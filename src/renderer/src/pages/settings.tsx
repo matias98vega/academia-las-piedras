@@ -205,6 +205,12 @@ function GeneralSection() {
               </SelectContent>
             </Select>
           </Field>
+          <Field label="Scroll suave" hint="Con la ruedita del mouse la pantalla se desliza en vez de saltar, como al deslizar el dedo en el celular.">
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={form.smoothScroll} onCheckedChange={(v) => set('smoothScroll', v)} />
+              {form.smoothScroll ? 'Prendido' : 'Apagado'}
+            </label>
+          </Field>
         </CardContent>
       </Card>
       <div className="flex justify-end">

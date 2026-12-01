@@ -18,6 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
+import { useSmoothWheel } from '@/lib/smooth-scroll'
 
 /* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
    queda solo con los íconos. Se recuerda en esta computadora (localStorage).
@@ -262,6 +263,7 @@ function UpdateButton() {
 
 export function Layout() {
   const { settings, dataVersion, resetVersion } = useApp()
+  useSmoothWheel(settings.smoothScroll)
   const location = useLocation()
   const [pending, setPending] = React.useState(0)
 
