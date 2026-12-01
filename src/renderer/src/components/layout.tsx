@@ -329,7 +329,7 @@ export function Layout() {
           <div className="flex min-h-0 flex-1">
           <aside
             className={cn(
-              'flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-2 pb-3 transition-[width] duration-200 ease-linear',
+              'flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-14 pb-3 transition-[width] duration-200 ease-linear',
               collapsed ? 'w-12' : 'w-60'
             )}
           >
