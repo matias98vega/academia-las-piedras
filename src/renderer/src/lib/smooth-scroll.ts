@@ -1,18 +1,25 @@
 import * as React from 'react'
 
 /**
- * Scroll suave con la ruedita del mouse (Configuración → Apariencia, apagado por defecto).
+ * Scroll suave con la ruedita del mouse (Configuración → Apariencia, prendido por defecto).
  *
- * Cada "tick" de la ruedita no salta de golpe: suma distancia a un destino y el contenido
- * se desliza hacia ahí frenando de a poco (decaimiento exponencial), como al deslizar el dedo
- * en un celular. Ticks seguidos se acumulan y el movimiento sigue fluido.
+ * Cada "tick" de la ruedita no salta de golpe: el contenido se desliza hasta el destino en un
+ * tiempo fijo, frenando al final (ease-out), como al deslizar el dedo en un celular. Ticks
+ * seguidos se suman al destino y el deslizamiento sigue desde donde iba.
+ *
+ * Por qué duración fija y no un frenado exponencial: el exponencial nunca termina de frenar y
+ * los últimos ~300 ms avanza de a menos de un píxel por cuadro, así que la pantalla se mueve
+ * 1 px, se queda quieta, 1 px… y se notan saltitos. Con duración fija termina limpio.
  *
  * Solo toca la ruedita: el touchpad ya es suave por su cuenta, y el teclado, la barra de
  * scroll y Ctrl+ruedita (zoom) quedan como siempre.
  */
 
-/** Cuánto tarda en frenar: más alto = más largo y "resbaloso". */
-const TAU_MS = 110
+/** Cuánto dura el deslizamiento de un tick. */
+const DURATION_MS = 320
+
+/** Arranca rápido y frena suave hasta quedar quieta (cúbica). */
+const easeOut = (t: number) => 1 - (1 - t) ** 3
 
 function canScroll(el: Element, dy: number): boolean {
   const { overflowY } = getComputedStyle(el)
@@ -44,11 +51,20 @@ export function useSmoothWheel(enabled: boolean): void {
   React.useEffect(() => {
     if (!enabled) return
     let el: HTMLElement | null = null
-    let target = 0
-    let pos = 0 // posición con decimales (scrollTop redondea)
+    // tramo actual: sale de `from`, recorre `dist` en `dur` ms desde `start`, con ease-out
+    let from = 0
+    let dist = 0
+    let dur = DURATION_MS
+    let start = 0
+    let to = 0 // destino final (suma de los ticks)
+    let applied = 0 // lo que quedó en scrollTop (el navegador lo redondea a píxeles de pantalla)
     let frame = 0
-    let last = 0
-    let applied = 0 // lo que quedó en scrollTop después de moverlo (el navegador redondea)
+
+    /** Posición y velocidad (px/ms) del tramo en un momento dado. */
+    const at = (now: number): [number, number] => {
+      const t = Math.min(1, Math.max(0, (now - start) / dur))
+      return [from + dist * easeOut(t), t >= 1 ? 0 : (3 * dist * (1 - t) ** 2) / dur]
+    }
 
     const stop = () => {
       cancelAnimationFrame(frame)
@@ -60,13 +76,9 @@ export function useSmoothWheel(enabled: boolean): void {
       if (!el || !el.isConnected) return stop()
       // si algo más movió el scroll (barra, teclado, "Volver"), se suelta
       if (Math.abs(el.scrollTop - applied) > 2) return stop()
-      const dt = Math.max(0, Math.min(now - last, 50))
-      last = now
-      pos += (target - pos) * (1 - Math.exp(-dt / TAU_MS))
-      if (Math.abs(target - pos) < 0.5) pos = target
-      el.scrollTop = pos
+      el.scrollTop = at(now)[0]
       applied = el.scrollTop
-      if (pos === target) return stop()
+      if (now - start >= dur) return stop()
       frame = requestAnimationFrame(tick)
     }
 
@@ -78,15 +90,29 @@ export function useSmoothWheel(enabled: boolean): void {
       if (!scroller) return
       e.preventDefault()
       const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 40 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scroller.clientHeight : 1
+      const now = performance.now()
       if (scroller !== el || !frame) {
         cancelAnimationFrame(frame)
         el = scroller
-        pos = target = applied = scroller.scrollTop
-        last = performance.now()
+        from = to = applied = scroller.scrollTop
+        dist = 0
+        start = now
         frame = requestAnimationFrame(tick)
       }
+      const [pos, speed] = at(now)
       const max = scroller.scrollHeight - scroller.clientHeight
-      target = Math.max(0, Math.min(max, target + e.deltaY * unit))
+      to = Math.max(0, Math.min(max, to + e.deltaY * unit))
+      const d = to - pos
+      if (!d) return
+      // Tramo nuevo desde donde va ahora. Sale con la velocidad que traía (así no hay un frenazo
+      // a mitad de camino) o con la de un tick normal si es mayor; la duración se ajusta para que
+      // la curva siga siendo un ease-out que termina quieto justo en el destino.
+      const base = (3 * d) / DURATION_MS
+      const v0 = Math.sign(speed) === Math.sign(d) && Math.abs(speed) > Math.abs(base) ? speed : base
+      from = pos
+      dist = d
+      dur = (3 * d) / v0
+      start = now
     }
 
     window.addEventListener('wheel', onWheel, { passive: false })
