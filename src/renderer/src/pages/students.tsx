@@ -95,6 +95,7 @@ export function StudentsPage() {
   const agendaOn = useModuleEnabled('agenda')
   const paymentsOn = useModuleEnabled('payments')
   const permitsOn = useModuleEnabled('permits')
+  const sendsOn = useModuleEnabled('sends')
   const [payTarget, setPayTarget] = React.useState<PaymentTarget | null>(null)
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
 
@@ -176,6 +177,7 @@ export function StudentsPage() {
               <SortableHead label="Clases" sortKey="classes" sort={sort} onSort={toggleSort} hint="Clases hechas / contratadas, por categoría" />
               <SortableHead label="Última clase" sortKey="last" sort={sort} onSort={toggleSort} />
               <SortableHead label="WhatsApp" sortKey="phone" sort={sort} onSort={toggleSort} />
+              {sendsOn && (
               <SortableHead
                 label="Notificación"
                 sortKey="send"
@@ -183,6 +185,7 @@ export function StudentsPage() {
                 onSort={toggleSort}
                 hint="Resumen de la última clase por WhatsApp: «Pendiente» si todavía no se mandó; si no, la fecha del último envío"
               />
+              )}
               {paymentsOn && <SortableHead label="Debe" sortKey="balance" sort={sort} onSort={toggleSort} hint="Lo contratado menos lo pagado" />}
             </TableRow>
           </TableHeader>
@@ -233,6 +236,7 @@ export function StudentsPage() {
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{s.phone ? formatPhone(s.phone, settings.countryCode) : <span className="text-warning">Falta</span>}</TableCell>
+                  {sendsOn && (
                   <TableCell>
                     {s.pendingSend ? (
                       <Badge variant="warning">Pendiente</Badge>
@@ -240,6 +244,7 @@ export function StudentsPage() {
                       <span className="text-xs text-muted-foreground">{formatDate(s.lastSendAt.slice(0, 10))}</span>
                     ) : null}
                   </TableCell>
+                  )}
                   {paymentsOn && (
                     <TableCell className={s.charged - s.paid > 0 ? 'font-medium text-warning' : 'text-muted-foreground'}>
                       {s.charged - s.paid > 0 ? formatMoney(s.charged - s.paid, settings.currency) : s.charged ? 'Al día' : '—'}

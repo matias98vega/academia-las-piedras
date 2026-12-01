@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
 import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartColumnIcon, ChartNoAxesCombinedIcon, ChevronRightIcon, DownloadIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
-import { useModules } from '@/modules'
+import { useModuleEnabled, useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
@@ -322,7 +322,12 @@ export function Layout() {
   }, [])
   // Atajos: Ctrl+B colapsa el menú y Ctrl+1…7 va a cada pantalla (solo las que están prendidas).
   const navigate = useNavigate()
-  const navPaths = React.useMemo(() => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), '/envios', '/estadisticas/mes', '/configuracion'], [modules])
+  const sendsOn = useModuleEnabled('sends')
+  const statsOn = useModuleEnabled('stats')
+  const navPaths = React.useMemo(
+    () => ['/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), ...(sendsOn ? ['/envios'] : []), ...(statsOn ? ['/estadisticas/mes'] : []), '/configuracion'],
+    [modules, sendsOn, statsOn]
+  )
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Alt+← : volver a la pantalla anterior (como en el navegador)
@@ -368,8 +373,8 @@ export function Layout() {
   const screens: PaletteScreen[] = [
     { to: '/', label: 'Alumnos', icon: UsersIcon },
     ...modules.flatMap((m) => m.nav ?? []).map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
-    { to: '/envios', label: 'Envíos pendientes', icon: SendIcon },
-    ...STATS_ITEMS.map((it) => ({ ...it, label: `Estadísticas: ${it.label.toLowerCase()}` })),
+    ...(sendsOn ? [{ to: '/envios', label: 'Envíos pendientes', icon: SendIcon }] : []),
+    ...(statsOn ? STATS_ITEMS.map((it) => ({ ...it, label: `Estadísticas: ${it.label.toLowerCase()}` })) : []),
     { to: '/configuracion', label: 'Configuración', icon: SettingsIcon }
   ].map((s) => ({ ...s, shortcut: NAV_SHORTCUTS[s.to] && `Ctrl+${NAV_SHORTCUTS[s.to]}` }))
 
@@ -406,10 +411,12 @@ export function Layout() {
             {modules.flatMap((m) => m.nav ?? []).map((n) => (
               <ModuleNavItem key={n.to} entry={n} />
             ))}
-            <NavItem to="/envios" icon={SendIcon} count={pending}>
-              Envíos pendientes
-            </NavItem>
-            <NavGroup icon={ChartColumnIcon} label="Estadísticas" base="/estadisticas" items={STATS_ITEMS} />
+            {sendsOn && (
+              <NavItem to="/envios" icon={SendIcon} count={pending}>
+                Envíos pendientes
+              </NavItem>
+            )}
+            {statsOn && <NavGroup icon={ChartColumnIcon} label="Estadísticas" base="/estadisticas" items={STATS_ITEMS} />}
             <NavItem to="/configuracion" icon={SettingsIcon}>
               Configuración
             </NavItem>
@@ -431,7 +438,7 @@ export function Layout() {
             </div>
           </aside>
           <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} screens={screens} />
-          <main ref={mainRef} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto">
+          <main ref={mainRef} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
             <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
               <Outlet />
             </div>

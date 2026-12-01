@@ -428,8 +428,8 @@ describe('pagos y permisos', () => {
   })
 
   it('los módulos nuevos vienen prendidos y se pueden apagar', () => {
-    expect(repo.settingsGet().modules).toEqual({ agenda: true, permits: true, payments: true })
-    repo.settingsSet({ modules: { agenda: true, permits: false, payments: true } })
+    expect(repo.settingsGet().modules).toEqual({ agenda: true, permits: true, payments: true, sends: true, stats: true })
+    repo.settingsSet({ modules: { agenda: true, permits: false, payments: true, sends: true, stats: true } })
     expect(repo.settingsGet().modules.permits).toBe(false)
   })
 })

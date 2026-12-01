@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from 'lucide-react'
 import './index.css'
@@ -15,7 +15,8 @@ import { SettingsPage } from '@/pages/settings'
 import { SummaryPage } from '@/pages/summary'
 import { StatsYearPage } from '@/pages/stats-year'
 import { StatsOverallPage } from '@/pages/stats-overall'
-import { useModules } from '@/modules'
+import { useModules, useModuleEnabled } from '@/modules'
+import type { ModuleId } from '@shared/types'
 
 /**
  * Avisos con el estilo del Sonner de shadcn/ui: tarjeta neutra con borde, ícono, título y
@@ -49,6 +50,11 @@ function ThemedToaster() {
   )
 }
 
+/** Pantalla de un módulo apagado: se vuelve a Alumnos (por si quedó en el historial o en un atajo). */
+function OnlyIf({ module, children }: { module: ModuleId; children: React.ReactNode }) {
+  return useModuleEnabled(module) ? children : <Navigate to="/" replace />
+}
+
 function App() {
   const { ready } = useApp()
   const modules = useModules()
@@ -62,11 +68,11 @@ function App() {
           <Route path="alumnos/:ci/clases/nueva" element={<LessonFormPage />} />
           <Route path="clases/:id/editar" element={<LessonFormPage />} />
           <Route path="clases/:id/enviar" element={<SendPage />} />
-          <Route path="envios" element={<PendingPage />} />
+          <Route path="envios" element={<OnlyIf module="sends"><PendingPage /></OnlyIf>} />
           {modules.flatMap((m) => m.routes ?? []).map((r) => (
             <Route key={r.path} path={r.path} element={r.element} />
           ))}
-          <Route path="estadisticas">
+          <Route path="estadisticas" element={<OnlyIf module="stats"><Outlet /></OnlyIf>}>
             <Route index element={<Navigate to="mes" replace />} />
             <Route path="mes" element={<SummaryPage />} />
             <Route path="anio" element={<StatsYearPage />} />

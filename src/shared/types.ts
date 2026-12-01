@@ -24,13 +24,15 @@ export interface CatalogItem {
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 /** Módulos que se pueden prender y apagar. Apagar uno oculta sus pantallas; los datos se conservan. */
-export const MODULE_IDS = ['agenda', 'permits', 'payments'] as const
+export const MODULE_IDS = ['agenda', 'permits', 'payments', 'sends', 'stats'] as const
 export type ModuleId = (typeof MODULE_IDS)[number]
 
 export const MODULE_INFO: Record<ModuleId, { name: string; description: string }> = {
   agenda: { name: 'Agenda', description: 'Calendario de clases y pruebas, confirmaciones y recordatorios por WhatsApp.' },
   permits: { name: 'Permisos de práctica', description: 'Vencimiento del permiso (180 días desde el certificado médico) y avisos.' },
-  payments: { name: 'Pagos', description: 'Precio de las clases contratadas, pagos, saldo de cada alumno y recordatorios de pago.' }
+  payments: { name: 'Pagos', description: 'Precio de las clases contratadas, pagos, saldo de cada alumno y recordatorios de pago.' },
+  sends: { name: 'Envíos pendientes', description: 'Lista de clases cargadas que todavía no se le mandaron al alumno y la columna «Notificación» en Alumnos.' },
+  stats: { name: 'Estadísticas', description: 'Resumen del mes, del año y general, con gráficos.' }
 }
 
 /** Horario de un día de la semana (lunes = posición 0). */
@@ -95,7 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showCopyButton: false,
   shareInstructorComment: false,
   noShowChargesClass: false,
-  modules: { agenda: true, permits: true, payments: true },
+  modules: { agenda: true, permits: true, payments: true, sends: true, stats: true },
   permitDays: 180,
   permitWarnDays: 20,
   currency: '$',
