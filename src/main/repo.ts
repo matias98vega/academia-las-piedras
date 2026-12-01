@@ -1150,11 +1150,16 @@ export class Repo {
   }
 
   /** ¿El permiso de ese curso está vencido en esa fecha? Devuelve el aviso o null. */
-  permitWarning(ci: string, categoryId: number | null, date: string): string | null {
+  permitWarning(ci: string, categoryId: number | null, date: string, today = dateToIso(new Date())): string | null {
     if (!categoryId) return null
     const p = this.permitsList(ci).find((x) => x.categoryId === categoryId)
-    if (!p) return null
-    return date > p.expires ? `El permiso de práctica (categoría ${p.categoryName}) vence el ${p.expires.split('-').reverse().join('/')}.` : null
+    if (!p || date <= p.expires) return null
+    const label = `El permiso de práctica (categoría ${p.categoryName})`
+    const expires = p.expires.split('-').reverse().join('/')
+    const daysLeft = daysBetween(today, p.expires)
+    // si ya está vencido hoy se dice así, como en la pantalla de Permisos: "venció hace 6 días"
+    if (daysLeft < 0) return `${label} ${permitWhenLabel(daysLeft)} (${expires}).`
+    return `${label} vence el ${expires}, antes de esa fecha.`
   }
 
   // ---------- mensajes al alumno (pago, permiso) ----------

@@ -5,9 +5,8 @@ import { Hint } from '@/components/ui/tooltip'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 // Paginación de las tablas largas (alumnos, deudores, permisos, envíos pendientes).
-// Hasta PAGINATE_FROM filas se ve todo junto, sin paginación.
+// La barra está siempre que la tabla tenga filas (como en la tabla de shadcn).
 
-export const PAGINATE_FROM = 25
 const PAGE_SIZES = [10, 25, 50, 100]
 const DEFAULT_SIZE = 25
 
@@ -24,7 +23,7 @@ function readSize(id: string): number {
 }
 
 export interface Pagination<T> {
-  /** Las filas de la página actual (todas si la lista es corta). */
+  /** Las filas de la página actual. */
   rows: T[]
   enabled: boolean
   page: number
@@ -52,7 +51,7 @@ export function usePagination<T>(all: T[], id: string, resetKey = ''): Paginatio
     mounted.current = true
   }, [resetKey])
 
-  const enabled = all.length > PAGINATE_FROM
+  const enabled = all.length > 0
   const pages = enabled ? Math.max(1, Math.ceil(all.length / size)) : 1
   const current = Math.min(page, pages - 1)
 
