@@ -19,9 +19,6 @@
     "publicar:menor": "node scripts/publicar.mjs minor"
   },
   "dependencies": {
-    "@fontsource/caveat": "^5.3.0",
-    "@fontsource/kalam": "^5.3.0",
-    "@fontsource/patrick-hand": "^5.3.0",
     "electron-updater": "^6.8.11",
     "sql.js": "^1.17.0"
   },
