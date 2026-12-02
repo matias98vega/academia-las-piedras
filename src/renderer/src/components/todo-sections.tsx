@@ -45,7 +45,7 @@ export const TODO_SECTION_META: Record<TodoSectionId, { title: string; descripti
   debts: { title: 'Pagos por recordar', description: 'Deben algo y no se les recordó el pago en la última semana.', icon: WalletIcon, module: 'payments' },
   waiting: {
     title: 'Sin próxima clase',
-    description: 'Tienen clases contratadas y nada agendado: conviene llamarlos.',
+    description: 'Tienen clases contratadas y nada agendado: conviene contactarlos.',
     icon: UserRoundSearchIcon,
     module: 'agenda'
   }

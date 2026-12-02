@@ -220,7 +220,7 @@ export interface WaitingCourse {
 
 /**
  * Alumnos activos que tienen clases contratadas sin usar pero ningún turno (clase o prueba)
- * agendado de hoy en adelante en esa categoría: hay que llamarlos para agendar.
+ * agendado de hoy en adelante en esa categoría: hay que contactarlos para agendar.
  * Primero los que hace más tiempo que no vienen.
  */
 export function studentsWithoutNextClass(students: StudentSummary[], upcoming: Appointment[], today: string): WaitingCourse[] {

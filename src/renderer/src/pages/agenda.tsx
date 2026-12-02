@@ -381,7 +381,7 @@ function RescheduleCard({ rows, today, actions, onGo }: { rows: { appointment: A
 }
 
 /**
- * Alumnos con clases contratadas sin usar y ningún turno agendado: para llamarlos y agendar.
+ * Alumnos con clases contratadas sin usar y ningún turno agendado: para contactarlos y agendar.
  * Se pliega junto con los recordatorios (uno abierto a la vez). No aparece si no hay nadie.
  */
 function WaitingCard({ today, version, actions }: { today: string; version: number; actions: AgendaActions }) {

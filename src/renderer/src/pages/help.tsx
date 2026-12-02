@@ -251,7 +251,7 @@ const SECTIONS: HelpSection[] = [
           </li>
         </Points>
         <Tip>
-          La tarjeta <b>Sin próxima clase</b> de la Agenda muestra a los alumnos que tienen clases contratadas y nada agendado: conviene llamarlos.
+          La tarjeta <b>Sin próxima clase</b> de la Agenda muestra a los alumnos que tienen clases contratadas y nada agendado: conviene contactarlos.
         </Tip>
       </Section>
     )
