@@ -1,12 +1,12 @@
 import * as React from 'react'
 import { useLocation } from 'react-router-dom'
-import { CalendarDaysIcon, PresentationIcon } from 'lucide-react'
+import { CalendarDaysIcon, ClipboardListIcon } from 'lucide-react'
 import { nextOpenDay, toMinutes } from '@shared/agenda'
 import { todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { useApp } from '@/hooks/app-context'
 import { AgendaPage } from '@/pages/agenda'
-import { WhiteboardPage } from '@/pages/whiteboard'
+import { ExamsPage } from '@/pages/exams'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AppModule } from '../types'
@@ -36,6 +36,22 @@ function useReminderCount(): number {
   return count
 }
 
+function ExamInstancesSettings() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Instancias de prueba</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <CatalogEditor
+          kind="exam_instances"
+          help="Qué prueba da el alumno, como se anota en la pizarra: la sigla, qué significa y qué rinde. Al agendar una prueba se elige una, y se ve como etiqueta en Pruebas y en la Agenda."
+        />
+      </CardContent>
+    </Card>
+  )
+}
+
 function VehiclesSettings() {
   return (
     <Card>
@@ -52,15 +68,16 @@ function VehiclesSettings() {
 export const agendaModule: AppModule = {
   id: 'agenda',
   nav: [{ to: '/agenda', label: 'Agenda', icon: CalendarDaysIcon, useBadge: useReminderCount },
-    { to: '/pizarra', label: 'Pizarra', icon: PresentationIcon }
+    { to: '/pruebas', label: 'Pruebas', icon: ClipboardListIcon }
   ],
   routes: [
     { path: 'agenda', element: <AgendaPage /> },
-    { path: 'pizarra', element: <WhiteboardPage /> }
+    { path: 'pruebas', element: <ExamsPage /> }
   ],
   settings: [
     { id: 'agenda', label: 'Agenda y horarios', element: <AgendaSettings /> },
     { id: 'absences', label: 'Disponibilidad', element: <AbsencesSettings /> },
+    { id: 'exam-instances', label: 'Instancias de prueba', element: <ExamInstancesSettings /> },
     { id: 'vehicles', label: 'Vehículos', element: <VehiclesSettings /> }
   ],
   studentSections: [UpcomingAppointments, ExamHistory],

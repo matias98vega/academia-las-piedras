@@ -178,13 +178,16 @@ export function loadDemoData(repo: Repo, today: string): void {
     [5640871, addDays(today, -7), '09:00', 90, 0, 'A', 'theory_practice', 'failed'],
     [4776209, addDays(today, -1), '08:00', 90, 1, 'A', 'theory_practice']
   ]
+  // la instancia como en la pizarra: primera vez (teórico y práctico) o repite el práctico
+  const instances = repo.catalogList('exam_instances')
+  const instanceFor = (mode: 'theory_practice' | 'practice') => instances.find((x) => x.name === (mode === 'practice' ? 'RP/Prac' : 'Pv'))?.id ?? null
   for (const [body, date, start, duration, i, catName, examMode, result] of exams) {
     const id = ci(body)
     if (existing.has(id)) continue
     const cid = cat(catName)
     const vehicle = vehicles.find((v) => !v.categoryIds?.length || (cid !== null && v.categoryIds.includes(cid)))
     try {
-      const a = repo.appointmentSave({ kind: 'exam', examMode, studentCi: id, date, start, duration, categoryId: cid, instructorId: ins(i), vehicleId: vehicle?.id ?? null, classTypeId: null, notes: 'Presentarse 15 minutos antes, con la cédula' })
+      const a = repo.appointmentSave({ kind: 'exam', examMode, examInstanceId: instanceFor(examMode), studentCi: id, date, start, duration, categoryId: cid, instructorId: ins(i), vehicleId: vehicle?.id ?? null, classTypeId: null, notes: 'Presentarse 15 minutos antes, con la cédula' })
       repo.appointmentMarkSent(a.id, 'appointment')
       if (result) repo.examSetResult(a.id, result, 'practice', false, today)
     } catch {

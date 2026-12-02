@@ -1,15 +1,16 @@
 // Tipos compartidos entre el proceso principal (base de datos) y la interfaz.
 
 /** Listas configurables desde la app. Agregar una nueva es sumar su nombre acá y una tabla en las migraciones. */
-export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles'] as const
+export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles', 'exam_instances'] as const
 export type CatalogKind = (typeof CATALOG_KINDS)[number]
 
-export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: string }> = {
-  categories: { plural: 'Categorías', singular: 'categoría' },
-  instructors: { plural: 'Instructores', singular: 'instructor' },
-  class_types: { plural: 'Tipos de clase', singular: 'tipo de clase' },
-  eval_items: { plural: 'Ítems de evaluación', singular: 'ítem' },
-  vehicles: { plural: 'Vehículos', singular: 'vehículo' }
+export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: string; placeholder: string }> = {
+  categories: { plural: 'Categorías', singular: 'categoría', placeholder: 'Nueva categoría…' },
+  instructors: { plural: 'Instructores', singular: 'instructor', placeholder: 'Nuevo instructor…' },
+  class_types: { plural: 'Tipos de clase', singular: 'tipo de clase', placeholder: 'Nuevo tipo de clase…' },
+  eval_items: { plural: 'Ítems de evaluación', singular: 'ítem', placeholder: 'Nuevo ítem…' },
+  vehicles: { plural: 'Vehículos', singular: 'vehículo', placeholder: 'Nuevo vehículo…' },
+  exam_instances: { plural: 'Instancias de prueba', singular: 'instancia', placeholder: 'Sigla de la instancia nueva (ej. RP/Prac)…' }
 }
 
 export interface CatalogItem {
@@ -19,6 +20,10 @@ export interface CatalogItem {
   sort: number
   /** Solo vehículos: categorías para las que se usa (vacío = todas). */
   categoryIds?: number[]
+  /** Solo instancias de prueba (el nombre es la sigla, ej. "RP/Prac"): qué significa. */
+  description?: string
+  /** Solo instancias de prueba: qué rinde el alumno en esa instancia. */
+  examMode?: ExamMode
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -372,6 +377,10 @@ export interface Appointment {
   id: number
   kind: AppointmentKind
   examMode: ExamMode | null
+  /** Solo pruebas: la instancia (primera vez, repite práctico…), con su sigla y qué significa. */
+  examInstanceId: number | null
+  examInstanceName: string | null
+  examInstanceDescription: string | null
   studentCi: string
   studentName: string
   studentPhone: string
@@ -404,6 +413,8 @@ export interface AppointmentInput {
   id?: number
   kind?: AppointmentKind
   examMode?: ExamMode | null
+  /** Solo pruebas. Sin definir = no se cambia (al editar). Si viene, el examMode sale de la instancia. */
+  examInstanceId?: number | null
   studentCi: string
   date: string
   start: string

@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { AwardIcon, BellIcon, ClipboardPenIcon, MessageCircleIcon, PencilIcon, RotateCcwIcon, Trash2Icon, UserXIcon, XCircleIcon } from 'lucide-react'
 import type { Appointment } from '@shared/types'
 import { EXAM_MODE_LABELS } from '@shared/types'
+import { ExamInstanceBadge } from './exam-instance-badge'
 import { endTime, longDayLabel } from '@shared/agenda'
 import { formatCi, formatPhone, formatDate, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
@@ -121,7 +122,14 @@ export function AppointmentDetails({
                 <Row label="Cédula">{formatCi(a.studentCi)}</Row>
                 <Row label="Celular">{a.studentPhone ? formatPhone(a.studentPhone, settings.countryCode) : <span className="text-warning">Sin celular</span>}</Row>
                 <Row label="Categoría">{a.categoryName ?? '—'}</Row>
-                {a.kind === 'exam' && <Row label="Prueba">{a.examMode ? EXAM_MODE_LABELS[a.examMode] : '—'}</Row>}
+                {a.kind === 'exam' && (
+                  <Row label="Prueba">
+                    <span className="flex items-center gap-2">
+                      <ExamInstanceBadge a={a} />
+                      {a.examInstanceDescription ?? (a.examMode ? EXAM_MODE_LABELS[a.examMode] : '—')}
+                    </span>
+                  </Row>
+                )}
                 {a.kind === 'exam' && isPastOrToday && a.status !== 'cancelled' && a.status !== 'no_show' && <Row label="Resultado">{examResultLabel(a)}</Row>}
                 {a.status === 'no_show' && <Row label="Falta">{a.noShowCharged ? 'No vino · se descontó la clase' : 'No vino · no se descontó la clase'}</Row>}
                 <Row label={a.kind === 'exam' ? 'Lo acompaña' : 'Instructor'}>{a.instructorName ?? 'Sin asignar'}</Row>

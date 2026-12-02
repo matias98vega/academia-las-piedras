@@ -1,6 +1,6 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
-import type { InstructorAbsence, InstructorAbsenceInput } from '@shared/types'
+import type { ExamMode, InstructorAbsence, InstructorAbsenceInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
 import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
@@ -84,7 +84,8 @@ const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string }[]> = 
     { table: 'appointments', column: 'class_type_id' }
   ],
   eval_items: [{ table: 'lesson_scores', column: 'item_id' }],
-  vehicles: [{ table: 'appointments', column: 'vehicle_id' }]
+  vehicles: [{ table: 'appointments', column: 'vehicle_id' }],
+  exam_instances: [{ table: 'appointments', column: 'exam_instance_id' }]
 }
 
 export class Repo {
@@ -130,11 +131,15 @@ export class Repo {
     return this.s.all<Row>(`SELECT * FROM ${kind} ${where} ORDER BY sort, id`).map((r) => {
       const item: CatalogItem = { id: Number(r.id), name: String(r.name), active: !!r.active, sort: Number(r.sort) }
       if (kind === 'vehicles') item.categoryIds = String(r.category_ids ?? '').split(',').filter(Boolean).map(Number)
+      if (kind === 'exam_instances') {
+        item.description = String(r.description ?? '')
+        item.examMode = r.exam_mode === 'practice' ? 'practice' : 'theory_practice'
+      }
       return item
     })
   }
 
-  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[] }): CatalogItem {
+  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode }): CatalogItem {
     assertKind(kind)
     const name = item.name.trim()
     if (!name) throw new Error('El nombre no puede quedar vacío.')
@@ -151,6 +156,10 @@ export class Repo {
       }
       if (kind === 'vehicles' && item.categoryIds) {
         this.s.run('UPDATE vehicles SET category_ids = ? WHERE id = ?', [item.categoryIds.join(','), id])
+      }
+      if (kind === 'exam_instances') {
+        if (item.description !== undefined) this.s.run('UPDATE exam_instances SET description = ? WHERE id = ?', [item.description.trim(), id])
+        if (item.examMode) this.s.run('UPDATE exam_instances SET exam_mode = ? WHERE id = ?', [item.examMode === 'practice' ? 'practice' : 'theory_practice', id])
       }
       return this.catalogList(kind, true).find((c) => c.id === id)!
     })
@@ -643,6 +652,9 @@ export class Repo {
       id: Number(r.id),
       kind: (String(r.kind ?? 'class') as Appointment['kind']) || 'class',
       examMode: (r.exam_mode as Appointment['examMode']) ?? null,
+      examInstanceId: r.exam_instance_id == null ? null : Number(r.exam_instance_id),
+      examInstanceName: (r.instance_name as string) ?? null,
+      examInstanceDescription: (r.instance_description as string) ?? null,
       studentCi: String(r.student_ci),
       studentName: `${r.first_name} ${r.last_name}`,
       studentPhone: String(r.phone ?? ''),
@@ -670,7 +682,7 @@ export class Repo {
   }
 
   private static APPT_SELECT = `
-    SELECT a.*, s.first_name, s.last_name, s.phone, i.name AS instructor_name, v.name AS vehicle_name, t.name AS type_name, c.name AS category_name,
+    SELECT a.*, s.first_name, s.last_name, s.phone, i.name AS instructor_name, v.name AS vehicle_name, t.name AS type_name, c.name AS category_name, x.name AS instance_name, x.description AS instance_description,
       (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'appointment') AS confirmation_at,
       (SELECT MAX(sent_at) FROM appointment_messages m WHERE m.appointment_id = a.id AND m.kind = 'reminder') AS reminder_at,
       (SELECT MAX(sent_at) FROM student_messages sm WHERE sm.student_ci = a.student_ci AND sm.kind = 'exam_passed' AND sm.ref = CAST(a.id AS TEXT)) AS congrats_at
@@ -679,7 +691,8 @@ export class Repo {
     LEFT JOIN instructors i ON i.id = a.instructor_id
     LEFT JOIN vehicles v ON v.id = a.vehicle_id
     LEFT JOIN class_types t ON t.id = a.class_type_id
-    LEFT JOIN categories c ON c.id = a.category_id`
+    LEFT JOIN categories c ON c.id = a.category_id
+    LEFT JOIN exam_instances x ON x.id = a.exam_instance_id`
 
   appointmentsList(q: { from: string; to: string; studentCi?: string; includeCancelled?: boolean }): Appointment[] {
     const where = ['a.date >= ?', 'a.date <= ?']
@@ -891,20 +904,28 @@ export class Repo {
   private writeAppointment(input: AppointmentInput, ci: string): number {
     const t = now()
     const kind = input.kind === 'exam' ? 'exam' : 'class'
-    const examMode = kind === 'exam' ? (input.examMode === 'theory_practice' ? 'theory_practice' : 'practice') : null
+    // la instancia (primera vez, repite práctico…) decide qué rinde
+    const instance = kind === 'exam' && input.examInstanceId ? this.catalogList('exam_instances', true).find((x) => x.id === input.examInstanceId) : undefined
+    if (kind === 'exam' && input.examInstanceId && !instance) throw new Error('Esa instancia de prueba ya no existe.')
+    const examMode = kind === 'exam' ? (instance?.examMode ?? (input.examMode === 'theory_practice' ? 'theory_practice' : 'practice')) : null
+    // sin definir = se deja la que tenía (los cambios rápidos, como mover el turno, no la mandan)
+    const instanceId = kind === 'exam' ? input.examInstanceId : null
     const vals = [ci, input.date, input.start, Math.round(input.duration), input.categoryId, input.instructorId, input.vehicleId, input.classTypeId, input.notes.trim(), kind, examMode]
     if (input.id) {
       this.s.run(
         'UPDATE appointments SET student_ci = ?, date = ?, start = ?, duration = ?, category_id = ?, instructor_id = ?, vehicle_id = ?, class_type_id = ?, notes = ?, kind = ?, exam_mode = ?, updated_at = ? WHERE id = ?',
         [...vals, t, input.id]
       )
+      if (instanceId !== undefined) this.s.run('UPDATE appointments SET exam_instance_id = ? WHERE id = ?', [instanceId, input.id])
       return input.id
     }
     this.s.run(
       'INSERT INTO appointments (student_ci, date, start, duration, category_id, instructor_id, vehicle_id, class_type_id, notes, kind, exam_mode, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
       [...vals, t, t]
     )
-    return this.s.lastId()
+    const id = this.s.lastId()
+    if (instanceId) this.s.run('UPDATE appointments SET exam_instance_id = ? WHERE id = ?', [instanceId, id])
+    return id
   }
 
   appointmentSetStatus(id: number, status: AppointmentStatus, lessonId?: number | null): void {

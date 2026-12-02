@@ -1,5 +1,6 @@
 import type { TodoList } from './todo'
 import type {
+  ExamMode,
   AppInfo,
   CatalogItem,
   CatalogKind,
@@ -49,7 +50,7 @@ export interface Api {
   settingsSet(patch: Partial<Settings>): Promise<Settings>
 
   catalogList(kind: CatalogKind, includeInactive?: boolean): Promise<CatalogItem[]>
-  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[] }): Promise<CatalogItem>
+  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode }): Promise<CatalogItem>
   catalogReorder(kind: CatalogKind, ids: number[]): Promise<void>
   /** Si el registro ya se usó, se desactiva en lugar de borrarse. */
   catalogDelete(kind: CatalogKind, id: number): Promise<'deleted' | 'deactivated'>

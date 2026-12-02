@@ -5,7 +5,7 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { CATALOG_LABELS, type CatalogItem, type CatalogKind } from '@shared/types'
+import { CATALOG_LABELS, EXAM_MODE_LABELS, type CatalogItem, type CatalogKind, type ExamMode } from '@shared/types'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -21,16 +21,26 @@ function Row({ item, kind, onChanged }: { item: CatalogItem; kind: CatalogKind; 
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
   const [name, setName] = React.useState(item.name)
   React.useEffect(() => setName(item.name), [item.name])
+  const [description, setDescription] = React.useState(item.description ?? '')
+  React.useEffect(() => setDescription(item.description ?? ''), [item.description])
 
   const { catalogs } = useApp()
   const [confirm, confirmElement] = useConfirm()
   async function save(patch: Partial<CatalogItem>) {
     try {
-      await api.catalogSave(kind, { id: item.id, name: patch.name ?? item.name, active: patch.active ?? item.active, categoryIds: patch.categoryIds })
+      await api.catalogSave(kind, {
+        id: item.id,
+        name: patch.name ?? item.name,
+        active: patch.active ?? item.active,
+        categoryIds: patch.categoryIds,
+        description: patch.description,
+        examMode: patch.examMode
+      })
       onChanged()
     } catch (e) {
       toast.error(errorMessage(e))
       setName(item.name)
+      setDescription(item.description ?? '')
     }
   }
 
@@ -67,12 +77,24 @@ function Row({ item, kind, onChanged }: { item: CatalogItem; kind: CatalogKind; 
         </button>
       </Hint>
       <Input
-        className="flex-1"
+        className={kind === 'exam_instances' ? 'w-32 font-medium' : 'flex-1'}
+        aria-label={kind === 'exam_instances' ? 'Sigla' : 'Nombre'}
         value={name}
         onChange={(e) => setName(e.target.value)}
         onBlur={() => name.trim() !== item.name && save({ name })}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       />
+      {kind === 'exam_instances' && (
+        <Input
+          className="flex-1"
+          aria-label="Qué significa"
+          placeholder="Qué significa (ej. Repite el práctico)"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onBlur={() => description.trim() !== (item.description ?? '') && save({ description })}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      )}
       <label className="flex w-28 items-center gap-2 text-sm text-muted-foreground">
         <Switch checked={item.active} onCheckedChange={(v) => save({ active: v })} />
         {item.active ? 'Activo' : 'Inactivo'}
@@ -104,6 +126,26 @@ function Row({ item, kind, onChanged }: { item: CatalogItem; kind: CatalogKind; 
             ))}
         </ToggleGroup>
         {!(item.categoryIds ?? []).length && <span>(todas las categorías)</span>}
+      </div>
+    )}
+    {kind === 'exam_instances' && (
+      <div className="flex flex-wrap items-center gap-1.5 pl-9 text-xs text-muted-foreground">
+        Rinde:
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          className="gap-1"
+          value={item.examMode ?? 'theory_practice'}
+          onValueChange={(v) => v && void save({ examMode: v as ExamMode })}
+          aria-label="Qué rinde"
+        >
+          {(Object.keys(EXAM_MODE_LABELS) as ExamMode[]).map((m) => (
+            <ToggleGroupItem key={m} value={m} className={cn('h-6 px-2 text-xs', TOGGLE_ON_PRIMARY)}>
+              {EXAM_MODE_LABELS[m]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
       </div>
     )}
     </div>
@@ -161,7 +203,7 @@ export function CatalogEditor({ kind, help }: { kind: CatalogKind; help?: string
         </SortableContext>
       </DndContext>
       <form onSubmit={add} className="flex gap-2">
-        <Input placeholder={`Nuevo ${CATALOG_LABELS[kind].singular}…`} value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <Input placeholder={CATALOG_LABELS[kind].placeholder} value={newName} onChange={(e) => setNewName(e.target.value)} />
         <Button type="submit" variant="outline">
           <PlusIcon /> Agregar
         </Button>

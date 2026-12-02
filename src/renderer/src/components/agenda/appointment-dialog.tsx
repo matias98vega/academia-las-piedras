@@ -4,7 +4,7 @@ import { AlertTriangleIcon, CircleAlertIcon, MessageCircleIcon } from 'lucide-re
 import type { Appointment, AppointmentInput, AppointmentKind, CatalogItem, ExamMode, InstructorAbsence, StudentSummary } from '@shared/types'
 import { EXAM_MODE_LABELS, nextExamMode } from '@shared/types'
 import { absenceAt, absenceMessage, conflictMessages, endTime, findConflicts, outsideHours, timeOptions, weekdayIndex, weeklyDates, WEEKDAYS_SHORT } from '@shared/agenda'
-import { validatePhone } from '@shared/format'
+import { formatDate, validatePhone } from '@shared/format'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -22,6 +22,20 @@ import { DatePicker } from '@/components/date-picker'
 const NONE = 'none'
 const DURATIONS = [30, 45, 60, 90, 120]
 const WEEK_COUNTS = [2, 3, 4, 5, 6, 8, 10, 12]
+
+/** Cómo le fue en la última prueba de la categoría, para ayudar a elegir la instancia. */
+function lastExamText(list: Appointment[]): string {
+  const exams = list.filter((a) => a.kind === 'exam' && a.status !== 'cancelled').sort((x, y) => x.date.localeCompare(y.date))
+  const last = exams.pop()
+  if (!last) return 'Es su primera prueba en esta categoría.'
+  const when = formatDate(last.date, true)
+  if (last.examResult === 'passed') return `La última (${when}) la aprobó.`
+  if (last.examResult === 'failed') {
+    const part = last.examMode !== 'theory_practice' || last.examFailedPart === 'practice' ? 'el práctico' : last.examFailedPart === 'theory' ? 'el teórico' : 'el teórico y el práctico'
+    return `En la última (${when}) no aprobó ${part}.`
+  }
+  return `Tiene una prueba agendada el ${when}.`
+}
 
 /** "Ma 02/12" */
 const shortDay = (iso: string) => `${WEEKDAYS_SHORT[weekdayIndex(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
@@ -80,6 +94,9 @@ export function AppointmentDialog({
   const [vehicleId, setVehicleId] = React.useState(NONE)
   const [typeId, setTypeId] = React.useState(NONE)
   const [examMode, setExamMode] = React.useState<ExamMode>('theory_practice')
+  // instancia de la prueba (Pv, RP/Prac…): se pregunta siempre; de ella sale qué rinde
+  const [instanceId, setInstanceId] = React.useState(NONE)
+  const [lastExam, setLastExam] = React.useState<string | null>(null)
   const [notes, setNotes] = React.useState('')
   const [sameDay, setSameDay] = React.useState<Appointment[]>([])
   const [saving, setSaving] = React.useState(false)
@@ -109,6 +126,8 @@ export function AppointmentDialog({
     setVehicleId(draft.vehicleId ? String(draft.vehicleId) : NONE)
     setTypeId(draft.classTypeId ? String(draft.classTypeId) : String(catalogs.class_types.find((c) => c.active)?.id ?? NONE))
     setExamMode(draft.examMode ?? 'theory_practice')
+    setInstanceId(draft.examInstanceId ? String(draft.examInstanceId) : NONE)
+    setLastExam(null)
     setNotes(draft.notes ?? '')
     setCategoryId(draft.categoryId ? String(draft.categoryId) : NONE)
     setRepeat(false)
@@ -128,7 +147,10 @@ export function AppointmentDialog({
       const lastVehicle = [...sameCat].reverse().find((a) => a.vehicleId)?.vehicleId
       if (lastVehicle && vehiclesFor(catalogs.vehicles, cat).some((v) => v.id === lastVehicle)) setVehicleId(String(lastVehicle))
       // qué prueba le toca según la última que rindió en esta categoría (si el teórico ya lo aprobó, solo práctico)
-      if (isExam) setExamMode(nextExamMode(sameCat))
+      if (isExam) {
+        setExamMode(nextExamMode(sameCat))
+        setLastExam(lastExamText(sameCat))
+      }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [student])
@@ -223,7 +245,11 @@ export function AppointmentDialog({
   const course = student?.courses.find((c) => c.categoryId === catNum)
 
   const noPhone = !!student && (!student.phone.trim() || !!validatePhone(student.phone, settings.countryCode))
-  const valid = !!student && !!date && !!start && dur > 0 && !!catNum && (repeating ? chosen.length > 0 : conflicts.length === 0)
+  const instances = catalogs.exam_instances.filter((x) => x.active || String(x.id) === instanceId)
+  const askInstance = isExam && instances.length > 0
+  const instance = instances.find((x) => String(x.id) === instanceId)
+  const valid =
+    !!student && !!date && !!start && dur > 0 && !!catNum && (!askInstance || !!instance) && (repeating ? chosen.length > 0 : conflicts.length === 0)
   const remaining = course ? course.contracted - course.done : null
   const showVehicle = vehicleChoices.length > 1
   const vehicleName = catalogs.vehicles.find((v) => v.id === veh)?.name
@@ -235,7 +261,8 @@ export function AppointmentDialog({
       const input = {
         id: draft?.id,
         kind,
-        examMode: isExam ? examMode : null,
+        examMode: isExam ? (instance?.examMode ?? examMode) : null,
+        examInstanceId: isExam ? (instance?.id ?? null) : null,
         studentCi: student.ci,
         date,
         start,
@@ -304,7 +331,43 @@ export function AppointmentDialog({
             </Field>
           )}
 
-          {isExam && (
+          {askInstance && (
+            <Field
+              label="Instancia"
+              className="col-span-6"
+              hint={
+                <>
+                  {instance?.examMode && `Rinde ${EXAM_MODE_LABELS[instance.examMode].toLowerCase()}. `}
+                  {lastExam ?? (!instance && 'Qué prueba da, como se anota en la pizarra.')}
+                </>
+              }
+            >
+              <Select
+                value={instanceId === NONE ? '' : instanceId}
+                onValueChange={(v) => {
+                  setInstanceId(v)
+                  const m = instances.find((x) => String(x.id) === v)?.examMode
+                  if (m) setExamMode(m)
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label="Instancia de la prueba">
+                  <SelectValue placeholder="Elegir la instancia" />
+                </SelectTrigger>
+                <SelectContent>
+                  {instances.map((x) => (
+                    <SelectItem key={x.id} value={String(x.id)}>
+                      <span className="flex items-center gap-2">
+                        <span className="font-semibold">{x.name}</span>
+                        {x.description && <span className="text-muted-foreground">{x.description}</span>}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+
+          {isExam && !askInstance && (
             <Field label="Prueba" className="col-span-6" hint="La primera vez es teórico y práctico; si ya rindió, solo práctico.">
               <ToggleGroup
                 type="single"

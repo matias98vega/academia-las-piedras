@@ -82,7 +82,7 @@ function AppointmentBlock({ a, top, onClick, actions, away }: { a: Appointment; 
           </span>
           <span className={cn('truncate', a.kind === 'exam' ? 'font-medium text-amber-800 dark:text-amber-200' : 'text-muted-foreground')}>
             {a.kind === 'exam'
-              ? `Prueba: ${a.examMode ? EXAM_MODE_LABELS[a.examMode].toLowerCase() : 'práctica'}`
+              ? `Prueba${a.examInstanceName ? ` ${a.examInstanceName}` : ''}: ${a.examMode ? EXAM_MODE_LABELS[a.examMode].toLowerCase() : 'práctica'}`
               : [a.vehicleName, a.categoryName && `Cat. ${a.categoryName}`].filter(Boolean).join(' · ')}
           </span>
         </>

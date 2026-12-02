@@ -261,6 +261,30 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
       );
       CREATE INDEX idx_absences_instructor ON instructor_absences(instructor_id);
     `)
+  },
+  // v11: instancias de prueba (primera vez, repite práctico…), como las anotan en la pizarra
+  (db) => {
+    db.exec(`
+      CREATE TABLE exam_instances (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        exam_mode TEXT NOT NULL DEFAULT 'theory_practice',
+        active INTEGER NOT NULL DEFAULT 1,
+        sort INTEGER NOT NULL DEFAULT 0
+      );
+      ALTER TABLE appointments ADD COLUMN exam_instance_id INTEGER REFERENCES exam_instances(id);
+    `)
+    const rows: [string, string, string][] = [
+      ['Pv', 'Primera vez', 'theory_practice'],
+      ['Pv/St', 'Primera vez sin teórico (solo da el práctico)', 'practice'],
+      ['RP/Prac', 'Repite el práctico', 'practice'],
+      ['RP/Teo', 'Repite el teórico', 'theory_practice'],
+      ['PD/Prac', 'Pendiente el práctico', 'practice']
+    ]
+    rows.forEach(([name, description, mode], i) =>
+      db.run('INSERT INTO exam_instances (name, description, exam_mode, sort) VALUES (?, ?, ?, ?)', [name, description, mode, i])
+    )
   }
 ]
 

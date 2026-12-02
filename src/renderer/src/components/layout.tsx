@@ -78,7 +78,7 @@ const NAV_SHORTCUTS: Record<string, string> = {
   '/pagos': '5',
   '/envios': '6',
   '/estadisticas/mes': '7',
-  '/pizarra': '8',
+  '/pruebas': '8',
   '/configuracion': '0'
 }
 

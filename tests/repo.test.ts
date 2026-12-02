@@ -316,6 +316,29 @@ describe('datos de prueba', () => {
 })
 
 describe('pruebas y vehículos', () => {
+  it('instancias de prueba: vienen las de la pizarra, deciden qué rinde y se conservan al mover el turno', () => {
+    addStudent()
+    const list = repo.catalogList('exam_instances')
+    expect(list.map((x) => x.name)).toEqual(['Pv', 'Pv/St', 'RP/Prac', 'RP/Teo', 'PD/Prac'])
+    const rpPrac = list.find((x) => x.name === 'RP/Prac')!
+    expect(rpPrac).toMatchObject({ description: 'Repite el práctico', examMode: 'practice' })
+    // la instancia manda sobre el examMode que llegue
+    const base = { kind: 'exam' as const, examMode: 'theory_practice' as const, studentCi: '45123370', date: '2026-12-09', start: '10:15', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: null, notes: '' }
+    const a = repo.appointmentSave({ ...base, examInstanceId: rpPrac.id })
+    expect(a).toMatchObject({ examInstanceId: rpPrac.id, examInstanceName: 'RP/Prac', examInstanceDescription: 'Repite el práctico', examMode: 'practice' })
+    // un cambio rápido (sin examInstanceId) no la borra
+    const moved = repo.appointmentSave({ ...base, id: a.id, start: '11:00', examMode: a.examMode })
+    expect(moved).toMatchObject({ start: '11:00', examInstanceName: 'RP/Prac' })
+    // se editan y se agregan
+    const nueva = repo.catalogSave('exam_instances', { name: 'Esp', description: 'Prueba especial', examMode: 'practice' })
+    expect(nueva).toMatchObject({ name: 'Esp', description: 'Prueba especial', examMode: 'practice', active: true })
+    repo.catalogSave('exam_instances', { id: rpPrac.id, name: 'RP/Prac', description: 'Repite el práctico (otra vez)' })
+    expect(repo.appointmentGet(a.id)!.examInstanceDescription).toBe('Repite el práctico (otra vez)')
+    // usada en un turno: queda desactivada en vez de borrarse
+    expect(repo.catalogDelete('exam_instances', rpPrac.id)).toBe('deactivated')
+    expect(repo.catalogDelete('exam_instances', nueva.id)).toBe('deleted')
+  })
+
   it('agenda una prueba, usa su plantilla y el recordatorio la menciona', () => {
     addStudent()
     const a = repo.appointmentSave({ kind: 'exam', examMode: 'theory_practice', studentCi: '45123370', date: '2026-12-01', start: '09:00', duration: 60, categoryId: 1, instructorId: 1, vehicleId: 1, classTypeId: null, notes: 'En la Intendencia' })
