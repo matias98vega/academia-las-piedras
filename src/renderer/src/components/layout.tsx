@@ -20,6 +20,8 @@ import logo from '@/assets/logo.png'
 import { TITLEBAR_HEIGHT } from '@shared/api'
 import { useSmoothWheel } from '@/lib/smooth-scroll'
 import { todoCount } from '@shared/todo'
+import { comboFromEvent, SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcuts'
+import { navShortcutLabel, useShortcuts } from '@/hooks/use-shortcuts'
 
 /* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
    queda solo con los íconos. Se recuerda en esta computadora (localStorage).
@@ -69,25 +71,6 @@ function SidebarTip({ label, children }: { label: React.ReactNode; children: Rea
   )
 }
 
-/* Atajos del menú: Ctrl + número, fijos aunque se apague un módulo (así no cambian). */
-const NAV_SHORTCUTS: Record<string, string> = {
-  '/para-hacer': '1',
-  '/': '2',
-  '/agenda': '3',
-  '/permisos': '4',
-  '/pagos': '5',
-  '/envios': '6',
-  '/estadisticas/mes': '7',
-  '/pruebas': '8',
-  '/configuracion': '0',
-  '/ayuda': 'F1'
-}
-
-/** "Ctrl+3", o la tecla sola si es de función ("F1"). */
-function shortcutLabel(to: string): string | undefined {
-  const key = NAV_SHORTCUTS[to]
-  return key && (/^F\d+$/.test(key) ? key : `Ctrl+${key}`)
-}
 
 function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number; also?: string[] }) {
   const collapsed = React.useContext(SidebarContext)
@@ -96,9 +79,10 @@ function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; i
   const { pathname } = useLocation()
   // `also`: otras rutas que son parte de esta sección (la ficha del alumno es parte de Alumnos)
   const isActive = !!useMatch({ path: useResolvedPath(to).pathname, end: !!end }) || !!also?.some((p) => pathname.startsWith(p))
+  const shortcuts = useShortcuts()
   return (
     // El atajo se muestra siempre al pasar el mouse; colapsada, también el nombre y el contador.
-    <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={shortcutLabel(to)}>
+    <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={navShortcutLabel(shortcuts, to)}>
       <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} className={itemClass(isActive)}>
         <Icon />
         <ItemLabel>{children}</ItemLabel>
@@ -273,44 +257,25 @@ export function Layout() {
       return !c
     })
   }, [])
-  // Atajos: Ctrl+B colapsa el menú y Ctrl+1…7 (y Ctrl+0 Configuración) va a cada pantalla (solo las que están prendidas).
+  // Atajos de teclado (los de fábrica o los de Configuración → Atajos de teclado). Las pantallas
+  // de un módulo apagado no responden.
   const navigate = useNavigate()
   const sendsOn = useModuleEnabled('sends')
   const statsOn = useModuleEnabled('stats')
-  const navPaths = React.useMemo(
-    () => ['/para-hacer', '/', ...modules.flatMap((m) => m.nav ?? []).map((n) => n.to), ...(sendsOn ? ['/envios'] : []), ...(statsOn ? ['/estadisticas/mes'] : []), '/configuracion'],
-    [modules, sendsOn, statsOn]
-  )
+  const shortcuts = useShortcuts()
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // F1: la ayuda
-      if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
-        e.preventDefault()
-        navigate('/ayuda')
-        return
-      }
-      // Alt+← : volver a la pantalla anterior (como en el navegador)
-      if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key === 'ArrowLeft') {
-        e.preventDefault()
-        navigate(-1)
-        return
-      }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
-      if (e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setPaletteOpen((o) => !o)
-        return
-      }
-      if (e.key.toLowerCase() === 'b') {
-        e.preventDefault()
-        toggle()
-        return
-      }
-      const to = navPaths.find((p) => NAV_SHORTCUTS[p] === e.key)
-      if (to) {
-        e.preventDefault()
-        navigate(to)
-      }
+      if (e.defaultPrevented) return
+      const combo = comboFromEvent(e)
+      if (!combo) return
+      const action = SHORTCUT_ACTIONS.find((a) => shortcuts[a.id] === combo)
+      if (!action) return
+      if (action.module && settings.modules[action.module] === false) return
+      e.preventDefault()
+      if (action.to) navigate(action.to)
+      else if (action.id === 'search') setPaletteOpen((o) => !o)
+      else if (action.id === 'toggleMenu') toggle()
+      else if (action.id === 'back') navigate(-1)
     }
     // botón "atrás" del mouse (el lateral)
     const onMouse = (e: MouseEvent) => {
@@ -325,7 +290,7 @@ export function Layout() {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('mouseup', onMouse)
     }
-  }, [toggle, navigate, navPaths])
+  }, [toggle, navigate, shortcuts, settings.modules])
 
   // buscador general (Ctrl+K): las mismas pantallas del menú, con sus atajos
   const [paletteOpen, setPaletteOpen] = React.useState(false)
@@ -337,7 +302,7 @@ export function Layout() {
     ...(statsOn ? STATS_ITEMS.map((it) => ({ ...it, label: `Estadísticas: ${it.label.toLowerCase()}` })) : []),
     { to: '/configuracion', label: 'Configuración', icon: SettingsIcon },
     { to: '/ayuda', label: 'Ayuda', icon: CircleHelpIcon }
-  ].map((s) => ({ ...s, shortcut: shortcutLabel(s.to) }))
+  ].map((s) => ({ ...s, shortcut: navShortcutLabel(shortcuts, s.to) }))
 
   const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon
   const toggleLabel = collapsed ? 'Expandir menú' : 'Colapsar menú'
@@ -403,7 +368,7 @@ export function Layout() {
           {/* panel principal: flota sobre el fondo, con bordes redondeados (sidebar "inset" de shadcn) */}
           <div className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
             <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-              <Hint label={toggleLabel} shortcut="Ctrl+B">
+              <Hint label={toggleLabel} shortcut={shortcutLabel(shortcuts.toggleMenu) || undefined}>
                 <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
                   <ToggleIcon />
                 </Button>
@@ -437,6 +402,7 @@ export function Layout() {
  */
 function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: string; onSearch: () => void }) {
   const ref = React.useRef<HTMLElement>(null)
+  const searchKey = shortcutLabel(useShortcuts().search)
   // al cambiar el tema, los botones de Windows toman el fondo y el color de texto de la barra
   React.useEffect(() => {
     const el = ref.current
@@ -474,7 +440,7 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
         >
           <SearchIcon className="size-4 shrink-0" />
           <span className="truncate">Buscar un alumno o una pantalla…</span>
-          <Kbd className="ml-auto">Ctrl+K</Kbd>
+          {searchKey && <Kbd className="ml-auto">{searchKey}</Kbd>}
         </button>
       </div>
     </header>

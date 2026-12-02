@@ -85,6 +85,8 @@ export interface Settings {
   classPrice: number // precio sugerido por clase (0 = sin sugerencia)
   /** Pantalla "Para hacer": orden de las secciones y cuáles se destacan en naranja. */
   todoSections: TodoSectionSetting[]
+  /** Atajos de teclado cambiados (id de la acción → combinación, null = sin atajo). Ver src/shared/shortcuts.ts. */
+  shortcuts: Record<string, string | null>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -118,7 +120,8 @@ export const DEFAULT_SETTINGS: Settings = {
   permitWarnDays: 20,
   currency: '$',
   classPrice: 0,
-  todoSections: TODO_SECTION_IDS.map((id) => ({ id, highlight: id === 'reschedule' || id === 'examResults' }))
+  todoSections: TODO_SECTION_IDS.map((id) => ({ id, highlight: id === 'reschedule' || id === 'examResults' })),
+  shortcuts: {}
 }
 
 /** El orden guardado, sin repetidos ni secciones que ya no existen, y con las nuevas al final. */

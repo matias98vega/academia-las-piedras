@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { LightbulbIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcuts'
+import { useShortcuts } from '@/hooks/use-shortcuts'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
 import { Kbd } from '@/components/ui/kbd'
@@ -34,13 +36,14 @@ function Shot({ src, alt }: { src: string; alt: string }) {
   const [open, setOpen] = React.useState(false)
   return (
     <>
+      {/* el marco toma el tamaño de la captura (no la estira); si es muy chica, se agranda hasta un mínimo */}
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="group overflow-hidden rounded-lg border bg-black shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="group w-fit max-w-full self-start overflow-hidden rounded-lg border bg-black shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         aria-label={`Ver en grande: ${alt}`}
       >
-        <img src={src} alt={alt} loading="lazy" className="block w-full transition-transform duration-300 group-hover:scale-[1.01]" />
+        <img src={src} alt={alt} loading="lazy" className="block h-auto max-w-full min-w-[min(100%,26rem)] transition-transform duration-300 group-hover:scale-[1.01]" />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         {/* ocupa toda la ventana (transparente) y la captura va centrada lo más grande posible; tocarla la cierra */}
@@ -50,7 +53,7 @@ function Shot({ src, alt }: { src: string; alt: string }) {
         >
           <DialogTitle className="sr-only">{alt}</DialogTitle>
           <DialogDescription className="sr-only">Captura de pantalla</DialogDescription>
-          <img src={src} alt={alt} className="max-h-full max-w-full cursor-zoom-out rounded-lg border shadow-2xl" />
+          <img src={src} alt={alt} className="max-h-full max-w-full min-w-[min(100%,32rem)] cursor-zoom-out rounded-lg border object-contain shadow-2xl" />
         </DialogContent>
       </Dialog>
     </>
@@ -89,6 +92,29 @@ function Tip({ children }: { children: React.ReactNode }) {
 
 const H = ({ children }: { children: React.ReactNode }) => <h3 className="pt-2 text-sm font-semibold text-foreground">{children}</h3>
 
+/** El atajo actual de una acción (puede haberse cambiado en Configuración). */
+function Sc({ id }: { id: string }) {
+  const label = shortcutLabel(useShortcuts()[id])
+  return label ? <Kbd>{label}</Kbd> : <span className="italic">sin atajo</span>
+}
+
+/** La tabla de atajos, con los que están configurados ahora. */
+function ShortcutsTable() {
+  const shortcuts = useShortcuts()
+  const { settings } = useApp()
+  const rows = SHORTCUT_ACTIONS.filter((a) => shortcuts[a.id] && (!a.module || settings.modules[a.module] !== false))
+  return (
+    <div className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-2.5">
+      {rows.map((a) => (
+        <React.Fragment key={a.id}>
+          <Kbd className="justify-self-start">{shortcutLabel(shortcuts[a.id])}</Kbd>
+          <span>{a.label}</span>
+        </React.Fragment>
+      ))}
+    </div>
+  )
+}
+
 // ---------- secciones ----------
 
 interface HelpSection {
@@ -112,13 +138,13 @@ const SECTIONS: HelpSection[] = [
             <b>El menú</b> de la izquierda lleva a cada pantalla. Los números al lado son cosas pendientes (por ejemplo, recordatorios sin mandar).
           </li>
           <li>
-            <b>El buscador</b> de arriba (<Kbd>Ctrl+K</Kbd>) encuentra alumnos por nombre o cédula, y también pantallas.
+            <b>El buscador</b> de arriba (<Sc id="search" />) encuentra alumnos por nombre o cédula, y también pantallas.
           </li>
           <li>
-            <b>Volver</b> está en la cabecera de cada pantalla (también <Kbd>Alt+←</Kbd> o el botón “atrás” del mouse).
+            <b>Volver</b> está en la cabecera de cada pantalla (también <Sc id="back" /> o el botón “atrás” del mouse).
           </li>
           <li>
-            El botón de la cabecera (o <Kbd>Ctrl+B</Kbd>) achica el menú para tener más lugar.
+            El botón de la cabecera (o <Sc id="toggleMenu" />) achica el menú para tener más lugar.
           </li>
           <li>
             <b>Clic derecho</b> sobre casi cualquier cosa (un alumno, un turno, una clase) muestra más opciones.
@@ -470,6 +496,9 @@ const SECTIONS: HelpSection[] = [
           <li>
             <b>General → Apariencia</b>: modo claro u oscuro y el scroll suave.
           </li>
+          <li>
+            <b>Atajos de teclado</b>: cambiar el atajo de cada pantalla o acción (ver la sección Atajos de teclado de esta ayuda).
+          </li>
         </Points>
       </Section>
     )
@@ -503,31 +532,21 @@ const SECTIONS: HelpSection[] = [
     label: 'Atajos de teclado',
     body: (
       <Section title="Atajos de teclado">
-        <div className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-2.5">
-          {(
-            [
-              ['Ctrl+K', 'Buscar un alumno o una pantalla'],
-              ['Ctrl+1', 'Para hacer'],
-              ['Ctrl+2', 'Alumnos'],
-              ['Ctrl+3', 'Agenda'],
-              ['Ctrl+4', 'Permisos'],
-              ['Ctrl+5', 'Pagos'],
-              ['Ctrl+6', 'Envíos pendientes'],
-              ['Ctrl+7', 'Resumen del mes'],
-              ['Ctrl+8', 'Pruebas'],
-              ['Ctrl+0', 'Configuración'],
-              ['F1', 'Esta ayuda'],
-              ['Ctrl+B', 'Achicar o agrandar el menú'],
-              ['Alt+←', 'Volver a la pantalla anterior']
-            ] as const
-          ).map(([k, d]) => (
-            <React.Fragment key={k}>
-              <Kbd className="justify-self-start">{k}</Kbd>
-              <span className="text-muted-foreground">{d}</span>
-            </React.Fragment>
-          ))}
-        </div>
+        <ShortcutsTable />
         <p>Al pasar el mouse por el menú también se ve el atajo de cada pantalla.</p>
+        <H>Cambiarlos</H>
+        <Steps>
+          <li>
+            Andá a <b>Configuración → Atajos de teclado</b>.
+          </li>
+          <li>Tocá el atajo que querés cambiar y apretá la combinación nueva (Esc para cancelar).</li>
+          <li>
+            Tiene que llevar <b>Ctrl</b> o <b>Alt</b>, o ser una tecla <b>F1…F12</b>, así no se dispara al escribir. Si la combinación ya era de otra acción, se le quita a esa.
+          </li>
+        </Steps>
+        <p>
+          La <b>×</b> deja una acción sin atajo y <b>Restablecer todos</b> vuelve a los de fábrica.
+        </p>
       </Section>
     )
   },

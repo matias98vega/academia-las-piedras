@@ -18,6 +18,7 @@ import { useUpdater } from '@/hooks/use-updater'
 import { PageHeader } from '@/components/layout'
 import { TodoSettings } from '@/components/todo-sections'
 import { CatalogEditor } from '@/components/catalog-editor'
+import { ShortcutSettings } from '@/components/shortcut-settings'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
@@ -52,6 +53,7 @@ const CORE_SECTIONS = [
   { id: 'categories', label: 'Categorías' }
 ]
 const END_SECTIONS = [
+  { id: 'shortcuts', label: 'Atajos de teclado' },
   { id: 'backup', label: 'Respaldos' },
   { id: 'updates', label: 'Actualizaciones' }
 ]
@@ -694,6 +696,7 @@ export function SettingsPage() {
               </CardContent>
             </Card>
           )}
+          {active === 'shortcuts' && <ShortcutSettings />}
           {active === 'backup' && <BackupSection />}
           {active === 'updates' && <UpdatesSection />}
         </div>
