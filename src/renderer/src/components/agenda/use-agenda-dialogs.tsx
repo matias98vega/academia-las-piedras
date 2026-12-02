@@ -2,7 +2,8 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import type { Appointment, AppointmentInput, AppointmentStatus } from '@shared/types'
 import { api } from '@/lib/api'
-import { notifyDeleted } from '@/lib/undo'
+import { cancelConfirmOptions, notifyDeleted, notifyWithUndo, statusChangedMessage } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useSticky } from '@/hooks/use-sticky'
@@ -42,6 +43,7 @@ export interface AgendaActions {
 /** Agrupa los diálogos y acciones de la agenda (nuevo/editar turno, detalle, WhatsApp, cancelar, eliminar). */
 export function useAgendaDialogs(onChanged: () => void): AgendaActions & { element: React.ReactNode } {
   const { bump } = useApp()
+  const [confirm, confirmElement] = useConfirm()
   const [draft, setDraft] = React.useState<AppointmentDraft | null>(null)
   const [formOpen, setFormOpen] = React.useState(false)
   const [detail, setDetail] = React.useState<Appointment | null>(null)
@@ -72,8 +74,9 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
     },
     setStatus: async (a, status) => {
       try {
+        if (status === 'cancelled' && !(await confirm(cancelConfirmOptions(a)))) return
         await api.appointmentSetStatus(a.id, status)
-        toast.success(status === 'cancelled' ? 'Turno cancelado' : a.status === 'no_show' ? 'Se quitó la falta' : 'Turno reactivado')
+        notifyWithUndo(statusChangedMessage(a, status), changed)
         changed()
       } catch (e) {
         toast.error(errorMessage(e))
@@ -96,7 +99,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
           notes: a.notes,
           ...patch
         })
-        toast.success('Turno actualizado')
+        notifyWithUndo('Turno actualizado', changed)
         changed()
       } catch (e) {
         toast.error(errorMessage(e))
@@ -115,6 +118,7 @@ export function useAgendaDialogs(onChanged: () => void): AgendaActions & { eleme
 
   const element = (
     <>
+      {confirmElement}
       <AppointmentDialog
         open={formOpen}
         onOpenChange={setFormOpen}

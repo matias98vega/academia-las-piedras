@@ -458,12 +458,14 @@ function TemplatesEditor({ kind }: { kind: TemplateKind }) {
 
 function DemoCard() {
   const { bump, refreshCatalogs } = useApp()
+  const [confirm, confirmElement] = useConfirm()
   const [loaded, setLoaded] = React.useState<boolean | null>(null)
   const [busy, setBusy] = React.useState(false)
   React.useEffect(() => {
     void api.demoStatus().then(setLoaded)
   }, [])
   async function run(load: boolean) {
+    if (!load && !(await confirm({ title: '¿Quitar los datos de prueba?', description: 'Se borran los alumnos de prueba con sus clases, turnos y pagos. Los alumnos reales no se tocan.', action: 'Quitar' }))) return
     setBusy(true)
     try {
       if (load) {
@@ -471,7 +473,7 @@ function DemoCard() {
         toast.success('Se cargaron 8 alumnos de prueba con clases y turnos.')
       } else {
         const n = await api.demoRemove()
-        toast.success(`Se borraron ${n} alumnos de prueba con sus clases y turnos.`)
+        notifyDeleted(`Se borraron ${n} alumnos de prueba con sus clases y turnos.`, () => void api.demoStatus().then(setLoaded))
       }
       setLoaded(load)
       await refreshCatalogs()
@@ -492,6 +494,7 @@ function DemoCard() {
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {confirmElement}
         {loaded ? (
           <Button variant="outline" disabled={busy} onClick={() => run(false)}>
             <Trash2Icon /> Quitar datos de prueba

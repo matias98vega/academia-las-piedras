@@ -22,6 +22,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, Con
 import { BellIcon, WalletIcon, ArchiveIcon, ArchiveRestoreIcon, CalendarPlusIcon, ClipboardCheckIcon, ClipboardPenIcon, CopyIcon, ExternalLinkIcon, SendIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/utils'
+import { notifyWithUndo } from '@/lib/undo'
 import { useModuleEnabled } from '@/modules/enabled'
 import { PermitBadge } from '@/modules/permits/permit-badge'
 import { PaymentDialog, type PaymentTarget } from '@/modules/payments/payment-dialog'
@@ -110,7 +111,7 @@ export function StudentsPage() {
         { ci: s.ci, firstName: s.firstName, lastName: s.lastName, categoryId: s.categoryId, phone: s.phone, email: s.email, notes: s.notes, active: !s.active },
         s.ci
       )
-      toast.success(s.active ? `${s.firstName} quedó como finalizado` : `${s.firstName} volvió a activos`)
+      notifyWithUndo(s.active ? `${s.firstName} quedó como finalizado` : `${s.firstName} volvió a activos`, reload)
       reload()
     } catch (e) {
       toast.error(errorMessage(e))

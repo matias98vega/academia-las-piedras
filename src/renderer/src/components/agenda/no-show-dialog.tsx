@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { useSticky } from '@/hooks/use-sticky'
+import { notifyWithUndo } from '@/lib/undo'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -31,7 +32,7 @@ export function NoShowDialog({ appointment, onOpenChange, onSaved }: { appointme
     setBusy(true)
     try {
       await api.appointmentMarkNoShow(a.id, canCharge && charge)
-      toast.success(canCharge && charge ? 'Falta registrada · se descontó la clase' : 'Falta registrada')
+      notifyWithUndo(canCharge && charge ? 'Falta registrada · se descontó la clase' : 'Falta registrada')
       onOpenChange(false)
       onSaved()
     } catch (e) {

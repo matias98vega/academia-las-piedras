@@ -266,5 +266,13 @@ export const UNDOABLE_METHODS: ApiMethod[] = [
   'appointmentDelete',
   'paymentDelete',
   'permitDelete',
-  'pricePackageDelete'
+  'pricePackageDelete',
+  // no borran, pero cambian algo que conviene poder deshacer desde el aviso
+  'absenceDelete',
+  'appointmentSave',
+  'appointmentSetStatus',
+  'appointmentMarkNoShow',
+  'examSetResult',
+  'studentSave',
+  'demoRemove'
 ]

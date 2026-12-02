@@ -9,7 +9,8 @@ import { endTime, longDayLabel } from '@shared/agenda'
 import { formatCi, formatPhone, formatDate, todayIso } from '@shared/format'
 import { api } from '@/lib/api'
 import { useSticky } from '@/hooks/use-sticky'
-import { notifyDeleted } from '@/lib/undo'
+import { cancelConfirmOptions, notifyDeleted, notifyWithUndo, statusChangedMessage } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
 import { Badge } from '@/components/ui/badge'
@@ -75,13 +76,15 @@ export function AppointmentDetails({
   const navigate = useNavigate()
   const { settings, bump } = useApp()
   const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const [confirm, confirmElement] = useConfirm()
   const a = useSticky(appointment) // al cerrar sigue mostrando el turno hasta que termina la animación
 
   async function setStatus(status: Appointment['status']) {
     if (!a) return
     try {
+      if (status === 'cancelled' && !(await confirm(cancelConfirmOptions(a)))) return
       await api.appointmentSetStatus(a.id, status)
-      toast.success(status === 'cancelled' ? 'Turno cancelado' : a.status === 'no_show' ? 'Se quitó la falta' : 'Turno reactivado')
+      notifyWithUndo(statusChangedMessage(a, status), onChanged)
       bump()
       onChanged()
       onOpenChange(false)
@@ -209,6 +212,7 @@ export function AppointmentDetails({
           )}
         </DialogContent>
       </Dialog>
+      {confirmElement}
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -6,6 +6,8 @@ import { EXAM_FAILED_PART_LABELS } from '@shared/types'
 import { longDayLabel } from '@shared/agenda'
 import { api } from '@/lib/api'
 import { useSticky } from '@/hooks/use-sticky'
+import { notifyWithUndo } from '@/lib/undo'
+import { useConfirm } from '@/components/confirm'
 import { cn, errorMessage } from '@/lib/utils'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
@@ -42,6 +44,7 @@ export function ExamResultDialog({
   /** Otra categoría con clases sin usar: entonces no conviene finalizarlo. */
   const [otherCourse, setOtherCourse] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
+  const [confirm, confirmElement] = useConfirm()
 
   React.useEffect(() => {
     if (!a) return
@@ -62,7 +65,7 @@ export function ExamResultDialog({
     setBusy(true)
     try {
       const saved = await api.examSetResult(a.id, result, result === 'failed' ? part : null, result === 'passed' && finish)
-      toast.success(result === 'passed' ? `¡${a.studentName.split(' ')[0]} aprobó! 🎉` : 'Resultado guardado')
+      notifyWithUndo(result === 'passed' ? `¡${a.studentName.split(' ')[0]} aprobó! 🎉` : 'Resultado guardado')
       onOpenChange(false)
       onSaved({ a: saved, congratulate: result === 'passed' && congratulate && !!a.studentPhone })
     } catch (e) {
@@ -74,8 +77,9 @@ export function ExamResultDialog({
 
   async function clear() {
     if (!a) return
+    if (!(await confirm({ title: '¿Borrar el resultado?', description: 'La prueba vuelve a quedar sin resultado, como si no se hubiera cargado.', action: 'Borrar resultado' }))) return
     await api.examSetResult(a.id, null)
-    toast.success('Se borró el resultado')
+    notifyWithUndo('Se borró el resultado')
     onOpenChange(false)
     onSaved({ a: { ...a, examResult: null, examFailedPart: null, status: 'scheduled' }, congratulate: false })
   }
@@ -83,6 +87,8 @@ export function ExamResultDialog({
   const bothParts = a?.examMode === 'theory_practice'
 
   return (
+    <>
+    {confirmElement}
     <Dialog open={!!appointment} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         {a && (
@@ -194,5 +200,6 @@ export function ExamResultDialog({
         )}
       </DialogContent>
     </Dialog>
+    </>
   )
 }

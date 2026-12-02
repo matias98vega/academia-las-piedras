@@ -90,7 +90,7 @@ export function ExamsPage() {
                       >
                         <span className="w-12 shrink-0 text-muted-foreground tabular-nums">{a.start}</span>
                         <span className="flex min-w-0 flex-1 flex-col">
-                          <Link to={`/alumnos/${a.studentCi}`} onClick={(e) => e.stopPropagation()} className="truncate font-medium hover:underline">
+                          <Link to={`/alumnos/${a.studentCi}`} onClick={(e) => e.stopPropagation()} className="w-fit max-w-full truncate font-medium hover:underline">
                             {a.studentName}
                           </Link>
                           <span className="truncate text-xs text-muted-foreground">
