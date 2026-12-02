@@ -13,6 +13,7 @@ import { SendPage } from '@/pages/send'
 import { PendingPage } from '@/pages/pending'
 import { SettingsPage } from '@/pages/settings'
 import { TodoPage } from '@/pages/todo'
+import { HelpPage } from '@/pages/help'
 import { SummaryPage } from '@/pages/summary'
 import { StatsYearPage } from '@/pages/stats-year'
 import { StatsOverallPage } from '@/pages/stats-overall'
@@ -83,6 +84,7 @@ function App() {
           <Route path="resumen" element={<Navigate to="/estadisticas/mes" replace />} />
           <Route path="para-hacer" element={<TodoPage />} />
           <Route path="configuracion" element={<SettingsPage />} />
+          <Route path="ayuda" element={<HelpPage />} />
         </Route>
       </Routes>
       <ThemedToaster />

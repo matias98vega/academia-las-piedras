@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
-import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, DownloadIcon, ListTodoIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
+import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, CircleHelpIcon, DownloadIcon, ListTodoIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
 import { useModuleEnabled, useModules } from '@/modules'
 import type { NavEntry } from '@/modules/types'
 import { api } from '@/lib/api'
@@ -79,7 +79,14 @@ const NAV_SHORTCUTS: Record<string, string> = {
   '/envios': '6',
   '/estadisticas/mes': '7',
   '/pruebas': '8',
-  '/configuracion': '0'
+  '/configuracion': '0',
+  '/ayuda': 'F1'
+}
+
+/** "Ctrl+3", o la tecla sola si es de función ("F1"). */
+function shortcutLabel(to: string): string | undefined {
+  const key = NAV_SHORTCUTS[to]
+  return key && (/^F\d+$/.test(key) ? key : `Ctrl+${key}`)
 }
 
 function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; icon: React.ElementType; children: React.ReactNode; end?: boolean; count?: number; also?: string[] }) {
@@ -89,10 +96,9 @@ function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; i
   const { pathname } = useLocation()
   // `also`: otras rutas que son parte de esta sección (la ficha del alumno es parte de Alumnos)
   const isActive = !!useMatch({ path: useResolvedPath(to).pathname, end: !!end }) || !!also?.some((p) => pathname.startsWith(p))
-  const key = NAV_SHORTCUTS[to]
   return (
     // El atajo se muestra siempre al pasar el mouse; colapsada, también el nombre y el contador.
-    <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={key && `Ctrl+${key}`}>
+    <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={shortcutLabel(to)}>
       <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} className={itemClass(isActive)}>
         <Icon />
         <ItemLabel>{children}</ItemLabel>
@@ -201,6 +207,7 @@ function sectionTitle(pathname: string, nav: NavEntry[]): string {
   if (pathname.startsWith('/envios')) return 'Envíos pendientes'
   if (pathname.startsWith('/estadisticas')) return 'Estadísticas'
   if (pathname.startsWith('/configuracion')) return 'Configuración'
+  if (pathname.startsWith('/ayuda')) return 'Ayuda'
   return nav.find((n) => pathname.startsWith(n.to))?.label ?? ''
 }
 
@@ -276,6 +283,12 @@ export function Layout() {
   )
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // F1: la ayuda
+      if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        e.preventDefault()
+        navigate('/ayuda')
+        return
+      }
       // Alt+← : volver a la pantalla anterior (como en el navegador)
       if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key === 'ArrowLeft') {
         e.preventDefault()
@@ -322,8 +335,9 @@ export function Layout() {
     ...modules.flatMap((m) => m.nav ?? []).map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
     ...(sendsOn ? [{ to: '/envios', label: 'Envíos pendientes', icon: SendIcon }] : []),
     ...(statsOn ? STATS_ITEMS.map((it) => ({ ...it, label: `Estadísticas: ${it.label.toLowerCase()}` })) : []),
-    { to: '/configuracion', label: 'Configuración', icon: SettingsIcon }
-  ].map((s) => ({ ...s, shortcut: NAV_SHORTCUTS[s.to] && `Ctrl+${NAV_SHORTCUTS[s.to]}` }))
+    { to: '/configuracion', label: 'Configuración', icon: SettingsIcon },
+    { to: '/ayuda', label: 'Ayuda', icon: CircleHelpIcon }
+  ].map((s) => ({ ...s, shortcut: shortcutLabel(s.to) }))
 
   const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon
   const toggleLabel = collapsed ? 'Expandir menú' : 'Colapsar menú'
@@ -376,6 +390,9 @@ export function Layout() {
               <div className="mb-2 empty:hidden">
                 <UpdateButton />
               </div>
+              <NavItem to="/ayuda" icon={CircleHelpIcon}>
+                Ayuda
+              </NavItem>
               <NavItem to="/configuracion" icon={SettingsIcon}>
                 Configuración
               </NavItem>

@@ -1,0 +1,578 @@
+import * as React from 'react'
+import { LightbulbIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { useApp } from '@/hooks/app-context'
+import { PageHeader } from '@/components/layout'
+import { Kbd } from '@/components/ui/kbd'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import inicio from '@/assets/help/inicio.webp'
+import alumnos from '@/assets/help/alumnos.webp'
+import ficha from '@/assets/help/ficha.webp'
+import clase from '@/assets/help/clase.webp'
+import enviar from '@/assets/help/enviar.webp'
+import agenda from '@/assets/help/agenda.webp'
+import agendarClase from '@/assets/help/agendar-clase.webp'
+import agendarPrueba from '@/assets/help/agendar-prueba.webp'
+import pruebas from '@/assets/help/pruebas.webp'
+import instancias from '@/assets/help/instancias.webp'
+import disponibilidad from '@/assets/help/disponibilidad.webp'
+import paraHacer from '@/assets/help/para-hacer.webp'
+import paraHacerConfig from '@/assets/help/para-hacer-config.webp'
+import permisos from '@/assets/help/permisos.webp'
+import pagos from '@/assets/help/pagos.webp'
+import plantillas from '@/assets/help/plantillas.webp'
+import estadisticas from '@/assets/help/estadisticas.webp'
+import modulos from '@/assets/help/modulos.webp'
+import respaldos from '@/assets/help/respaldos.webp'
+
+// ---------- piezas ----------
+
+/** Captura de pantalla (modo oscuro). Al tocarla se ve en grande. */
+function Shot({ src, alt }: { src: string; alt: string }) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="group overflow-hidden rounded-lg border bg-black shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        aria-label={`Ver en grande: ${alt}`}
+      >
+        <img src={src} alt={alt} loading="lazy" className="block w-full transition-transform duration-300 group-hover:scale-[1.01]" />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {/* ocupa toda la ventana (transparente) y la captura va centrada lo más grande posible; tocarla la cierra */}
+        <DialogContent
+          className="h-[calc(100vh-3rem)] max-h-none w-[calc(100vw-3rem)] max-w-none place-items-center border-0 bg-transparent p-0 shadow-none sm:max-w-none"
+          onClick={() => setOpen(false)}
+        >
+          <DialogTitle className="sr-only">{alt}</DialogTitle>
+          <DialogDescription className="sr-only">Captura de pantalla</DialogDescription>
+          <img src={src} alt={alt} className="max-h-full max-w-full cursor-zoom-out rounded-lg border shadow-2xl" />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 text-sm leading-relaxed font-normal text-muted-foreground [&_b]:font-medium [&_b]:text-foreground [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-foreground">{children}</CardContent>
+    </Card>
+  )
+}
+
+/** Pasos numerados. */
+function Steps({ children }: { children: React.ReactNode }) {
+  return <ol className="ml-5 flex list-decimal flex-col gap-1.5 marker:text-muted-foreground">{children}</ol>
+}
+
+/** Lista de puntos. */
+function Points({ children }: { children: React.ReactNode }) {
+  return <ul className="ml-5 flex list-disc flex-col gap-1.5 marker:text-muted-foreground">{children}</ul>
+}
+
+function Tip({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3 rounded-lg border bg-muted/40 px-4 py-3">
+      <LightbulbIcon className="mt-0.5 size-4 shrink-0 text-brand-orange" />
+      <div>{children}</div>
+    </div>
+  )
+}
+
+const H = ({ children }: { children: React.ReactNode }) => <h3 className="pt-2 text-sm font-semibold text-foreground">{children}</h3>
+
+// ---------- secciones ----------
+
+interface HelpSection {
+  id: string
+  label: string
+  /** Si depende de un módulo, se oculta cuando está apagado. */
+  module?: 'agenda' | 'permits' | 'payments' | 'sends' | 'stats'
+  body: React.ReactNode
+}
+
+const SECTIONS: HelpSection[] = [
+  {
+    id: 'inicio',
+    label: 'Primeros pasos',
+    body: (
+      <Section title="Primeros pasos">
+        <p>La app guarda los alumnos, sus clases y notas, la agenda, las pruebas, los pagos y los mensajes por WhatsApp. Todo queda en esta computadora (con respaldos automáticos).</p>
+        <Shot src={inicio} alt="La pantalla principal con el menú a la izquierda" />
+        <Points>
+          <li>
+            <b>El menú</b> de la izquierda lleva a cada pantalla. Los números al lado son cosas pendientes (por ejemplo, recordatorios sin mandar).
+          </li>
+          <li>
+            <b>El buscador</b> de arriba (<Kbd>Ctrl+K</Kbd>) encuentra alumnos por nombre o cédula, y también pantallas.
+          </li>
+          <li>
+            <b>Volver</b> está en la cabecera de cada pantalla (también <Kbd>Alt+←</Kbd> o el botón “atrás” del mouse).
+          </li>
+          <li>
+            El botón de la cabecera (o <Kbd>Ctrl+B</Kbd>) achica el menú para tener más lugar.
+          </li>
+          <li>
+            <b>Clic derecho</b> sobre casi cualquier cosa (un alumno, un turno, una clase) muestra más opciones.
+          </li>
+        </Points>
+        <Tip>
+          Si borrás o cambiás algo por error, el aviso que aparece abajo a la derecha trae <b>Deshacer</b>. Se puede usar mientras no hagas otro cambio.
+        </Tip>
+      </Section>
+    )
+  },
+  {
+    id: 'alumnos',
+    label: 'Alumnos',
+    body: (
+      <Section title="Alumnos">
+        <Shot src={alumnos} alt="La lista de alumnos" />
+        <H>Agregar un alumno</H>
+        <Steps>
+          <li>
+            En <b>Alumnos</b>, tocá <b>Nuevo alumno</b>.
+          </li>
+          <li>Completá la cédula (se controla el dígito verificador), el nombre y el celular (09X XXX XXX).</li>
+          <li>Elegí la categoría (A, B, G1…) y cuántas clases contrató.</li>
+        </Steps>
+        <H>Buscar y filtrar</H>
+        <p>Escribí parte del nombre o de la cédula. Arriba se puede filtrar por categoría y ver los activos, los finalizados o todos. Las columnas se ordenan tocando su título.</p>
+        <H>La ficha del alumno</H>
+        <Shot src={ficha} alt="La ficha de un alumno" />
+        <Points>
+          <li>Arriba: clases realizadas, la última clase y las que le quedan.</li>
+          <li>
+            <b>Puntuaciones por clase</b>: todas sus notas, en tabla o <b>como la planilla</b> de papel.
+          </li>
+          <li>
+            <b>Sumar</b> (o <b>⋯ → Sumar clases o nuevo curso</b>): más clases, o un curso de otra categoría (por ejemplo, empezó auto y ahora moto). Cada curso lleva sus clases aparte.
+          </li>
+          <li>
+            <b>⋯ → Ficha en PDF</b>: todo el curso en una hoja para imprimir o mandar.
+          </li>
+        </Points>
+        <H>Cuando termina</H>
+        <p>
+          Clic derecho sobre el alumno en la lista → <b>Marcar como finalizado</b>. No se borra nada: deja de aparecer entre los activos y se puede volver a activar.
+        </p>
+      </Section>
+    )
+  },
+  {
+    id: 'clases',
+    label: 'Cargar una clase',
+    body: (
+      <Section title="Cargar una clase y mandarle el resumen">
+        <Steps>
+          <li>
+            En la ficha del alumno, tocá <b>Cargar clase</b> (o clic derecho sobre el alumno en la lista).
+          </li>
+          <li>Revisá la categoría, la fecha, el tipo de clase, el instructor y las horas.</li>
+          <li>
+            Poné la nota de cada ítem, de 1 a 10. Lo que no se elija queda como <b>“No se practicó”</b>.
+          </li>
+          <li>
+            Guardá. La app te lleva a <b>Revisar y enviar</b>.
+          </li>
+        </Steps>
+        <Shot src={clase} alt="El formulario para cargar una clase" />
+        <Tip>
+          En la planilla de papel, “—” o “/” quiere decir que ese ítem no se practicó, y “2/5” es 2,5. <b>Copiar notas de la clase …</b> trae las notas de la última vez, para
+          cambiar solo lo que mejoró.
+        </Tip>
+        <H>Mandar el resumen por WhatsApp</H>
+        <Shot src={enviar} alt="Revisar y enviar el resumen de la clase" />
+        <Points>
+          <li>El mensaje se arma solo, con las notas comparadas con la clase anterior (↑ subió, ↓ bajó).</li>
+          <li>
+            <b>Abrir chat de WhatsApp</b> abre la conversación con el texto ya escrito: revisalo y mandalo desde WhatsApp.
+          </li>
+          <li>
+            <b>Editar texto</b> cambia el mensaje solo para este envío.
+          </li>
+          <li>
+            Si lo mandaste por otro lado, <b>Marcar como enviado</b>.
+          </li>
+          <li>
+            Los resúmenes que faltan mandar quedan en <b>Envíos pendientes</b> y en <b>Para hacer</b>.
+          </li>
+        </Points>
+      </Section>
+    )
+  },
+  {
+    id: 'agenda',
+    label: 'Agenda',
+    module: 'agenda',
+    body: (
+      <Section title="Agenda">
+        <Shot src={agenda} alt="La agenda del día con una columna por instructor" />
+        <p>
+          Una columna por instructor. El calendario de la izquierda marca con puntitos los días con turnos (naranja: falta confirmar). Debajo están los <b>recordatorios</b> de hoy y
+          del próximo día hábil, con su botón <b>Enviar</b>.
+        </p>
+        <H>Agendar una clase</H>
+        <Steps>
+          <li>
+            Tocá un espacio libre en la columna del instructor, o <b>Agendar clase</b>.
+          </li>
+          <li>Elegí el alumno: la categoría y el vehículo se completan solos.</li>
+          <li>Elegí la hora: los horarios ocupados (del instructor, del vehículo o del alumno) aparecen marcados.</li>
+          <li>
+            <b>Guardar y avisar</b> abre WhatsApp con la confirmación para el alumno.
+          </li>
+        </Steps>
+        <Shot src={agendarClase} alt="El diálogo para agendar una clase" />
+        <H>Clases que se repiten</H>
+        <p>
+          En <b>Agendar clase</b>, activá <b>Repetir: Cada semana</b>, marcá los días y cuántas semanas. Abajo se ven las fechas: las que chocan con otro turno quedan tachadas y no se
+          agendan; las demás se pueden sacar tocándolas. La confirmación lleva todas las fechas en un solo mensaje.
+        </p>
+        <H>Cambiar, cancelar o marcar una falta</H>
+        <Points>
+          <li>Tocá un turno para ver el detalle, o hacé clic derecho para cambiar el instructor o el vehículo, editarlo o cancelarlo.</li>
+          <li>
+            <b>Cancelar turno</b> pide confirmación y queda en la agenda como cancelado (se puede reactivar).
+          </li>
+          <li>
+            <b>No vino</b> (en un turno que ya pasó): pregunta si se le descuenta la clase.
+          </li>
+          <li>
+            <b>Eliminar</b> lo borra del todo. Si el alumno no va a venir, es mejor cancelar, así queda registrado.
+          </li>
+        </Points>
+        <Tip>
+          La tarjeta <b>Sin próxima clase</b> de la Agenda muestra a los alumnos que tienen clases contratadas y nada agendado: conviene llamarlos.
+        </Tip>
+      </Section>
+    )
+  },
+  {
+    id: 'pruebas',
+    label: 'Pruebas',
+    module: 'agenda',
+    body: (
+      <Section title="Pruebas">
+        <H>Agendar una prueba</H>
+        <Steps>
+          <li>
+            En la Agenda tocá <b>Agendar prueba</b> (o en la ficha del alumno, <b>⋯ → Agendar prueba</b>).
+          </li>
+          <li>
+            Elegí el alumno y la <b>instancia</b>. Abajo te recuerda cómo le fue en la última prueba, para elegir bien.
+          </li>
+          <li>Fecha, hora y quién lo acompaña.</li>
+        </Steps>
+        <Shot src={agendarPrueba} alt="El diálogo para agendar una prueba" />
+        <H>Las instancias</H>
+        <p>Son las siglas que se anotaban en la pizarra. Cada una dice qué rinde el alumno:</p>
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2">
+          {(
+            [
+              ['Pv', 'Primera vez (teórico y práctico)'],
+              ['Pv/St', 'Primera vez sin teórico (solo el práctico)'],
+              ['RP/Prac', 'Repite el práctico'],
+              ['RP/Teo', 'Repite el teórico (y después hace el práctico)'],
+              ['PD/Prac', 'Pendiente el práctico']
+            ] as const
+          ).map(([s, d]) => (
+            <React.Fragment key={s}>
+              <Badge variant="outline" className="justify-self-start font-semibold">
+                {s}
+              </Badge>
+              <span className="text-muted-foreground">{d}</span>
+            </React.Fragment>
+          ))}
+        </div>
+        <p>
+          Se cambian, se agregan o se ordenan en <b>Configuración → Instancias de prueba</b>.
+        </p>
+        <Shot src={instancias} alt="Configuración de las instancias de prueba" />
+        <H>La pantalla Pruebas</H>
+        <Shot src={pruebas} alt="La pantalla Pruebas" />
+        <p>Es la pizarra de la pared: las pruebas que vienen, juntas por fecha, con la instancia de cada alumno.</p>
+        <H>Después de la prueba</H>
+        <Points>
+          <li>
+            <b>Cargar el resultado</b>: clic derecho sobre la prueba, en su detalle o desde <b>Para hacer</b>. Al cargarlo, sale de la pantalla Pruebas.
+          </li>
+          <li>
+            <b>Aprobó</b>: ofrece mandarle la felicitación por WhatsApp y marcarlo como finalizado.
+          </li>
+          <li>
+            <b>No aprobó</b>: se anota qué parte le faltó y ofrece sumarle clases antes de la próxima.
+          </li>
+        </Points>
+      </Section>
+    )
+  },
+  {
+    id: 'disponibilidad',
+    label: 'Ausencias de instructores',
+    module: 'agenda',
+    body: (
+      <Section title="Ausencias de instructores">
+        <p>
+          Para licencias, vacaciones o los días que un instructor no trabaja. Se cargan en <b>Configuración → Disponibilidad</b>, o tocando el nombre del instructor arriba de su
+          columna en la Agenda.
+        </p>
+        <Shot src={disponibilidad} alt="Configuración de la disponibilidad de los instructores" />
+        <Points>
+          <li>Por fechas (del 10 al 20 de enero) o de cada semana (por ejemplo, no trabaja los sábados).</li>
+          <li>Todo el día o solo unas horas, con el motivo.</li>
+          <li>En la Agenda se ve como una franja rayada, y en esos horarios no se le puede agendar.</li>
+          <li>
+            Si ya tenía clases en ese tiempo, la app avisa. Esas clases quedan marcadas en naranja y aparecen en <b>Clases para reagendar</b> (en la Agenda y en Para hacer), con un
+            botón para cambiarlas.
+          </li>
+        </Points>
+      </Section>
+    )
+  },
+  {
+    id: 'para-hacer',
+    label: 'Para hacer',
+    body: (
+      <Section title="Para hacer">
+        <p>Todo lo que está pendiente, en un solo lugar. Cada fila tiene su botón para resolverlo; cuando se resuelve, desaparece.</p>
+        <Shot src={paraHacer} alt="La pantalla Para hacer" />
+        <p>
+          Incluye clases para reagendar, resultados de pruebas por cargar, recordatorios, permisos por vencer, resúmenes de clase sin mandar, confirmaciones, felicitaciones, pagos
+          por recordar y alumnos sin próxima clase.
+        </p>
+        <H>Elegir el orden</H>
+        <p>
+          En <b>Configuración → Para hacer</b> se arrastran las secciones desde la manija ⠿ para cambiar el orden. <b>Destacar</b> las marca en naranja.
+        </p>
+        <Shot src={paraHacerConfig} alt="Configuración del orden de Para hacer" />
+      </Section>
+    )
+  },
+  {
+    id: 'permisos',
+    label: 'Permisos de práctica',
+    module: 'permits',
+    body: (
+      <Section title="Permisos de práctica">
+        <Points>
+          <li>
+            El permiso se carga en la ficha del alumno (tarjeta <b>Permiso de práctica</b>) con la fecha del certificado médico. Vence a los 180 días; si tiene otra fecha (por ejemplo,
+            un trámite especial), se puede poner a mano.
+          </li>
+          <li>
+            La pantalla <b>Permisos</b> muestra los vencidos y los que vencen pronto, con <b>Avisar</b> para mandarle el aviso por WhatsApp.
+          </li>
+          <li>Al agendar o cargar una clase, la app avisa si el permiso está vencido.</li>
+        </Points>
+        <Shot src={permisos} alt="La pantalla de permisos de práctica" />
+        <p>
+          Cuántos días antes avisar se elige en <b>Configuración → Permisos de práctica</b>.
+        </p>
+      </Section>
+    )
+  },
+  {
+    id: 'pagos',
+    label: 'Pagos y paquetes',
+    module: 'payments',
+    body: (
+      <Section title="Pagos y paquetes">
+        <Points>
+          <li>
+            Los paquetes (por ejemplo, 10 clases) y el precio de la clase suelta se cargan en <b>Configuración → Pagos y paquetes</b>, por categoría.
+          </li>
+          <li>Al sumarle clases a un alumno se elige el paquete. Si después cambia el precio, lo que ya se vendió queda igual.</li>
+          <li>
+            <b>Registrar pago</b>: en la ficha o con clic derecho sobre el alumno.
+          </li>
+          <li>
+            La pantalla <b>Pagos</b> muestra quiénes deben y cuánto, con <b>Recordar</b> para mandarle el recordatorio por WhatsApp.
+          </li>
+        </Points>
+        <Shot src={pagos} alt="La pantalla de pagos con los deudores" />
+      </Section>
+    )
+  },
+  {
+    id: 'mensajes',
+    label: 'Mensajes y plantillas',
+    body: (
+      <Section title="Mensajes y plantillas">
+        <p>
+          Todos los mensajes de WhatsApp salen de una plantilla: resumen de clase, confirmación de clase y de prueba, recordatorio, felicitación, vencimiento de permiso y
+          recordatorio de pago. Se editan en <b>Configuración → Plantillas de mensaje</b>, con una vista previa al lado.
+        </p>
+        <Shot src={plantillas} alt="El editor de plantillas de mensaje" />
+        <Points>
+          <li>
+            Lo que va entre llaves se reemplaza por el dato: <code>{'{nombre}'}</code>, <code>{'{fecha}'}</code>, <code>{'{hora}'}</code>… La lista completa está debajo del texto.
+          </li>
+          <li>
+            Lo que va entre <code>[[ ]]</code> se saca entero si algún dato de adentro está vacío (por ejemplo, el comentario del instructor).
+          </li>
+          <li>
+            <code>*texto*</code> sale en negrita y <code>_texto_</code> en cursiva en WhatsApp.
+          </li>
+          <li>
+            Las plantillas que vienen con la app no se borran, pero se pueden <b>restablecer</b> a su texto original. Las que crees vos sí se borran.
+          </li>
+        </Points>
+      </Section>
+    )
+  },
+  {
+    id: 'estadisticas',
+    label: 'Estadísticas',
+    module: 'stats',
+    body: (
+      <Section title="Estadísticas">
+        <Shot src={estadisticas} alt="El resumen del mes" />
+        <Points>
+          <li>
+            <b>Resumen del mes</b>: clases y horas por instructor (para pagarles), clases por día, uso de los vehículos, alumnos nuevos, pruebas, faltas y lo cobrado.
+          </li>
+          <li>
+            <b>Resumen del año</b>: mes a mes. Tocá una tarjeta para cambiar lo que muestra el gráfico.
+          </li>
+          <li>
+            <b>Resumen general</b>: desde el primer dato. Alumnos, clases por mes, por categoría y cuántas clases toman en promedio hasta aprobar.
+          </li>
+        </Points>
+      </Section>
+    )
+  },
+  {
+    id: 'configuracion',
+    label: 'Configuración y módulos',
+    body: (
+      <Section title="Configuración y módulos">
+        <Shot src={modulos} alt="Configuración de los módulos" />
+        <Points>
+          <li>
+            <b>Módulos</b>: Agenda, Permisos, Pagos, Envíos pendientes y Estadísticas se pueden apagar si no se usan. Apagarlos no borra nada.
+          </li>
+          <li>
+            <b>Listas</b> (ítems de evaluación, instructores, tipos de clase, categorías, vehículos): se ordenan arrastrando desde la manija ⠿. Si algo ya se usó, al borrarlo queda
+            desactivado para no perder el historial.
+          </li>
+          <li>
+            <b>Agenda y horarios</b>: los días y horas en que se trabaja, la duración de las clases y si las faltas descuentan clase.
+          </li>
+          <li>
+            <b>General → Apariencia</b>: modo claro u oscuro y el scroll suave.
+          </li>
+        </Points>
+      </Section>
+    )
+  },
+  {
+    id: 'respaldos',
+    label: 'Respaldos y Deshacer',
+    body: (
+      <Section title="Respaldos y Deshacer">
+        <Points>
+          <li>Todos los días, al abrir y al cerrar la app, se guarda una copia de los datos.</li>
+          <li>
+            En <b>Configuración → Respaldos</b> conviene elegir una <b>carpeta extra</b> de Google Drive o OneDrive, así los datos quedan también fuera de la notebook.
+          </li>
+          <li>
+            <b>Exportar</b> guarda una copia donde quieras; <b>Restaurar</b> vuelve a una copia anterior o pasa los datos a otra computadora.
+          </li>
+          <li>
+            <b>Datos de prueba</b>: carga alumnos inventados para practicar o mostrar la app, y se quitan con un clic sin tocar los reales.
+          </li>
+        </Points>
+        <Shot src={respaldos} alt="Configuración de respaldos" />
+        <Tip>
+          Después de borrar, cancelar o cambiar algo, el aviso trae <b>Deshacer</b> durante unos segundos. Funciona mientras no se haga otro cambio después.
+        </Tip>
+      </Section>
+    )
+  },
+  {
+    id: 'atajos',
+    label: 'Atajos de teclado',
+    body: (
+      <Section title="Atajos de teclado">
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-2.5">
+          {(
+            [
+              ['Ctrl+K', 'Buscar un alumno o una pantalla'],
+              ['Ctrl+1', 'Para hacer'],
+              ['Ctrl+2', 'Alumnos'],
+              ['Ctrl+3', 'Agenda'],
+              ['Ctrl+4', 'Permisos'],
+              ['Ctrl+5', 'Pagos'],
+              ['Ctrl+6', 'Envíos pendientes'],
+              ['Ctrl+7', 'Resumen del mes'],
+              ['Ctrl+8', 'Pruebas'],
+              ['Ctrl+0', 'Configuración'],
+              ['F1', 'Esta ayuda'],
+              ['Ctrl+B', 'Achicar o agrandar el menú'],
+              ['Alt+←', 'Volver a la pantalla anterior']
+            ] as const
+          ).map(([k, d]) => (
+            <React.Fragment key={k}>
+              <Kbd className="justify-self-start">{k}</Kbd>
+              <span className="text-muted-foreground">{d}</span>
+            </React.Fragment>
+          ))}
+        </div>
+        <p>Al pasar el mouse por el menú también se ve el atajo de cada pantalla.</p>
+      </Section>
+    )
+  },
+  {
+    id: 'actualizaciones',
+    label: 'Actualizaciones',
+    body: (
+      <Section title="Actualizaciones">
+        <p>
+          La app se actualiza sola: baja la versión nueva mientras se usa y la instala al cerrarla. Cuando hay una lista, aparece un botón arriba de Ayuda para reiniciar en el
+          momento. En <b>Configuración → Actualizaciones</b> se ve la versión y se puede buscar a mano.
+        </p>
+      </Section>
+    )
+  }
+]
+
+/** Ayuda: cómo se hace cada cosa, en secciones (como Configuración), con capturas. */
+export function HelpPage() {
+  const { settings } = useApp()
+  const visible = SECTIONS.filter((s) => !s.module || settings.modules[s.module] !== false)
+  const [section, setSection] = React.useState('inicio')
+  const active = visible.find((s) => s.id === section) ?? visible[0]
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
+      <PageHeader title="Ayuda" description="Cómo hacer cada cosa en la app. Tocá una captura para verla en grande." />
+      <div className="flex gap-8">
+        <nav className="sticky top-4 flex w-52 shrink-0 flex-col gap-0.5 self-start">
+          {visible.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setSection(s.id)}
+              className={cn(
+                'rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
+                active.id === s.id && 'bg-accent font-medium text-accent-foreground'
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </nav>
+        <div key={active.id} className="min-w-0 flex-1 animate-enter">
+          {active.body}
+        </div>
+      </div>
+    </div>
+  )
+}
