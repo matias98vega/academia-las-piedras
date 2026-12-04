@@ -4,6 +4,7 @@ import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from 'lucide-react'
 import './index.css'
+import { installScrollbarActivity } from '@/lib/scrollbar-activity'
 import { AppProvider, useApp } from '@/hooks/app-context'
 import { Layout } from '@/components/layout'
 import { StudentsPage } from '@/pages/students'
@@ -91,6 +92,8 @@ function App() {
     </HashRouter>
   )
 }
+
+installScrollbarActivity()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

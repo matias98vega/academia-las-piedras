@@ -103,6 +103,12 @@
   --color-chart-5: var(--chart-5);
 }
 
+@property --sb-alpha {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -122,7 +128,23 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* barras de desplazamiento finas, con fondo transparente */
+  /* barras de desplazamiento finas, con fondo transparente. Se esconden solas: aparecen con un
+     fundido al pasar el mouse por la zona que scrollea o mientras se desplaza (data-scrolling,
+     lo pone lib/scrollbar-activity.ts). --sb-alpha es una propiedad registrada para poder animarla:
+     el thumb la hereda de su elemento. */
+  * {
+    --sb-alpha: 0%;
+  }
+  *:hover,
+  [data-scrolling] {
+    --sb-alpha: 35%;
+  }
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-x-auto,
+  main {
+    transition: --sb-alpha 200ms ease;
+  }
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -132,13 +154,18 @@
   ::-webkit-scrollbar-corner {
     background: transparent;
   }
+  /* que el thumb no toque las esquinas redondeadas del panel */
+  ::-webkit-scrollbar-track {
+    margin: 6px;
+  }
   ::-webkit-scrollbar-thumb {
-    background-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    background-color: color-mix(in oklch, var(--muted-foreground) var(--sb-alpha), transparent);
     border: 2px solid transparent;
     background-clip: content-box;
     border-radius: 9999px;
   }
-  ::-webkit-scrollbar-thumb:hover {
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
     background-color: color-mix(in oklch, var(--muted-foreground) 60%, transparent);
   }
   ::-webkit-scrollbar-button {
