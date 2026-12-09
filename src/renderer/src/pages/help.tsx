@@ -48,6 +48,7 @@ function Shot({ src, alt }: { src: string; alt: string }) {
       <Dialog open={open} onOpenChange={setOpen}>
         {/* ocupa toda la ventana (transparente) y la captura va centrada lo más grande posible; tocarla la cierra */}
         <DialogContent
+          movable={false}
           className="h-[calc(100vh-3rem)] max-h-none w-[calc(100vw-3rem)] max-w-none place-items-center border-0 bg-transparent p-0 shadow-none sm:max-w-none"
           onClick={() => setOpen(false)}
         >
