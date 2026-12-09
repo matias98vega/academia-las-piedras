@@ -6,7 +6,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { computeLicenseView, normalizeCode, splitToken, encodePayload, type LicensePayload } from '../src/shared/license'
-import { academyStatus, addMonths, newCode, todayUy } from '../server/src/rules'
+import { academyStatus, addMonths, extendPaidUntil, newCode, todayUy } from '../server/src/rules'
 import { handle } from '../server/src/index'
 import { hmacHex } from '../server/src/mercadopago'
 import type { Env } from '../server/src/types'
@@ -51,6 +51,16 @@ describe('estado del abono', () => {
     expect(addMonths('2028-01-31', 1)).toBe('2028-02-29')
     expect(addMonths('2026-12-15', 1)).toBe('2027-01-15')
   })
+  it('un cobro durante la gracia sigue desde el vencimiento (la gracia no es gratis)', () => {
+    expect(extendPaidUntil('2026-12-10', '2026-12-20', 15)).toBe('2027-01-10')
+    expect(extendPaidUntil('2026-12-10', '2026-12-25', 15)).toBe('2027-01-10') // último día de gracia
+    expect(extendPaidUntil('2026-12-10', '2026-12-05', 15)).toBe('2027-01-10') // pagó antes
+  })
+  it('si vuelve después de estar suspendida, arranca desde el día del pago', () => {
+    expect(extendPaidUntil('2026-12-10', '2026-12-26', 15)).toBe('2027-01-26')
+    expect(extendPaidUntil(null, '2026-12-26', 15)).toBe('2027-01-26')
+    expect(extendPaidUntil('2026-12-10', '2027-03-01', 15, 3)).toBe('2027-06-01')
+  })
   it('la fecha de hoy es la de Uruguay', () => {
     // 01:00 UTC del 10/12 todavía es 9/12 en Montevideo (UTC−3)
     expect(todayUy(new Date('2026-12-10T01:00:00Z'))).toBe('2026-12-09')
@@ -68,25 +78,42 @@ describe('qué muestra la app', () => {
     graceUntil: null,
     deviceId: 'd',
     issuedAt: '2026-12-10T12:00:00Z',
-    validUntil: '2027-01-09T12:00:00Z'
+    validUntil: '2027-01-09T12:00:00Z',
+    graceDays: 15
   }
   const input = { enabled: true, payload: null, now: new Date('2026-12-10T12:00:00Z'), hasData: false, unlicensedSince: null, lastCheck: null, lastError: null }
 
-  it('apagadas: como antes', () => {
-    expect(computeLicenseView({ ...input, enabled: false }).state).toBe('disabled')
+  it('apagadas: como antes, sin bloquear', () => {
+    expect(computeLicenseView({ ...input, enabled: false })).toMatchObject({ state: 'disabled', blocked: false })
   })
   it('instalación nueva sin datos: pide activar', () => {
-    expect(computeLicenseView(input).state).toBe('needs_activation')
+    expect(computeLicenseView(input)).toMatchObject({ state: 'needs_activation', blocked: true })
   })
-  it('con datos y sin licencia: sigue funcionando, con el plazo de 30 días', () => {
+  it('con datos y sin licencia: 30 días para activarla y después se bloquea', () => {
     const v = computeLicenseView({ ...input, hasData: true, unlicensedSince: '2026-12-01T12:00:00Z' })
-    expect(v).toMatchObject({ state: 'pending', pendingDaysLeft: 21 })
-    expect(computeLicenseView({ ...input, hasData: true, unlicensedSince: '2026-01-01T00:00:00Z' }).pendingDaysLeft).toBe(0)
+    expect(v).toMatchObject({ state: 'pending', pendingDaysLeft: 21, blocked: false })
+    expect(computeLicenseView({ ...input, hasData: true, unlicensedSince: '2026-01-01T00:00:00Z' })).toMatchObject({ pendingDaysLeft: 0, blocked: true })
   })
-  it('usa el estado de la licencia, y pide conectarse si venció sin renovar', () => {
-    expect(computeLicenseView({ ...input, payload }).state).toBe('active')
-    expect(computeLicenseView({ ...input, payload: { ...payload, status: 'payment_issue' } }).state).toBe('payment_issue')
-    expect(computeLicenseView({ ...input, payload, now: new Date('2027-01-10T00:00:00Z') }).state).toBe('stale')
+  it('al día y con gracia funciona; suspendida se bloquea', () => {
+    expect(computeLicenseView({ ...input, payload })).toMatchObject({ state: 'active', blocked: false, offlineDaysLeft: 30 })
+    expect(computeLicenseView({ ...input, payload: { ...payload, status: 'payment_issue' } })).toMatchObject({ state: 'payment_issue', blocked: false })
+    expect(computeLicenseView({ ...input, payload: { ...payload, status: 'suspended' } })).toMatchObject({ state: 'suspended', blocked: true })
+  })
+  it('vence sola sin conectarse: gracia después de la fecha pagada y bloqueo al terminar', () => {
+    const long = { ...payload, validUntil: '2027-12-31T00:00:00Z' }
+    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-11T15:00:00Z') })).toMatchObject({ state: 'payment_issue', graceUntil: '2027-01-25', blocked: false })
+    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-26T15:00:00Z') })).toMatchObject({ state: 'suspended', blocked: true })
+  })
+  it('sin conectarse más de 30 días se bloquea hasta verificar', () => {
+    expect(computeLicenseView({ ...input, payload, now: new Date('2027-01-10T00:00:00Z') })).toMatchObject({ state: 'stale', blocked: true })
+  })
+  it('si atrasan el reloj se bloquea', () => {
+    // la licencia se firmó el 10/12: con la computadora en 01/12 no vale
+    expect(computeLicenseView({ ...input, payload, now: new Date('2026-12-01T12:00:00Z') })).toMatchObject({ state: 'clock', blocked: true })
+    // ni volver atrás de la última vez que se usó
+    expect(computeLicenseView({ ...input, payload, lastSeen: '2026-12-20T12:00:00Z', now: new Date('2026-12-15T12:00:00Z') })).toMatchObject({ state: 'clock', blocked: true })
+    // unas horas para atrás (cambio de hora) no es problema
+    expect(computeLicenseView({ ...input, payload, lastSeen: '2026-12-10T18:00:00Z', now: new Date('2026-12-10T13:00:00Z') }).blocked).toBe(false)
   })
 })
 
@@ -159,10 +186,10 @@ describe('servidor de licencias con la app', () => {
     expect(res.status).toBe(401)
   })
 
-  it('crea la academia con 30 días para configurar el pago y 2 computadoras', async () => {
+  it('crea la academia con 30 días para configurar el pago y 1 computadora', async () => {
     const a = await newAcademy()
     expect(a.paid_until).toBe('2027-01-09')
-    expect(a.max_devices).toBe(2)
+    expect(a.max_devices).toBe(1)
     expect(normalizeCode(a.code)).toBe(a.code)
   })
 
@@ -183,12 +210,13 @@ describe('servidor de licencias con la app', () => {
   })
 
   it('respeta el límite de computadoras y deja liberar una', async () => {
-    const a = await newAcademy({ maxDevices: 1 })
-    const first = app('pc1')
+    const a = await newAcademy()
+    const first = app('pc1', true)
     await first.activate(a.code)
     await expect(app('pc2').activate(a.code)).rejects.toThrow(/ya tiene 1 computadora activada/)
     await first.release()
-    expect(first.view().state).toBe('needs_activation')
+    // liberada queda bloqueada (con sus datos) hasta activarla de nuevo: no vuelve a tener plazo
+    expect(first.view()).toMatchObject({ state: 'pending', pendingDaysLeft: 0, blocked: true })
     expect((await app('pc2').activate(a.code)).state).toBe('active')
   })
 
@@ -228,7 +256,26 @@ describe('servidor de licencias con la app', () => {
     expect((await pc.refresh()).state).toBe('payment_issue')
     expect(pc.view().graceUntil).toBe('2027-01-24')
     now = new Date('2027-01-30T15:00:00Z')
-    expect((await pc.refresh()).state).toBe('suspended')
+    expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
+  })
+
+  it('se bloquea al vencer aunque no se conecte', async () => {
+    const a = await newAcademy()
+    const pc = app('pc')
+    await pc.activate(a.code)
+    now = new Date('2027-01-25T15:00:00Z') // venció el 09/01 y la gracia terminó el 24/01
+    expect(pc.view()).toMatchObject({ state: 'suspended', blocked: true })
+  })
+
+  it('borrar el archivo de licencia no vuelve a dar el plazo de 30 días', async () => {
+    let dbValue: string | null = null
+    const pendingStore = { get: () => dbValue, set: (v: string) => (dbValue = v) }
+    const make = () =>
+      new LicenseManager({ file: path.join(dir, 'pc', 'licencia.json'), serverUrl: 'https://lic.test', publicKey: pub, appVersion: '0.18.0', deviceName: 'pc', hasData: () => true, pendingStore, now: () => now })
+    expect(make().view().pendingDaysLeft).toBe(30)
+    now = new Date('2027-01-20T15:00:00Z')
+    fs.rmSync(path.join(dir, 'pc', 'licencia.json'))
+    expect(make().view()).toMatchObject({ state: 'pending', pendingDaysLeft: 0, blocked: true })
   })
 
   it('sin internet guarda la última licencia; a los 30 días pide conectarse', async () => {
@@ -250,7 +297,7 @@ describe('servidor de licencias con la app', () => {
     expect(v.state).toBe('active')
     expect(v.lastError).toMatch(/Sin conexión/)
     now = new Date('2027-01-10T16:00:00Z')
-    expect(offline.view().state).toBe('stale')
+    expect(offline.view()).toMatchObject({ state: 'stale', blocked: true })
   })
 
   it('si se libera la computadora desde el panel, queda sin licencia pero con sus datos', async () => {
@@ -268,8 +315,17 @@ describe('servidor de licencias con la app', () => {
     await pc.activate(a.code)
     await adminCall('DELETE', `/admin/academies/${a.id}/devices/${pc.deviceId}`)
     const v = await pc.refresh()
-    expect(v.state).toBe('pending')
+    expect(v).toMatchObject({ state: 'pending', blocked: true })
     expect(v.lastError).toMatch(/se liberó/)
+  })
+
+  it('un pago por transferencia desde el panel sigue la misma regla', async () => {
+    const a = await newAcademy({ billing: 'manual', trialDays: 0 })
+    now = new Date('2026-12-20T15:00:00Z')
+    const r = await adminCall('PATCH', `/admin/academies/${a.id}`, { registerPayment: { months: 2, note: 'transferencia BROU' } })
+    expect(r.data.academy.paid_until).toBe('2027-02-10')
+    const detail = await adminCall('GET', `/admin/academies/${a.id}`)
+    expect(detail.data.events.some((e: { kind: string }) => e.kind === 'payment')).toBe(true)
   })
 
   it('el panel puede suspender a mano y cambiar el código', async () => {
@@ -278,7 +334,7 @@ describe('servidor de licencias con la app', () => {
     await pc.activate(a.code)
     const r = await adminCall('PATCH', `/admin/academies/${a.id}`, { suspended: true, newCode: true })
     expect(r.data.academy.code).not.toBe(a.code)
-    expect((await pc.refresh()).state).toBe('suspended')
+    expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
     await expect(app('otra').activate(a.code)).rejects.toThrow(/no corresponde/)
   })
 
@@ -315,7 +371,7 @@ describe('servidor de licencias con la app', () => {
       )
     }
 
-    it('un cobro aprobado paga un mes más y la app queda al día', async () => {
+    it('un cobro aprobado dentro de la gracia paga desde el vencimiento y la app queda al día', async () => {
       const a = await newAcademy({ trialDays: 0 })
       const pc = app('pc')
       await pc.activate(a.code)
@@ -327,7 +383,29 @@ describe('servidor de licencias con la app', () => {
       expect((await notify('subscription_authorized_payment', '777')).status).toBe(200)
 
       const v = await pc.refresh()
-      expect(v).toMatchObject({ state: 'active', paidUntil: '2027-01-15' })
+      // venció el 10/12 y pagó el 15/12: el mes va del 10/12 al 10/01 (los 5 días de gracia se descuentan)
+      expect(v).toMatchObject({ state: 'active', paidUntil: '2027-01-10' })
+    })
+
+    it('si Mercado Pago avisa dos veces el mismo cobro, se cuenta una sola vez', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      mpResponses['GET /authorized_payments/777'] = { id: 777, preapproval_id: 'pre123', debit_date: '2026-12-10T10:00:00Z', payment: { status: 'approved' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      await notify('subscription_authorized_payment', '777')
+      await notify('subscription_authorized_payment', '777')
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2027-01-10')
+    })
+
+    it('volviendo a pagar después de suspendida, se desbloquea desde el día del pago', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      now = new Date('2027-01-05T15:00:00Z')
+      expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
+      mpResponses['GET /authorized_payments/900'] = { id: 900, preapproval_id: 'pre123', debit_date: '2027-01-05T15:00:00Z', payment: { status: 'approved' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      await notify('subscription_authorized_payment', '900')
+      expect(await pc.refresh()).toMatchObject({ state: 'active', blocked: false, paidUntil: '2027-02-05' })
     })
 
     it('rechaza notificaciones sin la firma correcta y no toca nada', async () => {

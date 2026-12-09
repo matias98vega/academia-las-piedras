@@ -16,28 +16,33 @@ están apagadas y la app funciona igual que antes.
   copiarla a otra computadora no sirve, porque dice para qué computadora es.
 - La app la renueva sola al abrirse y cada 12 horas.
 - **Estado del abono:** al día mientras `paid_until` sea hoy o después. Si vence, pasa a "falló el
-  cobro" durante `GRACE_DAYS` días y después a suspendida. Suspendida, la app **sigue funcionando
-  con todos sus datos**, pero no recibe actualizaciones.
-- **Mercado Pago:** cada cobro aprobado mueve `paid_until` un mes para adelante. Las academias que
-  pagan por transferencia (`billing: manual`) se ponen al día a mano desde el panel con `paidUntil`.
+  cobro" durante `GRACE_DAYS` días (con aviso) y después a suspendida: **la app se bloquea** hasta
+  que se pague. Bloqueada, solo deja pagar, verificar y exportar un respaldo de los datos (son de
+  la academia). La app calcula el vencimiento con las fechas de la licencia, así que se bloquea a
+  tiempo aunque no se conecte. También se bloquea si pasa 30 días sin verificar o si se atrasa el
+  reloj de la computadora.
+- **Cobros:** cada cobro aprobado paga un mes. Si se paga durante la gracia, el mes sigue desde el
+  vencimiento anterior: los días de gracia se descuentan, no son días gratis. Si se vuelve a pagar
+  después de estar suspendida, arranca desde el día del pago. Cada cobro se registra una sola vez
+  (tabla `payments`), aunque Mercado Pago lo avise dos veces.
+- **Transferencias** (`billing: manual`): se registran desde el panel con `registerPayment`, que
+  sigue la misma regla.
 
 Las reglas están en `src/rules.ts`; la licencia y lo que muestra la app, en `../src/shared/license.ts`.
 Los tests (`../tests/license.test.ts`) prueban el servidor y la app juntos, con una base de mentira y
 firmas reales: `npm test` desde la raíz.
 
-## Lo que falta decidir
+## Valores configurables
 
-Ninguna de estas decisiones toca el código: todas se cambian en `wrangler.toml`.
+Ninguno de estos valores toca el código: todos se cambian en `wrangler.toml`.
 
 | Qué | Dónde | Valor de partida |
 | --- | --- | --- |
-| Computadoras por academia | `DEFAULT_MAX_DEVICES` (y por academia en el panel) | 2 |
+| Computadoras por academia | `DEFAULT_MAX_DEVICES` (y por academia en el panel) | 1 (la base es local) |
 | Días de gracia si falla un cobro | `GRACE_DAYS` | 15 |
 | Monto del abono | `DEFAULT_PRICE` (y por academia en el panel) | 1800 |
 | Moneda | `CURRENCY` | UYU |
 
-- **Hosting:** está hecho para Cloudflare. En otro lugar habría que cambiar solo `src/index.ts`
-  (el `export default`) y la base.
 - **Repositorio:** la carpeta `server/` no depende del resto de la app, salvo
   `src/shared/license.ts`. Para pasarla a un repositorio aparte, copiá esa carpeta y ese archivo.
 
@@ -90,10 +95,14 @@ curl -s $S/admin/academies -H "$A"
 # Detalle con el historial
 curl -s $S/admin/academies/<id> -H "$A"
 
-# Poner al día un pago por transferencia, cambiar el plan, suspender o dar un código nuevo
+# Registrar un pago por transferencia (1 mes por defecto; la fecha por defecto es hoy)
 curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
-  -d '{"paidUntil":"2027-02-10"}'
-#   otros campos: name, email, plan, price, maxDevices, billing, suspended (true/false), newCode (true)
+  -d '{"registerPayment":{"months":1,"date":"2027-01-12","note":"transferencia BROU"}}'
+
+# Cambiar el plan, suspender, dar un código nuevo o corregir la fecha a mano
+curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
+  -d '{"suspended":true}'
+#   campos: name, email, plan, price, maxDevices, billing, paidUntil, suspended (true/false), newCode (true)
 
 # Liberar una computadora (por ejemplo, si se rompió la notebook)
 curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"
@@ -101,9 +110,9 @@ curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"
 
 ## Academia Las Piedras, sin cortes
 
-La versión que trae las licencias ve que la app ya tiene datos y **no** muestra la pantalla de
-activación. Muestra un aviso, "Activá la licencia", durante 30 días, y después sigue funcionando
-igual. Antes de publicar esa versión:
+La versión que trae las licencias ve que la app ya tiene datos y **no** la bloquea de entrada:
+muestra un aviso, "Activá la licencia", durante 30 días. Pasado ese plazo, se bloquea hasta
+activarla. Antes de publicar esa versión:
 
 1. Dar de alta Las Piedras en el panel, con `"billing":"free"` o con el abono que corresponda.
 2. Pasarle el código a la coordinadora para que lo cargue en Configuración → Licencia.

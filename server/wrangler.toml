@@ -16,7 +16,7 @@ database_id = "COMPLETAR-al-crear-la-base"   # lo da `npx wrangler d1 create lic
 PUBLIC_URL = "https://academia-licencias.COMPLETAR.workers.dev"
 # Lo que falta decidir, con un valor de partida. Se cambia acá y se vuelve a subir; no hay que tocar código.
 GRACE_DAYS = "15"           # días de gracia si falla un cobro, antes de suspender
-DEFAULT_MAX_DEVICES = "2"   # computadoras por academia (se puede cambiar por academia desde el panel)
+DEFAULT_MAX_DEVICES = "1"   # computadoras por academia (1: la base es local; se puede cambiar por academia desde el panel)
 OFFLINE_DAYS = "30"         # días que vale la licencia sin conectarse
 CURRENCY = "UYU"            # moneda del abono en Mercado Pago
 DEFAULT_PRICE = "1800"      # abono mensual si no se indica otro al crear la academia

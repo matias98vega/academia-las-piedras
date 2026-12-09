@@ -1,10 +1,12 @@
 // Reglas puras del servidor (sin base ni red): estado del abono, fechas y códigos.
 
-import { CODE_ALPHABET, CODE_LENGTH, type LicenseStatus } from '../../src/shared/license'
+import { addDays, CODE_ALPHABET, CODE_LENGTH, todayUy, type LicenseStatus } from '../../src/shared/license'
+
+export { addDays, todayUy }
 import type { AcademyRow, Env } from './types'
 
 /** Valores de fábrica de lo que todavía se puede decidir (se cambian en wrangler.toml, sin tocar código). */
-export const DEFAULTS = { graceDays: 15, maxDevices: 2, offlineDays: 30, currency: 'UYU', price: 1800 }
+export const DEFAULTS = { graceDays: 15, maxDevices: 1, offlineDays: 30, currency: 'UYU', price: 1800 }
 
 export function config(env: Env) {
   const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d)
@@ -17,17 +19,6 @@ export function config(env: Env) {
   }
 }
 
-/** Fecha de hoy (YYYY-MM-DD) en Uruguay. */
-export function todayUy(now: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Montevideo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
-
-export function addDays(iso: string, days: number): string {
-  const d = new Date(`${iso}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
 /** Suma meses respetando fin de mes (31/01 + 1 mes = 28/02 o 29/02). */
 export function addMonths(iso: string, months: number): string {
   const [y, m, d] = iso.split('-').map(Number)
@@ -35,6 +26,17 @@ export function addMonths(iso: string, months: number): string {
   const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0, 12)).getUTCDate()
   target.setUTCDate(Math.min(d, last))
   return target.toISOString().slice(0, 10)
+}
+
+/**
+ * Hasta cuándo queda pago después de un cobro de `months` meses hecho el día `paymentDate`.
+ * - Si paga antes del vencimiento o durante la gracia, el período sigue desde el vencimiento
+ *   anterior: los días de gracia que usó se descuentan (no son días gratis).
+ * - Si vuelve después de estar suspendida (o nunca había pagado), arranca desde el día del pago.
+ */
+export function extendPaidUntil(paidUntil: string | null, paymentDate: string, graceDays: number, months = 1): string {
+  if (paidUntil && paymentDate <= addDays(paidUntil, graceDays)) return addMonths(paidUntil, months)
+  return addMonths(paymentDate, months)
 }
 
 /** La fecha más tardía (null cuenta como "nunca"). */

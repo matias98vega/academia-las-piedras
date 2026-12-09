@@ -13,7 +13,8 @@
 //   GET    /admin/academies
 //   POST   /admin/academies            { name, email?, plan?, price?, maxDevices?, billing?, trialDays? }
 //   GET    /admin/academies/:id
-//   PATCH  /admin/academies/:id        { name?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode? }
+//   PATCH  /admin/academies/:id        { name?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
+//                                        registerPayment?: { months?, date?, note? } }  (pago por transferencia)
 //   DELETE /admin/academies/:id/devices/:deviceId
 //
 // Los errores van con { error: "mensaje en español" } para que la app los muestre tal cual.
@@ -21,7 +22,7 @@
 import type { LicensePayload } from '../../src/shared/license'
 import { normalizeCode } from '../../src/shared/license'
 import { signLicense } from './sign'
-import { academyStatus, addDays, addMonths, config, isUuid, laterDate, newCode, safeEqual, todayUy } from './rules'
+import { academyStatus, addDays, config, extendPaidUntil, isUuid, newCode, safeEqual, todayUy } from './rules'
 import { createPreapproval, getAuthorizedPayment, getPreapproval, notificationTarget, verifyWebhookSignature, type MpFetch, type Preapproval } from './mercadopago'
 import type { AcademyRow, DeviceRow, Env } from './types'
 
@@ -109,6 +110,7 @@ async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Pro
     status: st.status,
     paidUntil: st.paidUntil,
     graceUntil: st.graceUntil,
+    graceDays: cfg.graceDays,
     deviceId,
     issuedAt: now.toISOString(),
     validUntil: new Date(now.getTime() + cfg.offlineDays * 24 * 60 * 60 * 1000).toISOString()
@@ -200,21 +202,42 @@ async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
   return { url: pre.init_point }
 }
 
-/** Aplica lo que dice Mercado Pago de una suscripción a su academia. */
-async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, approvedPaymentDate: string | null) {
+/**
+ * Registra un cobro y extiende el pago (ver extendPaidUntil: los días de gracia usados se
+ * descuentan). Si ese cobro ya estaba registrado (Mercado Pago a veces avisa dos veces), no hace nada.
+ */
+async function registerPayment(env: Env, deps: Deps, a: AcademyRow, p: { id: string; source: 'mercadopago' | 'manual'; months: number; date: string; note?: string }): Promise<boolean> {
+  const exists = await env.DB.prepare('SELECT id FROM payments WHERE id = ?').bind(p.id).first()
+  if (exists) return false
+  const cfg = config(env)
+  const paidUntil = extendPaidUntil(a.paid_until, p.date, cfg.graceDays, p.months)
+  const now = deps.now().toISOString()
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO payments (id, academy_id, source, months, payment_date, paid_until_after, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(
+      p.id,
+      a.id,
+      p.source,
+      p.months,
+      p.date,
+      paidUntil,
+      p.note ?? '',
+      now
+    ),
+    env.DB.prepare('UPDATE academies SET paid_until = ?, updated_at = ? WHERE id = ?').bind(paidUntil, now, a.id)
+  ])
+  await logEvent(env, deps, a.id, 'payment', `${p.source} ${p.date} · ${p.months} mes(es) · pago hasta ${paidUntil}`)
+  return true
+}
+
+/** Aplica lo que dice Mercado Pago de una suscripción (y de un cobro, si lo hubo) a su academia. */
+async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment: { id: string; date: string } | null) {
   const academyId = pre.external_reference
   if (!academyId) return
   const a = await getAcademy(env, academyId)
   if (!a) return
-  let paidUntil = a.paid_until
-  // un cobro aprobado paga un mes desde ese día
-  if (approvedPaymentDate) paidUntil = laterDate(paidUntil, addMonths(approvedPaymentDate.slice(0, 10), 1))
-  // VERIFICAR: si next_payment_date se mueve al mes siguiente después de cada cobro aprobado
-  if (pre.status === 'authorized' && pre.next_payment_date && approvedPaymentDate) paidUntil = laterDate(paidUntil, pre.next_payment_date.slice(0, 10))
-  await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, paid_until = ?, updated_at = ? WHERE id = ?')
-    .bind(pre.id, pre.status, paidUntil, deps.now().toISOString(), a.id)
-    .run()
-  await logEvent(env, deps, a.id, approvedPaymentDate ? 'mp_payment' : 'mp_status', `${pre.status}${paidUntil ? ` · pago hasta ${paidUntil}` : ''}`)
+  await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, updated_at = ? WHERE id = ?').bind(pre.id, pre.status, deps.now().toISOString(), a.id).run()
+  if (payment) await registerPayment(env, deps, a, { id: `mp-${payment.id}`, source: 'mercadopago', months: 1, date: payment.date.slice(0, 10) })
+  else await logEvent(env, deps, a.id, 'mp_status', pre.status)
 }
 
 async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) {
@@ -237,8 +260,9 @@ async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) 
   } else if (target.type === 'subscription_authorized_payment') {
     const pay = await getAuthorizedPayment(deps.fetch, env.MP_ACCESS_TOKEN, target.dataId)
     const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, pay.preapproval_id)
-    const approved = pay.payment?.status === 'approved' || pay.status === 'processed'
-    await applyPreapproval(env, deps, pre, approved ? (pay.debit_date ?? deps.now().toISOString()) : null)
+    const approved = pay.payment?.status === 'approved' || pay.status === 'processed' // VERIFICAR
+    const date = todayUy(pay.debit_date ? new Date(pay.debit_date) : deps.now())
+    await applyPreapproval(env, deps, pre, approved ? { id: String(pay.id), date } : null)
   }
   return { ok: true }
 }
@@ -330,10 +354,16 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     if (b.paidUntil === null || (typeof b.paidUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.paidUntil))) next.paid_until = b.paidUntil as string | null
     if (typeof b.suspended === 'boolean') next.suspended = b.suspended ? 1 : 0
     if (b.newCode === true) next.code = newCode()
+    const pay = b.registerPayment as { months?: unknown; date?: unknown; note?: unknown } | undefined
     await env.DB.prepare('UPDATE academies SET name = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, updated_at = ? WHERE id = ?')
       .bind(next.name, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, now, a.id)
       .run()
     await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
+    if (pay && typeof pay === 'object') {
+      const months = typeof pay.months === 'number' && pay.months >= 1 ? Math.floor(pay.months) : 1
+      const date = typeof pay.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pay.date) ? pay.date : todayUy(deps.now())
+      await registerPayment(env, deps, (await getAcademy(env, a.id))!, { id: `manual-${crypto.randomUUID()}`, source: 'manual', months, date, note: typeof pay.note === 'string' ? pay.note.slice(0, 200) : '' })
+    }
     return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
   }
 

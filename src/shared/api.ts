@@ -264,6 +264,24 @@ export const API_METHODS: ApiMethod[] = [
   'undo'
 ]
 
+/**
+ * Lo único que se puede pedir con la app bloqueada por la licencia (abono vencido, sin verificar):
+ * pagar, verificar, activar y sacar un respaldo de los datos, que son de la academia.
+ */
+export const LICENSE_BLOCKED_METHODS: ApiMethod[] = [
+  'appInfo',
+  'setNativeTheme',
+  'settingsGet',
+  'catalogList', // la app la carga al abrir (solo configuración, sin datos de alumnos)
+  'licenseStatus',
+  'licenseActivate',
+  'licenseRefresh',
+  'licenseRelease',
+  'licensePay',
+  'backupExport',
+  'openDataFolder'
+]
+
 export const IPC_INVOKE = 'api:invoke'
 export const IPC_UPDATER_EVENT = 'updater:status'
 export const IPC_DATA_RESET = 'data:reset'

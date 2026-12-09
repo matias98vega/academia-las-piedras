@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS academies (
   email TEXT NOT NULL DEFAULT '',      -- lo pide Mercado Pago para la suscripción
   plan TEXT NOT NULL DEFAULT 'Abono mensual',
   code TEXT NOT NULL UNIQUE,           -- código de activación, ABCD-EFGH-JKMN
-  max_devices INTEGER NOT NULL,        -- computadoras que puede activar a la vez
+  max_devices INTEGER NOT NULL,        -- computadoras que puede activar a la vez (1 por ahora: la base es local)
   billing TEXT NOT NULL DEFAULT 'mercadopago', -- mercadopago | manual (transferencia) | free (sin cargo)
   price REAL NOT NULL DEFAULT 0,       -- monto del abono mensual (en CURRENCY)
   paid_until TEXT,                     -- YYYY-MM-DD: hasta qué día está pago
@@ -26,6 +26,19 @@ CREATE TABLE IF NOT EXISTS devices (
   activated_at TEXT NOT NULL,
   last_seen TEXT NOT NULL,
   PRIMARY KEY (academy_id, device_id)
+);
+
+-- Cobros registrados (Mercado Pago o a mano). El id evita contar dos veces el mismo cobro si
+-- Mercado Pago avisa más de una vez.
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,                 -- mp-<id del cobro> o manual-<uuid>
+  academy_id TEXT NOT NULL REFERENCES academies(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,                -- mercadopago | manual
+  months INTEGER NOT NULL,
+  payment_date TEXT NOT NULL,          -- YYYY-MM-DD
+  paid_until_after TEXT NOT NULL,      -- cómo quedó paid_until después de este cobro
+  note TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL
 );
 
 -- Historial para entender qué pasó con una academia (activaciones, cobros, cambios a mano).

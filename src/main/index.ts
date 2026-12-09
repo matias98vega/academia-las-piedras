@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, dialog } from 'electron'
-import { API_METHODS, IPC_INVOKE, IPC_LICENSE_EVENT, IPC_TITLEBAR, TITLEBAR_HEIGHT, UNDOABLE_METHODS, type Api } from '@shared/api'
+import { API_METHODS, LICENSE_BLOCKED_METHODS, IPC_INVOKE, IPC_LICENSE_EVENT, IPC_TITLEBAR, TITLEBAR_HEIGHT, UNDOABLE_METHODS, type Api } from '@shared/api'
 import type { ThemeMode } from '@shared/types'
 import { Store } from './db'
 import { Repo } from './repo'
@@ -107,6 +107,7 @@ app.whenReady().then(async () => {
     appVersion: app.getVersion(),
     deviceName: os.hostname(),
     hasData: () => repo.studentsList({ status: 'all' }).length > 0,
+    pendingStore: { get: () => repo.metaGet('_licensePendingSince'), set: (v) => repo.metaSet('_licensePendingSince', v) },
     onChange: (view) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_LICENSE_EVENT, view)
     }
@@ -115,6 +116,8 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(IPC_INVOKE, async (_e, method: keyof Api, args: unknown[]) => {
     if (!API_METHODS.includes(method)) throw new Error(`Método desconocido: ${String(method)}`)
+    // con la licencia bloqueada solo se puede pagar, verificar, activar o sacar un respaldo
+    if (license.isBlocked() && !LICENSE_BLOCKED_METHODS.includes(method)) throw new Error('La app está bloqueada: revisá la licencia.')
     const fn = api[method] as (...a: unknown[]) => Promise<unknown>
     // los borrados guardan una copia antes, para poder "Deshacer" desde el aviso
     if (!UNDOABLE_METHODS.includes(method)) return fn(...(args ?? []))
