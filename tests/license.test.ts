@@ -79,7 +79,7 @@ describe('qué muestra la app', () => {
     deviceId: 'd',
     issuedAt: '2026-12-10T12:00:00Z',
     validUntil: '2027-01-09T12:00:00Z',
-    graceDays: 15
+    graceDays: 7
   }
   const input = { enabled: true, payload: null, now: new Date('2026-12-10T12:00:00Z'), hasData: false, unlicensedSince: null, lastCheck: null, lastError: null }
 
@@ -101,8 +101,8 @@ describe('qué muestra la app', () => {
   })
   it('vence sola sin conectarse: gracia después de la fecha pagada y bloqueo al terminar', () => {
     const long = { ...payload, validUntil: '2027-12-31T00:00:00Z' }
-    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-11T15:00:00Z') })).toMatchObject({ state: 'payment_issue', graceUntil: '2027-01-25', blocked: false })
-    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-26T15:00:00Z') })).toMatchObject({ state: 'suspended', blocked: true })
+    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-11T15:00:00Z') })).toMatchObject({ state: 'payment_issue', graceUntil: '2027-01-17', blocked: false })
+    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-18T15:00:00Z') })).toMatchObject({ state: 'suspended', blocked: true })
   })
   it('sin conectarse más de 30 días se bloquea hasta verificar', () => {
     expect(computeLicenseView({ ...input, payload, now: new Date('2027-01-10T00:00:00Z') })).toMatchObject({ state: 'stale', blocked: true })
@@ -254,8 +254,8 @@ describe('servidor de licencias con la app', () => {
     await pc.activate(a.code)
     now = new Date('2027-01-12T15:00:00Z') // venció el 09/01
     expect((await pc.refresh()).state).toBe('payment_issue')
-    expect(pc.view().graceUntil).toBe('2027-01-24')
-    now = new Date('2027-01-30T15:00:00Z')
+    expect(pc.view().graceUntil).toBe('2027-01-16')
+    now = new Date('2027-01-17T15:00:00Z')
     expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
   })
 
@@ -263,7 +263,7 @@ describe('servidor de licencias con la app', () => {
     const a = await newAcademy()
     const pc = app('pc')
     await pc.activate(a.code)
-    now = new Date('2027-01-25T15:00:00Z') // venció el 09/01 y la gracia terminó el 24/01
+    now = new Date('2027-01-17T15:00:00Z') // venció el 09/01 y la gracia terminó el 16/01
     expect(pc.view()).toMatchObject({ state: 'suspended', blocked: true })
   })
 
@@ -321,7 +321,7 @@ describe('servidor de licencias con la app', () => {
 
   it('un pago por transferencia desde el panel sigue la misma regla', async () => {
     const a = await newAcademy({ billing: 'manual', trialDays: 0 })
-    now = new Date('2026-12-20T15:00:00Z')
+    now = new Date('2026-12-15T15:00:00Z') // dentro de los 7 días de gracia
     const r = await adminCall('PATCH', `/admin/academies/${a.id}`, { registerPayment: { months: 2, note: 'transferencia BROU' } })
     expect(r.data.academy.paid_until).toBe('2027-02-10')
     const detail = await adminCall('GET', `/admin/academies/${a.id}`)

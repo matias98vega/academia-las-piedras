@@ -39,7 +39,7 @@ Ninguno de estos valores toca el código: todos se cambian en `wrangler.toml`.
 | Qué | Dónde | Valor de partida |
 | --- | --- | --- |
 | Computadoras por academia | `DEFAULT_MAX_DEVICES` (y por academia en el panel) | 1 (la base es local) |
-| Días de gracia si falla un cobro | `GRACE_DAYS` | 15 |
+| Días de gracia si falla un cobro | `GRACE_DAYS` | 7 |
 | Monto del abono | `DEFAULT_PRICE` (y por academia en el panel) | 1800 |
 | Moneda | `CURRENCY` | UYU |
 

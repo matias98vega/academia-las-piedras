@@ -71,7 +71,7 @@ export interface LicenseView {
 /** Días que tiene para activarla una instalación que ya tenía datos; después se bloquea. */
 export const PENDING_DAYS = 30
 /** Días de gracia si la licencia no los trae. */
-export const DEFAULT_GRACE_DAYS = 15
+export const DEFAULT_GRACE_DAYS = 7
 /** Cuánto se tolera que el reloj vaya para atrás (cambio de hora, ajuste) antes de sospechar. */
 const CLOCK_TOLERANCE_MS = 24 * 60 * 60 * 1000
 

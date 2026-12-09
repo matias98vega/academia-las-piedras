@@ -6,7 +6,7 @@ export { addDays, todayUy }
 import type { AcademyRow, Env } from './types'
 
 /** Valores de fábrica de lo que todavía se puede decidir (se cambian en wrangler.toml, sin tocar código). */
-export const DEFAULTS = { graceDays: 15, maxDevices: 1, offlineDays: 30, currency: 'UYU', price: 1800 }
+export const DEFAULTS = { graceDays: 7, maxDevices: 1, offlineDays: 30, currency: 'UYU', price: 1800 }
 
 export function config(env: Env) {
   const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d)
