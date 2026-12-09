@@ -296,6 +296,15 @@ describe('actualización de una base existente', () => {
     expect(d.lessons[0].categoryName).toBe('G1')
     expect(migrated.catalogList('vehicles').map((v) => v.name)).toEqual(['Auto', 'Moto'])
     expect(migrated.templatesList('reminder')).toHaveLength(1)
+    // la base ya tenía alumnos: es de Las Piedras y se queda con su nombre y su logo
+    expect(migrated.settingsGet()).toMatchObject({ academyName: 'Academia Las Piedras', academyLogo: 'builtin' })
+  })
+
+  it('una instalación nueva arranca sin nombre ni logo; el logo se valida al guardarlo', () => {
+    expect(repo.settingsGet()).toMatchObject({ academyName: '', academyLogo: '' })
+    expect(repo.settingsSet({ academyLogo: 'data:image/png;base64,iVBORw0KGgo=' }).academyLogo).toMatch(/^data:image\/png/)
+    expect(() => repo.settingsSet({ academyLogo: 'https://example.com/logo.png' })).toThrow(/PNG o JPG/)
+    expect(repo.settingsSet({ academyLogo: '' }).academyLogo).toBe('')
   })
 })
 

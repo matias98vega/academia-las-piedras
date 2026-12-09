@@ -88,6 +88,11 @@ const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string }[]> = 
   exam_instances: [{ table: 'appointments', column: 'exam_instance_id' }]
 }
 
+/** Logo de la academia: vacío, el que viene con la app, o una imagen PNG/JPG embebida (no muy pesada). */
+function validLogo(v: unknown): boolean {
+  return v === '' || v === 'builtin' || (typeof v === 'string' && v.length <= 700_000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v))
+}
+
 export class Repo {
   constructor(private s: Store) {}
 
@@ -114,6 +119,7 @@ export class Repo {
     this.s.transaction(() => {
       for (const [key, value] of Object.entries(patch)) {
         if (!(key in DEFAULT_SETTINGS) || value === undefined) continue
+        if (key === 'academyLogo' && !validLogo(value)) throw new Error('El logo tiene que ser una imagen PNG o JPG de hasta 500 KB.')
         this.s.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
           key,
           JSON.stringify(value)

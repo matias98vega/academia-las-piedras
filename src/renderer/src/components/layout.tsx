@@ -17,7 +17,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
 import { LicenseBanner } from '@/components/license'
 import { toast } from 'sonner'
-import logo from '@/assets/logo.png'
+import { AcademyLogo } from '@/components/academy-logo'
 import { TITLEBAR_HEIGHT } from '@shared/api'
 import { useSmoothWheel } from '@/lib/smooth-scroll'
 import { todoCount } from '@shared/todo'
@@ -322,11 +322,7 @@ export function Layout() {
           >
             {/* logo grande y centrado debajo del nombre (la barra de título); colapsada, chico */}
             <div className={cn('flex shrink-0 items-center justify-center transition-[height] duration-200 ease-linear', collapsed ? 'h-10' : 'h-24')}>
-              <img
-                src={logo}
-                alt=""
-                className={cn('shrink-0 rounded-full transition-[width,height] duration-200 ease-linear', collapsed ? 'size-8' : 'size-20')}
-              />
+              <AcademyLogo className={cn('transition-[width,height] duration-200 ease-linear', collapsed ? 'size-8' : 'size-20')} />
             </div>
             <div className="mb-1 h-px shrink-0 bg-border" />
             <NavItem to="/para-hacer" icon={ListTodoIcon} count={todo}>

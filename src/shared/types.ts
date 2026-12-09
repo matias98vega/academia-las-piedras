@@ -58,7 +58,13 @@ export interface TodoSectionSetting {
 }
 
 export interface Settings {
+  /** Nombre de la academia (la licencia lo trae al activarla). Vacío en una instalación nueva. */
   academyName: string
+  /**
+   * Logo de la academia: '' = sin logo (se ven sus iniciales), 'builtin' = el de Academia Las Piedras
+   * que viene con la app, o una imagen 'data:image/png;base64,…' elegida en Configuración.
+   */
+  academyLogo: string
   scoreMin: number
   scoreMax: number
   scoreStep: number
@@ -90,7 +96,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  academyName: 'Academia Las Piedras',
+  academyName: '',
+  academyLogo: '',
   scoreMin: 1,
   scoreMax: 10,
   scoreStep: 0.5,

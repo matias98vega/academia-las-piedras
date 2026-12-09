@@ -27,6 +27,10 @@ import type { ModuleId } from '@shared/types'
  */
 function ThemedToaster() {
   const { settings } = useApp()
+  // el nombre de la ventana (el que se ve en la barra de tareas) es el de la academia
+  React.useEffect(() => {
+    document.title = settings.academyName.trim() || 'Academia'
+  }, [settings.academyName])
   return (
     <Toaster
       position="bottom-right"

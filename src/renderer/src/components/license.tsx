@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/confirm'
-import logo from '@/assets/logo.png'
+import { AcademyLogo } from '@/components/academy-logo'
 
 const EMPTY: LicenseView = {
   state: 'disabled',
@@ -102,7 +102,7 @@ function FullScreen({ title, description, children }: { title: string; descripti
       <div className="flex flex-1 items-center justify-center p-6">
         <Card className="w-full max-w-md animate-enter">
           <CardHeader className="items-center text-center">
-            <img src={logo} alt="" className="mx-auto mb-2 h-14 w-auto" />
+            <AcademyLogo className="mx-auto mb-2 size-14" />
             <CardTitle>{title}</CardTitle>
             <CardDescription>{description}</CardDescription>
           </CardHeader>

@@ -285,6 +285,15 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     rows.forEach(([name, description, mode], i) =>
       db.run('INSERT INTO exam_instances (name, description, exam_mode, sort) VALUES (?, ?, ?, ?)', [name, description, mode, i])
     )
+  },
+  // v12: nombre y logo de la academia configurables. Antes venían fijos de Academia Las Piedras:
+  // una base que ya tiene alumnos es de ella, así que se le dejan guardados los suyos.
+  (db) => {
+    const students = Number(db.exec('SELECT COUNT(*) FROM students')[0]?.values[0]?.[0] ?? 0)
+    if (students > 0) {
+      db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('academyName', ?)`, [JSON.stringify('Academia Las Piedras')])
+      db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('academyLogo', ?)`, [JSON.stringify('builtin')])
+    }
   }
 ]
 
