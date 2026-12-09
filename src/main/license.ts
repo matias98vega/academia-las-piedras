@@ -22,14 +22,9 @@ interface LicenseFile {
   token: string | null
   lastCheck: string | null
   lastError: string | null
-  /** Desde cuándo tiene datos sin licencia (para el plazo de 30 días). */
-  unlicensedSince: string | null
   /** El momento más tardío en que se usó la app, para notar si después se atrasó el reloj. */
   lastSeen: string | null
 }
-
-/** Fecha de "sin licencia" que no deja plazo: la app se bloquea hasta activarla. */
-const NO_GRACE = '1970-01-01T00:00:00.000Z'
 
 /** Cada cuánto se guarda lastSeen (no hace falta escribir el archivo a cada rato). */
 const LAST_SEEN_STEP_MS = 60 * 60 * 1000
@@ -43,12 +38,6 @@ export interface LicenseManagerOptions {
   publicKey: string
   appVersion: string
   deviceName: string
-  hasData: () => boolean
-  /**
-   * Dónde se guarda también (en la base) desde cuándo está sin licencia: así borrar licencia.json
-   * no vuelve a dar el plazo de 30 días. El plazo se da una sola vez por base.
-   */
-  pendingStore?: { get(): string | null; set(value: string): void }
   onChange?: (view: LicenseView) => void
   fetchImpl?: typeof fetch
   now?: () => Date
@@ -82,19 +71,7 @@ export class LicenseManager {
   }
 
   view(): LicenseView {
-    const hasData = this.o.hasData()
     const payload = this.payload()
-    // arranca el plazo de 30 días la primera vez que se ve con datos y sin licencia
-    if (this.enabled && !payload && hasData) {
-      // la fecha más vieja entre el archivo y la base (borrar el archivo no reinicia el plazo)
-      const fromDb = this.o.pendingStore?.get() ?? null
-      const since = [this.data.unlicensedSince, fromDb].filter((v): v is string => Boolean(v)).sort()[0] ?? this.now().toISOString()
-      if (since !== this.data.unlicensedSince) {
-        this.data.unlicensedSince = since
-        this.save()
-      }
-      if (since !== fromDb) this.o.pendingStore?.set(since)
-    }
     // se anota hasta dónde llegó el reloj; si después aparece atrasado, se bloquea hasta verificar
     const now = this.now().getTime()
     const seen = this.data.lastSeen ? Date.parse(this.data.lastSeen) : 0
@@ -106,8 +83,6 @@ export class LicenseManager {
       enabled: this.enabled,
       payload,
       now: this.now(),
-      hasData,
-      unlicensedSince: this.data.unlicensedSince,
       lastSeen: this.data.lastSeen,
       lastCheck: this.data.lastCheck,
       lastError: this.data.lastError
@@ -143,10 +118,8 @@ export class LicenseManager {
     } catch (e) {
       if (e instanceof RevokedError) {
         // se liberó este equipo desde el panel (o se dio de baja la academia): queda sin licencia,
-        // con los datos intactos y el aviso para activarla de nuevo
+        // con los datos intactos, bloqueada hasta activarla de nuevo
         this.data.token = null
-        this.data.unlicensedSince = NO_GRACE
-        this.o.pendingStore?.set(NO_GRACE)
       }
       this.data.lastError = (e as Error).message
       this.data.lastCheck = this.now().toISOString()
@@ -160,10 +133,8 @@ export class LicenseManager {
     this.requireEnabled()
     const current = this.payload()
     if (current) await this.call('/v1/release', { academyId: current.academyId, deviceId: this.data.deviceId })
+    // liberada, esta computadora queda bloqueada hasta activarla de nuevo
     this.data.token = null
-    // liberada, esta computadora queda bloqueada hasta activarla de nuevo (no vuelve a tener el plazo)
-    this.data.unlicensedSince = NO_GRACE
-    this.o.pendingStore?.set(NO_GRACE)
     this.data.lastError = null
     this.save()
     return this.changed()
@@ -212,7 +183,6 @@ export class LicenseManager {
     this.data.lastSeen = this.now().toISOString()
     this.data.lastCheck = this.now().toISOString()
     this.data.lastError = null
-    this.data.unlicensedSince = null
     this.save()
   }
 
@@ -253,14 +223,13 @@ export class LicenseManager {
           token: d.token ?? null,
           lastCheck: d.lastCheck ?? null,
           lastError: d.lastError ?? null,
-          unlicensedSince: d.unlicensedSince ?? null,
           lastSeen: d.lastSeen ?? null
         }
       }
     } catch {
       /* primera vez, o archivo roto: se arma uno nuevo */
     }
-    const fresh: LicenseFile = { deviceId: crypto.randomUUID(), token: null, lastCheck: null, lastError: null, unlicensedSince: null, lastSeen: null }
+    const fresh: LicenseFile = { deviceId: crypto.randomUUID(), token: null, lastCheck: null, lastError: null, lastSeen: null }
     this.data = fresh
     this.save()
     return fresh

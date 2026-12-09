@@ -123,18 +123,6 @@ export class Repo {
     return this.settingsGet()
   }
 
-  /**
-   * Valores internos guardados en la tabla settings con una clave que empieza con "_" (no son
-   * parte de Settings ni se ven en Configuración). Los usa la licencia.
-   */
-  metaGet(key: `_${string}`): string | null {
-    return this.s.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])?.value ?? null
-  }
-
-  metaSet(key: `_${string}`, value: string): void {
-    this.s.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value])
-  }
-
   // ---------- listas configurables ----------
 
   catalogList(kind: CatalogKind, includeInactive = false): CatalogItem[] {

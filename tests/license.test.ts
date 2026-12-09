@@ -81,18 +81,13 @@ describe('qué muestra la app', () => {
     validUntil: '2027-01-09T12:00:00Z',
     graceDays: 7
   }
-  const input = { enabled: true, payload: null, now: new Date('2026-12-10T12:00:00Z'), hasData: false, unlicensedSince: null, lastCheck: null, lastError: null }
+  const input = { enabled: true, payload: null, now: new Date('2026-12-10T12:00:00Z'), lastCheck: null, lastError: null }
 
   it('apagadas: como antes, sin bloquear', () => {
     expect(computeLicenseView({ ...input, enabled: false })).toMatchObject({ state: 'disabled', blocked: false })
   })
-  it('instalación nueva sin datos: pide activar', () => {
+  it('sin licencia (con datos o sin): pide activar, sin plazo', () => {
     expect(computeLicenseView(input)).toMatchObject({ state: 'needs_activation', blocked: true })
-  })
-  it('con datos y sin licencia: 30 días para activarla y después se bloquea', () => {
-    const v = computeLicenseView({ ...input, hasData: true, unlicensedSince: '2026-12-01T12:00:00Z' })
-    expect(v).toMatchObject({ state: 'pending', pendingDaysLeft: 21, blocked: false })
-    expect(computeLicenseView({ ...input, hasData: true, unlicensedSince: '2026-01-01T00:00:00Z' })).toMatchObject({ pendingDaysLeft: 0, blocked: true })
   })
   it('al día y con gracia funciona; suspendida se bloquea', () => {
     expect(computeLicenseView({ ...input, payload })).toMatchObject({ state: 'active', blocked: false, offlineDaysLeft: 30 })
@@ -153,14 +148,13 @@ describe('servidor de licencias con la app', () => {
     const res = await server(new Request(`https://lic.test${route}`, { method, headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }))
     return { status: res.status, data: (await res.json()) as Record<string, any> }
   }
-  const app = (name: string, hasData = false) =>
+  const app = (name: string) =>
     new LicenseManager({
       file: path.join(dir, name, 'licencia.json'),
       serverUrl: 'https://lic.test',
       publicKey: pub,
       appVersion: '0.18.0',
       deviceName: name,
-      hasData: () => hasData,
       now: () => now,
       fetchImpl: ((url: string | URL | Request, init?: RequestInit) => server(new Request(String(url), init))) as typeof fetch
     })
@@ -211,12 +205,12 @@ describe('servidor de licencias con la app', () => {
 
   it('respeta el límite de computadoras y deja liberar una', async () => {
     const a = await newAcademy()
-    const first = app('pc1', true)
+    const first = app('pc1')
     await first.activate(a.code)
     await expect(app('pc2').activate(a.code)).rejects.toThrow(/ya tiene 1 computadora activada/)
     await first.release()
-    // liberada queda bloqueada (con sus datos) hasta activarla de nuevo: no vuelve a tener plazo
-    expect(first.view()).toMatchObject({ state: 'pending', pendingDaysLeft: 0, blocked: true })
+    // liberada queda bloqueada (con sus datos) hasta activarla de nuevo
+    expect(first.view()).toMatchObject({ state: 'needs_activation', blocked: true })
     expect((await app('pc2').activate(a.code)).state).toBe('active')
   })
 
@@ -267,16 +261,6 @@ describe('servidor de licencias con la app', () => {
     expect(pc.view()).toMatchObject({ state: 'suspended', blocked: true })
   })
 
-  it('borrar el archivo de licencia no vuelve a dar el plazo de 30 días', async () => {
-    let dbValue: string | null = null
-    const pendingStore = { get: () => dbValue, set: (v: string) => (dbValue = v) }
-    const make = () =>
-      new LicenseManager({ file: path.join(dir, 'pc', 'licencia.json'), serverUrl: 'https://lic.test', publicKey: pub, appVersion: '0.18.0', deviceName: 'pc', hasData: () => true, pendingStore, now: () => now })
-    expect(make().view().pendingDaysLeft).toBe(30)
-    now = new Date('2027-01-20T15:00:00Z')
-    fs.rmSync(path.join(dir, 'pc', 'licencia.json'))
-    expect(make().view()).toMatchObject({ state: 'pending', pendingDaysLeft: 0, blocked: true })
-  })
 
   it('sin internet guarda la última licencia; a los 30 días pide conectarse', async () => {
     const a = await newAcademy({ billing: 'free' })
@@ -287,7 +271,6 @@ describe('servidor de licencias con la app', () => {
       publicKey: pub,
       appVersion: '0.18.0',
       deviceName: 'pc',
-      hasData: () => true,
       now: () => now,
       fetchImpl: (async () => {
         throw new Error('sin red')
@@ -308,14 +291,13 @@ describe('servidor de licencias con la app', () => {
       publicKey: pub,
       appVersion: '0.18.0',
       deviceName: 'pc',
-      hasData: () => true,
       now: () => now,
       fetchImpl: ((url: string | URL | Request, init?: RequestInit) => server(new Request(String(url), init))) as typeof fetch
     })
     await pc.activate(a.code)
     await adminCall('DELETE', `/admin/academies/${a.id}/devices/${pc.deviceId}`)
     const v = await pc.refresh()
-    expect(v).toMatchObject({ state: 'pending', blocked: true })
+    expect(v).toMatchObject({ state: 'needs_activation', blocked: true })
     expect(v.lastError).toMatch(/se liberó/)
   })
 

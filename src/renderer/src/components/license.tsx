@@ -26,7 +26,6 @@ const EMPTY: LicenseView = {
   plan: null,
   paidUntil: null,
   graceUntil: null,
-  pendingDaysLeft: null,
   lastCheck: null,
   lastError: null
 }
@@ -115,10 +114,15 @@ function FullScreen({ title, description, children }: { title: string; descripti
 }
 
 /** Instalación nueva sin datos: hay que activarla para empezar. */
-export function ActivationScreen() {
+export function ActivationScreen({ view }: { view: LicenseView }) {
   return (
-    <FullScreen title="Activá la app" description="Ingresá el código de activación de tu academia. Se hace una sola vez en esta computadora y necesita internet.">
+    <FullScreen
+      title="Activá la app"
+      description="Ingresá el código de activación de tu academia. Se hace una sola vez en esta computadora y necesita internet. Si ya tenías datos, quedan como estaban."
+    >
       <ActivationForm autoFocus />
+      {view.lastError && <p className="text-center text-sm text-muted-foreground">{view.lastError}</p>}
+      <ExportBackupLink />
     </FullScreen>
   )
 }
@@ -204,20 +208,14 @@ export function LockScreen({ view }: { view: LicenseView }) {
       </FullScreen>
     )
   }
-  // sin activar y pasado el plazo
-  return (
-    <FullScreen title="Activá la licencia" description="Pasó el plazo para activar la licencia de la app. Ingresá el código de activación de tu academia para seguir usándola.">
-      <ActivationForm autoFocus />
-      <ExportBackupLink />
-    </FullScreen>
-  )
+  return <ActivationScreen view={view} />
 }
 
 /** Muestra la pantalla de activación o de bloqueo en vez de la app cuando hace falta. */
 export function LicenseGate({ children }: { children: React.ReactNode }) {
   const { view, loaded } = useLicense()
   if (!loaded) return null
-  if (view.state === 'needs_activation') return <ActivationScreen />
+  if (view.state === 'needs_activation') return <ActivationScreen view={view} />
   if (view.blocked) return <LockScreen view={view} />
   return <>{children}</>
 }
@@ -234,16 +232,7 @@ export function LicenseBanner({ onOpenSettings }: { onOpenSettings: () => void }
   let tone = 'warning'
   const days = (n: number) => (n === 1 ? '1 día' : `${n} días`)
 
-  if (view.state === 'pending') {
-    icon = <KeyRoundIcon />
-    tone = view.pendingDaysLeft !== null && view.pendingDaysLeft <= 7 ? 'warning' : 'muted'
-    text = `Activá la licencia de la app con el código de tu academia. Quedan ${days(view.pendingDaysLeft ?? 0)}; después la app se bloquea hasta activarla.`
-    action = (
-      <Button size="sm" variant="outline" onClick={onOpenSettings}>
-        Activar
-      </Button>
-    )
-  } else if (view.state === 'payment_issue') {
+  if (view.state === 'payment_issue') {
     tone = 'destructive'
     text = `No se pudo cobrar el abono. Pagalo${view.graceUntil ? ` antes del ${formatDate(view.graceUntil)}` : ''}; después la app se bloquea hasta que se pague.`
     action = (
@@ -284,8 +273,7 @@ const STATE_BADGE: Record<string, { label: string; variant: 'success' | 'warning
   active: { label: 'Al día', variant: 'success' },
   payment_issue: { label: 'Falló el cobro', variant: 'warning' },
   suspended: { label: 'Suspendida', variant: 'destructive' },
-  stale: { label: 'Sin renovar', variant: 'warning' },
-  pending: { label: 'Sin activar', variant: 'secondary' }
+  stale: { label: 'Sin renovar', variant: 'warning' }
 }
 
 function formatDateTime(iso: string | null): string {
@@ -322,7 +310,7 @@ export function LicenseSection() {
     )
   }
 
-  if (view.state === 'pending' || view.state === 'needs_activation') {
+  if (view.state === 'needs_activation') {
     return (
       <Card>
         <CardHeader>

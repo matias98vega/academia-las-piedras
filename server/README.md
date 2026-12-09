@@ -108,14 +108,14 @@ curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/j
 curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"
 ```
 
-## Academia Las Piedras, sin cortes
+## Academia Las Piedras: el código junto con la actualización
 
-La versión que trae las licencias ve que la app ya tiene datos y **no** la bloquea de entrada:
-muestra un aviso, "Activá la licencia", durante 30 días. Pasado ese plazo, se bloquea hasta
-activarla. Antes de publicar esa versión:
+No hay plazo para activarla: sin licencia la app pide el código al abrir, aunque ya tenga datos
+(los datos quedan como estaban y se pueden exportar desde esa pantalla). Por eso, **antes** de
+publicar la versión que trae las licencias:
 
 1. Dar de alta Las Piedras en el panel, con `"billing":"free"` o con el abono que corresponda.
-2. Pasarle el código a la coordinadora para que lo cargue en Configuración → Licencia.
+2. Pasarle el código a la coordinadora, para que lo cargue cuando la app se lo pida al actualizarse.
 
 ## Mercado Pago: a verificar antes de cobrar de verdad
 

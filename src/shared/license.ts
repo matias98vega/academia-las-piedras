@@ -40,10 +40,8 @@ export interface LicensePayload {
 export type LicenseState =
   /** Licencias apagadas en esta versión (sin servidor configurado o en modo desarrollo). */
   | 'disabled'
-  /** Instalación nueva sin datos: hay que activarla para empezar. */
+  /** Sin licencia (instalación nueva, o se liberó la computadora): hay que activarla para usarla. */
   | 'needs_activation'
-  /** Ya tenía datos de antes de las licencias (o se liberó el equipo): funciona, con un aviso para activarla. */
-  | 'pending'
   | 'active'
   | 'payment_issue'
   | 'suspended'
@@ -60,16 +58,12 @@ export interface LicenseView {
   plan: string | null
   paidUntil: string | null
   graceUntil: string | null
-  /** Para el estado 'pending': días que faltan del plazo para activarla (0 = ya pasó; sigue funcionando). */
-  pendingDaysLeft: number | null
   lastCheck: string | null
   lastError: string | null
   /** Días que le quedan a la licencia sin conectarse (para avisar antes de que se bloquee). */
   offlineDaysLeft: number | null
 }
 
-/** Días que tiene para activarla una instalación que ya tenía datos; después se bloquea. */
-export const PENDING_DAYS = 30
 /** Días de gracia si la licencia no los trae. */
 export const DEFAULT_GRACE_DAYS = 7
 /** Cuánto se tolera que el reloj vaya para atrás (cambio de hora, ajuste) antes de sospechar. */
@@ -143,10 +137,6 @@ export interface LicenseViewInput {
   /** Licencia ya verificada (firma y equipo), o null. */
   payload: LicensePayload | null
   now: Date
-  /** Si la base ya tiene alumnos (instalación de antes de las licencias, o restaurada). */
-  hasData: boolean
-  /** Desde cuándo está sin licencia teniendo datos (ISO). */
-  unlicensedSince: string | null
   /** El momento más tardío en que se usó la app (ISO), para notar si el reloj se atrasó. */
   lastSeen?: string | null
   lastCheck: string | null
@@ -161,7 +151,6 @@ export function computeLicenseView(i: LicenseViewInput): LicenseView {
     plan: null,
     paidUntil: null,
     graceUntil: null,
-    pendingDaysLeft: null,
     lastCheck: i.lastCheck,
     lastError: i.lastError,
     offlineDaysLeft: null
@@ -176,12 +165,8 @@ export function computeLicenseView(i: LicenseViewInput): LicenseView {
   const seen = Math.max(i.lastSeen ? Date.parse(i.lastSeen) : 0, p ? Date.parse(p.issuedAt) : 0)
   if (seen && now < seen - CLOCK_TOLERANCE_MS) return { ...info, state: 'clock', blocked: true }
 
-  if (!p) {
-    if (!i.hasData) return { ...base, state: 'needs_activation', blocked: true }
-    const since = i.unlicensedSince ? Date.parse(i.unlicensedSince) : now
-    const left = Math.max(0, PENDING_DAYS - Math.floor((now - since) / DAY))
-    return { ...base, state: 'pending', pendingDaysLeft: left, blocked: left === 0 }
-  }
+  // sin licencia no se usa, tenga datos o no (los datos se pueden exportar igual)
+  if (!p) return { ...base, state: 'needs_activation', blocked: true }
 
   const validUntil = Date.parse(p.validUntil)
   const offlineDaysLeft = Math.max(0, Math.ceil((validUntil - now) / DAY))

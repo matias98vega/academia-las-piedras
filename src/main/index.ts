@@ -106,8 +106,6 @@ app.whenReady().then(async () => {
     publicKey: LICENSE_PUBLIC_KEY,
     appVersion: app.getVersion(),
     deviceName: os.hostname(),
-    hasData: () => repo.studentsList({ status: 'all' }).length > 0,
-    pendingStore: { get: () => repo.metaGet('_licensePendingSince'), set: (v) => repo.metaSet('_licensePendingSince', v) },
     onChange: (view) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_LICENSE_EVENT, view)
     }
