@@ -1,0 +1,122 @@
+# Servidor de licencias
+
+Le da a cada academia su licencia y lleva el estado del abono (Mercado Pago, transferencia o sin
+cargo). Es un Worker de Cloudflare con una base D1 (SQLite). Con pocas academias entra en el plan
+gratuito.
+
+La app lo usa recién cuando se completa `src/main/license-config.ts`. Hasta entonces las licencias
+están apagadas y la app funciona igual que antes.
+
+## Cómo funciona
+
+- Cada academia tiene un **código de activación** (`ABCD-EFGH-JKMN`). La app lo canjea una vez por
+  computadora y recibe una **licencia firmada** (Ed25519) que dice qué academia es, el estado del
+  abono y hasta cuándo vale sin conectarse (30 días).
+- La app verifica la firma sin internet con la clave pública. Nadie puede editar la licencia, y
+  copiarla a otra computadora no sirve, porque dice para qué computadora es.
+- La app la renueva sola al abrirse y cada 12 horas.
+- **Estado del abono:** al día mientras `paid_until` sea hoy o después. Si vence, pasa a "falló el
+  cobro" durante `GRACE_DAYS` días y después a suspendida. Suspendida, la app **sigue funcionando
+  con todos sus datos**, pero no recibe actualizaciones.
+- **Mercado Pago:** cada cobro aprobado mueve `paid_until` un mes para adelante. Las academias que
+  pagan por transferencia (`billing: manual`) se ponen al día a mano desde el panel con `paidUntil`.
+
+Las reglas están en `src/rules.ts`; la licencia y lo que muestra la app, en `../src/shared/license.ts`.
+Los tests (`../tests/license.test.ts`) prueban el servidor y la app juntos, con una base de mentira y
+firmas reales: `npm test` desde la raíz.
+
+## Lo que falta decidir
+
+Ninguna de estas decisiones toca el código: todas se cambian en `wrangler.toml`.
+
+| Qué | Dónde | Valor de partida |
+| --- | --- | --- |
+| Computadoras por academia | `DEFAULT_MAX_DEVICES` (y por academia en el panel) | 2 |
+| Días de gracia si falla un cobro | `GRACE_DAYS` | 15 |
+| Monto del abono | `DEFAULT_PRICE` (y por academia en el panel) | 1800 |
+| Moneda | `CURRENCY` | UYU |
+
+- **Hosting:** está hecho para Cloudflare. En otro lugar habría que cambiar solo `src/index.ts`
+  (el `export default`) y la base.
+- **Repositorio:** la carpeta `server/` no depende del resto de la app, salvo
+  `src/shared/license.ts`. Para pasarla a un repositorio aparte, copiá esa carpeta y ese archivo.
+
+## Subirlo (una sola vez)
+
+Hace falta una cuenta gratuita de Cloudflare. Desde esta carpeta (`server/`):
+
+1. **Entrar:**
+   `npx wrangler login`
+2. **Crear la base** y copiar el `database_id` que muestra en `wrangler.toml`:
+   `npx wrangler d1 create licencias`
+3. **Crear las tablas:**
+   `npx wrangler d1 execute licencias --remote --file=schema.sql`
+4. **Generar las claves** (desde la raíz del proyecto):
+   `node scripts/licencia-claves.mjs`
+5. **Cargar los secretos** (cada comando pide el valor):
+   - `npx wrangler secret put LICENSE_PRIVATE_KEY`: la clave privada del paso 4.
+   - `npx wrangler secret put ADMIN_TOKEN`: una contraseña larga para el panel. Por ejemplo:
+     `node -e "console.log(crypto.randomUUID()+crypto.randomUUID())"`
+   - `npx wrangler secret put MP_ACCESS_TOKEN`: el access token de Mercado Pago. En Mercado Pago:
+     Tus integraciones → la aplicación → Credenciales. Empezá con el de prueba.
+   - `npx wrangler secret put MP_WEBHOOK_SECRET`: la clave secreta de las notificaciones (Tus
+     integraciones → Webhooks).
+6. **Subirlo:**
+   `npx wrangler deploy`
+   Muestra la dirección (`https://academia-licencias.<tu-cuenta>.workers.dev`). Ponela en
+   `PUBLIC_URL` de `wrangler.toml` y volvé a correr `npx wrangler deploy`.
+7. **Notificaciones de Mercado Pago:** en Tus integraciones → Webhooks, la URL es
+   `<PUBLIC_URL>/v1/mercadopago`, con los eventos de suscripciones (planes y pagos recurrentes).
+8. **En la app:** completar `src/main/license-config.ts` con la dirección y la clave pública, y
+   publicar una versión.
+
+## Panel (por ahora, con curl)
+
+Todas las llamadas llevan `-H "Authorization: Bearer $ADMIN_TOKEN"`.
+
+```sh
+S=https://academia-licencias.<tu-cuenta>.workers.dev
+A="Authorization: Bearer $ADMIN_TOKEN"
+
+# Alta de una academia: devuelve su código de activación
+curl -s -X POST $S/admin/academies -H "$A" -H 'content-type: application/json' \
+  -d '{"name":"Academia del Centro","email":"centro@example.com"}'
+# opcionales: "billing": "mercadopago" | "manual" | "free", "price": 1800,
+#             "maxDevices": 2, "trialDays": 30 (días antes del primer cobro)
+
+# Lista con estado y computadoras
+curl -s $S/admin/academies -H "$A"
+
+# Detalle con el historial
+curl -s $S/admin/academies/<id> -H "$A"
+
+# Poner al día un pago por transferencia, cambiar el plan, suspender o dar un código nuevo
+curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
+  -d '{"paidUntil":"2027-02-10"}'
+#   otros campos: name, email, plan, price, maxDevices, billing, suspended (true/false), newCode (true)
+
+# Liberar una computadora (por ejemplo, si se rompió la notebook)
+curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"
+```
+
+## Academia Las Piedras, sin cortes
+
+La versión que trae las licencias ve que la app ya tiene datos y **no** muestra la pantalla de
+activación. Muestra un aviso, "Activá la licencia", durante 30 días, y después sigue funcionando
+igual. Antes de publicar esa versión:
+
+1. Dar de alta Las Piedras en el panel, con `"billing":"free"` o con el abono que corresponda.
+2. Pasarle el código a la coordinadora para que lo cargue en Configuración → Licencia.
+
+## Mercado Pago: a verificar antes de cobrar de verdad
+
+`src/mercadopago.ts` se escribió sin acceso a la documentación oficial. Antes de usarlo con plata
+real, hay que confirmar con la documentación de mercadopago.com.uy/developers lo marcado como
+**VERIFICAR**:
+
+- los campos de `POST /preapproval` y si `UYU` es la moneda correcta;
+- el formato de las notificaciones y de la firma `x-signature`;
+- los campos de `/authorized_payments/{id}` que dicen si el cobro se aprobó.
+
+Después conviene hacer una prueba completa con las credenciales y las tarjetas de prueba de Mercado
+Pago: crear la suscripción, pagarla y ver que la academia quede al día.

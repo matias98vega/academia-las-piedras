@@ -42,6 +42,7 @@ Toda la interfaz, los textos y los mensajes están en **español rioplatense** (
 - **Avisos (toasts)**: sonner, que es lo que shadcn recomienda para los componentes Radix (el Toast de Radix está deprecado; el "Toast" nuevo de shadcn es para la variante Base UI). Con el movimiento de ese Toast (override en `index.css`: entra desde 150% con curva cubic-bezier(0.22, 1, 0.36, 1), los de atrás se achican 10% cada uno, al cerrarse caen). Se anima aunque Windows tenga "reducir movimiento" (sonner lo apagaba del todo).
 - Menús contextuales (clic derecho) en todos lados, date pickers de shadcn (el calendario grande de la agenda es propio y queda así), modo oscuro, botón "Copiar" opcional (oculto por defecto).
 - **Datos de prueba**: Configuración → Respaldos carga/borra 8 alumnos marcados con la nota interna "Alumno de prueba". Nunca pisan alumnos reales.
+- **Licencia por academia** (en preparación; **apagada** mientras `src/main/license-config.ts` esté vacío, y entonces la app funciona como siempre). Cada academia tiene un código de activación (`ABCD-EFGH-JKMN`); la app lo canjea una vez por computadora contra el servidor de licencias (`server/`, Cloudflare Worker + D1, ver `server/README.md`) y guarda una licencia firmada con Ed25519 en `licencia.json` (carpeta de datos, **no** en la base, para que no viaje en los respaldos), atada al id de la computadora. Reglas y formato en `src/shared/license.ts` (`computeLicenseView`); guardar, verificar y renovar (al abrir y cada 12 h) en `src/main/license.ts`; interfaz en `components/license.tsx` (`LicenseGate`: pantalla de activación solo en una instalación nueva sin datos; `LicenseBanner` arriba del panel; Configuración → Licencia). **Nunca bloquea el trabajo ni los datos**: con datos y sin licencia, aviso por 30 días y sigue igual; si falla el cobro, aviso; suspendida, solo se pausan las actualizaciones (`updatesAllowed`); sin conectarse 30 días, aviso. Cobro por Mercado Pago (suscripción) en `server/src/mercadopago.ts`, con lo que falta verificar contra la documentación marcado "VERIFICAR". Tests de punta a punta (servidor + app, firmas reales, D1 de mentira sobre sql.js) en `tests/license.test.ts`.
 
 ## Stack
 
@@ -81,7 +82,7 @@ tests/          vitest: repo.test.ts (base en memoria) y format.test.ts
 ```
 npm install
 npm run dev         # app en modo desarrollo
-npm run typecheck
+npm run typecheck   # app (main, renderer) y servidor de licencias
 npm test            # vitest
 npm run build
 ```

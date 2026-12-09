@@ -1,0 +1,348 @@
+// Servidor de licencias de la app (Cloudflare Worker + D1).
+//
+// Rutas que usa la app (sin usuario ni contraseña: la academia se identifica con su código al
+// activar y después con su id + el id de la computadora, que es un uuid al azar):
+//   POST /v1/activate   { code, deviceId, deviceName, appVersion } → { token }
+//   POST /v1/refresh    { academyId, deviceId, appVersion }        → { token }
+//   POST /v1/release    { academyId, deviceId }                    → { ok }
+//   POST /v1/checkout   { academyId, deviceId }                    → { url }  (Mercado Pago)
+// Mercado Pago:
+//   POST /v1/mercadopago   notificaciones (webhook)
+//   GET  /gracias          adonde vuelve la academia después de pagar
+// Panel (encabezado Authorization: Bearer <ADMIN_TOKEN>):
+//   GET    /admin/academies
+//   POST   /admin/academies            { name, email?, plan?, price?, maxDevices?, billing?, trialDays? }
+//   GET    /admin/academies/:id
+//   PATCH  /admin/academies/:id        { name?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode? }
+//   DELETE /admin/academies/:id/devices/:deviceId
+//
+// Los errores van con { error: "mensaje en español" } para que la app los muestre tal cual.
+
+import type { LicensePayload } from '../../src/shared/license'
+import { normalizeCode } from '../../src/shared/license'
+import { signLicense } from './sign'
+import { academyStatus, addDays, addMonths, config, isUuid, laterDate, newCode, safeEqual, todayUy } from './rules'
+import { createPreapproval, getAuthorizedPayment, getPreapproval, notificationTarget, verifyWebhookSignature, type MpFetch, type Preapproval } from './mercadopago'
+import type { AcademyRow, DeviceRow, Env } from './types'
+
+export interface Deps {
+  now: () => Date
+  /** Para hablar con Mercado Pago (en los tests se reemplaza). */
+  fetch: MpFetch
+}
+
+export default {
+  fetch(req: Request, env: Env): Promise<Response> {
+    return handle(req, env, { now: () => new Date(), fetch: (...a) => fetch(...a) })
+  }
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly extra: Record<string, unknown> = {}
+  ) {
+    super(message)
+  }
+}
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
+
+export async function handle(req: Request, env: Env, deps: Deps): Promise<Response> {
+  const url = new URL(req.url)
+  try {
+    const route = `${req.method} ${url.pathname.replace(/\/+$/, '') || '/'}`
+    if (route === 'POST /v1/activate') return json(await activate(env, deps, await body(req)))
+    if (route === 'POST /v1/refresh') return json(await refresh(env, deps, await body(req)))
+    if (route === 'POST /v1/release') return json(await release(env, deps, await body(req)))
+    if (route === 'POST /v1/checkout') return json(await checkout(env, deps, await body(req)))
+    if (route === 'POST /v1/mercadopago') return json(await mercadoPagoWebhook(req, url, env, deps))
+    if (route === 'GET /gracias') return thanksPage()
+    if (url.pathname.startsWith('/admin/')) {
+      requireAdmin(req, env)
+      return json(await admin(req, url, env, deps))
+    }
+    if (route === 'GET /') return json({ ok: true })
+    throw new HttpError(404, 'No existe.')
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status)
+    console.error(e)
+    return json({ error: 'Error del servidor de licencias. Probá de nuevo en un rato.' }, 500)
+  }
+}
+
+async function body(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const b = await req.json()
+    if (b && typeof b === 'object' && !Array.isArray(b)) return b as Record<string, unknown>
+  } catch {
+    /* cae abajo */
+  }
+  throw new HttpError(400, 'Pedido inválido.')
+}
+
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+// ---------------- Base ----------------
+
+const getAcademy = (env: Env, id: string) => env.DB.prepare('SELECT * FROM academies WHERE id = ?').bind(id).first<AcademyRow>()
+const getDevice = (env: Env, academyId: string, deviceId: string) =>
+  env.DB.prepare('SELECT * FROM devices WHERE academy_id = ? AND device_id = ?').bind(academyId, deviceId).first<DeviceRow>()
+
+function logEvent(env: Env, deps: Deps, academyId: string, kind: string, detail = '') {
+  return env.DB.prepare('INSERT INTO events (academy_id, kind, detail, at) VALUES (?, ?, ?, ?)').bind(academyId, kind, detail, deps.now().toISOString()).run()
+}
+
+// ---------------- Licencia ----------------
+
+async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Promise<{ token: string }> {
+  const cfg = config(env)
+  const now = deps.now()
+  const st = academyStatus(a, todayUy(now), cfg.graceDays)
+  const payload: LicensePayload = {
+    v: 1,
+    academyId: a.id,
+    academyName: a.name,
+    plan: a.plan,
+    status: st.status,
+    paidUntil: st.paidUntil,
+    graceUntil: st.graceUntil,
+    deviceId,
+    issuedAt: now.toISOString(),
+    validUntil: new Date(now.getTime() + cfg.offlineDays * 24 * 60 * 60 * 1000).toISOString()
+  }
+  return { token: await signLicense(payload, env.LICENSE_PRIVATE_KEY) }
+}
+
+async function activate(env: Env, deps: Deps, b: Record<string, unknown>) {
+  const code = normalizeCode(str(b.code))
+  const deviceId = b.deviceId
+  if (!code || !isUuid(deviceId)) throw new HttpError(400, 'El código no es válido. Revisalo: tiene 12 letras y números.')
+  const a = await env.DB.prepare('SELECT * FROM academies WHERE code = ?').bind(code).first<AcademyRow>()
+  if (!a) throw new HttpError(404, 'Ese código no corresponde a ninguna academia. Revisalo o pedí uno nuevo.')
+
+  const now = deps.now().toISOString()
+  const existing = await getDevice(env, a.id, deviceId)
+  if (existing) {
+    await env.DB.prepare('UPDATE devices SET last_seen = ?, app_version = ? WHERE academy_id = ? AND device_id = ?').bind(now, str(b.appVersion, 40), a.id, deviceId).run()
+  } else {
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM devices WHERE academy_id = ?').bind(a.id).first<{ n: number }>()
+    if ((count?.n ?? 0) >= a.max_devices) {
+      throw new HttpError(
+        409,
+        `Esta academia ya tiene ${a.max_devices === 1 ? '1 computadora activada' : `${a.max_devices} computadoras activadas`}. ` +
+          'Liberá una desde Configuración → Licencia en la otra computadora, o pedí que se libere.'
+      )
+    }
+    await env.DB.prepare('INSERT INTO devices (academy_id, device_id, device_name, app_version, activated_at, last_seen) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(a.id, deviceId, str(b.deviceName, 80), str(b.appVersion, 40), now, now)
+      .run()
+    await logEvent(env, deps, a.id, 'activate', `${str(b.deviceName, 80)} (${deviceId})`)
+  }
+  return issue(env, deps, a, deviceId)
+}
+
+/** Academia y computadora que piden algo; si se liberó o no existe, la app tiene que saberlo (revoked). */
+async function known(env: Env, b: Record<string, unknown>): Promise<{ a: AcademyRow; deviceId: string }> {
+  const academyId = b.academyId
+  const deviceId = b.deviceId
+  if (!isUuid(academyId) || !isUuid(deviceId)) throw new HttpError(400, 'Pedido inválido.')
+  const a = await getAcademy(env, academyId)
+  if (!a) throw new HttpError(403, 'La licencia de esta academia ya no existe. Pedí un código nuevo.', { revoked: true })
+  if (!(await getDevice(env, a.id, deviceId))) throw new HttpError(403, 'Esta computadora se liberó. Activala de nuevo con el código de la academia.', { revoked: true })
+  return { a, deviceId }
+}
+
+async function refresh(env: Env, deps: Deps, b: Record<string, unknown>) {
+  const { a, deviceId } = await known(env, b)
+  await env.DB.prepare('UPDATE devices SET last_seen = ?, app_version = ? WHERE academy_id = ? AND device_id = ?')
+    .bind(deps.now().toISOString(), str(b.appVersion, 40), a.id, deviceId)
+    .run()
+  return issue(env, deps, a, deviceId)
+}
+
+async function release(env: Env, deps: Deps, b: Record<string, unknown>) {
+  const { a, deviceId } = await known(env, b)
+  await env.DB.prepare('DELETE FROM devices WHERE academy_id = ? AND device_id = ?').bind(a.id, deviceId).run()
+  await logEvent(env, deps, a.id, 'release', deviceId)
+  return { ok: true }
+}
+
+// ---------------- Mercado Pago ----------------
+
+async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
+  const { a } = await known(env, b)
+  if (a.billing !== 'mercadopago') throw new HttpError(409, a.billing === 'free' ? 'Esta academia no paga abono.' : 'Esta academia paga por transferencia, no por Mercado Pago.')
+  if (!env.MP_ACCESS_TOKEN) throw new HttpError(503, 'El cobro por Mercado Pago todavía no está configurado.')
+
+  // si ya tiene una suscripción viva, se manda a esa (para cambiar la tarjeta o ver los pagos)
+  if (a.mp_preapproval_id && a.mp_status !== 'cancelled') {
+    const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id).catch(() => null)
+    if (pre?.init_point && pre.status !== 'cancelled') return { url: pre.init_point }
+  }
+  if (!a.email) throw new HttpError(409, 'Falta el email de la academia para crear la suscripción. Pedí que lo carguen.')
+  const cfg = config(env)
+  const pre = await createPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, {
+    academyId: a.id,
+    academyName: a.name,
+    email: a.email,
+    amount: a.price || cfg.price,
+    currency: cfg.currency,
+    backUrl: `${env.PUBLIC_URL ?? ''}/gracias`
+  })
+  await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, updated_at = ? WHERE id = ?')
+    .bind(pre.id, pre.status ?? 'pending', deps.now().toISOString(), a.id)
+    .run()
+  await logEvent(env, deps, a.id, 'mp_checkout', pre.id)
+  if (!pre.init_point) throw new HttpError(502, 'Mercado Pago no devolvió el link de pago.')
+  return { url: pre.init_point }
+}
+
+/** Aplica lo que dice Mercado Pago de una suscripción a su academia. */
+async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, approvedPaymentDate: string | null) {
+  const academyId = pre.external_reference
+  if (!academyId) return
+  const a = await getAcademy(env, academyId)
+  if (!a) return
+  let paidUntil = a.paid_until
+  // un cobro aprobado paga un mes desde ese día
+  if (approvedPaymentDate) paidUntil = laterDate(paidUntil, addMonths(approvedPaymentDate.slice(0, 10), 1))
+  // VERIFICAR: si next_payment_date se mueve al mes siguiente después de cada cobro aprobado
+  if (pre.status === 'authorized' && pre.next_payment_date && approvedPaymentDate) paidUntil = laterDate(paidUntil, pre.next_payment_date.slice(0, 10))
+  await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, paid_until = ?, updated_at = ? WHERE id = ?')
+    .bind(pre.id, pre.status, paidUntil, deps.now().toISOString(), a.id)
+    .run()
+  await logEvent(env, deps, a.id, approvedPaymentDate ? 'mp_payment' : 'mp_status', `${pre.status}${paidUntil ? ` · pago hasta ${paidUntil}` : ''}`)
+}
+
+async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) {
+  if (!env.MP_ACCESS_TOKEN || !env.MP_WEBHOOK_SECRET) throw new HttpError(503, 'Mercado Pago no está configurado.')
+  const b = await req.json().catch(() => ({}) as Record<string, unknown>)
+  const target = notificationTarget(url, b as Record<string, unknown>)
+  if (!target) return { ok: true } // nada que hacer
+  const valid = await verifyWebhookSignature({
+    signature: req.headers.get('x-signature'),
+    requestId: req.headers.get('x-request-id'),
+    dataId: target.dataId,
+    secret: env.MP_WEBHOOK_SECRET
+  })
+  if (!valid) throw new HttpError(401, 'Firma inválida.')
+
+  // no se confía en el cuerpo: se consulta el estado real a Mercado Pago
+  if (target.type === 'subscription_preapproval') {
+    const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, target.dataId)
+    await applyPreapproval(env, deps, pre, null)
+  } else if (target.type === 'subscription_authorized_payment') {
+    const pay = await getAuthorizedPayment(deps.fetch, env.MP_ACCESS_TOKEN, target.dataId)
+    const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, pay.preapproval_id)
+    const approved = pay.payment?.status === 'approved' || pay.status === 'processed'
+    await applyPreapproval(env, deps, pre, approved ? (pay.debit_date ?? deps.now().toISOString()) : null)
+  }
+  return { ok: true }
+}
+
+function thanksPage(): Response {
+  const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listo</title><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#171717">
+<main style="max-width:28rem;text-align:center;padding:2rem"><h1 style="font-size:1.4rem">¡Listo!</h1>
+<p style="color:#525252;line-height:1.5">Ya podés volver a la app. En unos minutos el abono aparece al día en Configuración → Licencia (o tocá “Verificar ahora”).</p></main></body></html>`
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+}
+
+// ---------------- Panel ----------------
+
+function requireAdmin(req: Request, env: Env) {
+  const got = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.ADMIN_TOKEN || !got || !safeEqual(got, env.ADMIN_TOKEN)) throw new HttpError(401, 'No autorizado.')
+}
+
+async function academyView(env: Env, deps: Deps, a: AcademyRow) {
+  const cfg = config(env)
+  const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
+  const devices = (await env.DB.prepare('SELECT * FROM devices WHERE academy_id = ? ORDER BY activated_at').bind(a.id).all<DeviceRow>()).results
+  return { ...a, suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, devices }
+}
+
+async function admin(req: Request, url: URL, env: Env, deps: Deps) {
+  const parts = url.pathname.split('/').filter(Boolean) // ['admin', 'academies', id?, 'devices'?, deviceId?]
+  if (parts[1] !== 'academies') throw new HttpError(404, 'No existe.')
+  const id = parts[2]
+  const now = deps.now().toISOString()
+  const cfg = config(env)
+
+  if (!id && req.method === 'GET') {
+    const rows = (await env.DB.prepare('SELECT * FROM academies ORDER BY name').all<AcademyRow>()).results
+    return { academies: await Promise.all(rows.map((a) => academyView(env, deps, a))) }
+  }
+
+  if (!id && req.method === 'POST') {
+    const b = await body(req)
+    const name = str(b.name, 120)
+    if (!name) throw new HttpError(400, 'Falta el nombre de la academia.')
+    const billing = b.billing === 'manual' || b.billing === 'free' ? b.billing : 'mercadopago'
+    const trialDays = typeof b.trialDays === 'number' && b.trialDays >= 0 ? Math.floor(b.trialDays) : 30
+    const academy = {
+      id: crypto.randomUUID(),
+      code: newCode(),
+      // primer período sin cobrar mientras configura el pago (trialDays, 30 por defecto)
+      paid_until: billing === 'free' ? null : addDays(todayUy(deps.now()), trialDays)
+    }
+    await env.DB.prepare(
+      'INSERT INTO academies (id, name, email, plan, code, max_devices, billing, price, paid_until, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+    )
+      .bind(
+        academy.id,
+        name,
+        str(b.email, 120),
+        str(b.plan, 60) || 'Abono mensual',
+        academy.code,
+        typeof b.maxDevices === 'number' && b.maxDevices >= 1 ? Math.floor(b.maxDevices) : cfg.maxDevices,
+        billing,
+        typeof b.price === 'number' && b.price >= 0 ? b.price : cfg.price,
+        academy.paid_until,
+        now,
+        now
+      )
+      .run()
+    await logEvent(env, deps, academy.id, 'create', name)
+    return { academy: await academyView(env, deps, (await getAcademy(env, academy.id))!) }
+  }
+
+  const a = id ? await getAcademy(env, id) : null
+  if (!a) throw new HttpError(404, 'No existe esa academia.')
+
+  if (parts.length === 3 && req.method === 'GET') {
+    const events = (await env.DB.prepare('SELECT kind, detail, at FROM events WHERE academy_id = ? ORDER BY id DESC LIMIT 100').bind(a.id).all()).results
+    return { academy: await academyView(env, deps, a), events }
+  }
+
+  if (parts.length === 3 && req.method === 'PATCH') {
+    const b = await body(req)
+    const next = { ...a }
+    if (typeof b.name === 'string' && str(b.name, 120)) next.name = str(b.name, 120)
+    if (typeof b.email === 'string') next.email = str(b.email, 120)
+    if (typeof b.plan === 'string' && str(b.plan, 60)) next.plan = str(b.plan, 60)
+    if (typeof b.price === 'number' && b.price >= 0) next.price = b.price
+    if (typeof b.maxDevices === 'number' && b.maxDevices >= 1) next.max_devices = Math.floor(b.maxDevices)
+    if (b.billing === 'mercadopago' || b.billing === 'manual' || b.billing === 'free') next.billing = b.billing
+    if (b.paidUntil === null || (typeof b.paidUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.paidUntil))) next.paid_until = b.paidUntil as string | null
+    if (typeof b.suspended === 'boolean') next.suspended = b.suspended ? 1 : 0
+    if (b.newCode === true) next.code = newCode()
+    await env.DB.prepare('UPDATE academies SET name = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, updated_at = ? WHERE id = ?')
+      .bind(next.name, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, now, a.id)
+      .run()
+    await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
+    return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
+  }
+
+  if (parts.length === 5 && parts[3] === 'devices' && req.method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM devices WHERE academy_id = ? AND device_id = ?').bind(a.id, parts[4]).run()
+    await logEvent(env, deps, a.id, 'release_admin', parts[4])
+    return { academy: await academyView(env, deps, a) }
+  }
+
+  throw new HttpError(404, 'No existe.')
+}
+

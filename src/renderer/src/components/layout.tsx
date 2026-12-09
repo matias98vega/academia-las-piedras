@@ -15,6 +15,7 @@ import { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Kbd } from '@/components/ui/kbd'
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
+import { LicenseBanner } from '@/components/license'
 import { toast } from 'sonner'
 import logo from '@/assets/logo.png'
 import { TITLEBAR_HEIGHT } from '@shared/api'
@@ -379,6 +380,7 @@ export function Layout() {
               <div ref={setCrumbSlot} className="peer flex min-w-0 items-center empty:hidden" />
               <span className="hidden pl-1 text-sm font-medium peer-empty:inline">{sectionTitle(location.pathname, modules.flatMap((m) => m.nav ?? []))}</span>
             </div>
+            <LicenseBanner onOpenSettings={() => navigate('/configuracion', { state: { section: 'license' } })} />
             <main ref={mainRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
               <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
                 <CrumbSlot.Provider value={crumbSlot}>

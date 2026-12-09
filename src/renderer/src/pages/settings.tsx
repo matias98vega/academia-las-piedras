@@ -19,6 +19,8 @@ import { PageHeader } from '@/components/layout'
 import { TodoSettings } from '@/components/todo-sections'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { ShortcutSettings } from '@/components/shortcut-settings'
+import { LicenseSection, useLicense } from '@/components/license'
+import { useLocation } from 'react-router-dom'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Field } from '@/components/field'
 import { NumberInput } from '@/components/inputs'
@@ -657,10 +659,19 @@ const CATALOG_HELP: Record<string, string> = {
 }
 
 export function SettingsPage() {
-  const [section, setSection] = React.useState('general')
+  const location = useLocation()
+  const [section, setSection] = React.useState<string>((location.state as { section?: string } | null)?.section ?? 'general')
+  // el aviso de la licencia abre directo esa sección (también si ya estaba en Configuración)
+  const askedSection = (location.state as { section?: string } | null)?.section
+  React.useEffect(() => {
+    if (askedSection) setSection(askedSection)
+  }, [askedSection, location.key])
   const modules = useModules()
   const moduleSections = modules.flatMap((m) => m.settings ?? [])
-  const SECTIONS = [...CORE_SECTIONS, ...moduleSections, ...END_SECTIONS]
+  // "Licencia" solo aparece si esta versión usa licencias
+  const license = useLicense()
+  const licenseSections = license.view.state === 'disabled' ? [] : [{ id: 'license', label: 'Licencia' }]
+  const SECTIONS = [...CORE_SECTIONS, ...moduleSections, ...END_SECTIONS, ...licenseSections]
   const active = SECTIONS.some((s) => s.id === section) ? section : 'general'
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
@@ -699,6 +710,7 @@ export function SettingsPage() {
           {active === 'shortcuts' && <ShortcutSettings />}
           {active === 'backup' && <BackupSection />}
           {active === 'updates' && <UpdatesSection />}
+          {active === 'license' && <LicenseSection />}
         </div>
       </div>
     </div>

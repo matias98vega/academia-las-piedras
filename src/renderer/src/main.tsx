@@ -6,6 +6,7 @@ import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon
 import './index.css'
 import { AppProvider, useApp } from '@/hooks/app-context'
 import { Layout } from '@/components/layout'
+import { LicenseGate } from '@/components/license'
 import { StudentsPage } from '@/pages/students'
 import { StudentPage } from '@/pages/student'
 import { LessonFormPage } from '@/pages/lesson-form'
@@ -63,6 +64,7 @@ function App() {
   if (!ready) return null
   return (
     <HashRouter>
+      <LicenseGate>
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<StudentsPage />} />
@@ -87,6 +89,7 @@ function App() {
           <Route path="ayuda" element={<HelpPage />} />
         </Route>
       </Routes>
+      </LicenseGate>
       <ThemedToaster />
     </HashRouter>
   )

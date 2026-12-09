@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC_DATA_RESET, IPC_INVOKE, IPC_TITLEBAR, IPC_UPDATER_EVENT } from '@shared/api'
+import { IPC_DATA_RESET, IPC_INVOKE, IPC_LICENSE_EVENT, IPC_TITLEBAR, IPC_UPDATER_EVENT } from '@shared/api'
 import type { UpdaterStatus } from '@shared/types'
+import type { LicenseView } from '@shared/license'
 
 const bridge = {
   invoke: (method: string, args: unknown[]) => ipcRenderer.invoke(IPC_INVOKE, method, args),
@@ -9,6 +10,11 @@ const bridge = {
     const fn = (_: unknown, s: UpdaterStatus) => cb(s)
     ipcRenderer.on(IPC_UPDATER_EVENT, fn)
     return () => ipcRenderer.removeListener(IPC_UPDATER_EVENT, fn)
+  },
+  onLicenseStatus: (cb: (v: LicenseView) => void) => {
+    const fn = (_: unknown, v: LicenseView) => cb(v)
+    ipcRenderer.on(IPC_LICENSE_EVENT, fn)
+    return () => ipcRenderer.removeListener(IPC_LICENSE_EVENT, fn)
   },
   onDataReset: (cb: () => void) => {
     const fn = () => cb()
