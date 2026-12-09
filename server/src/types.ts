@@ -46,6 +46,8 @@ export interface AcademyRow {
   id: string
   name: string
   email: string
+  phone: string
+  rut: string
   plan: string
   code: string
   max_devices: number

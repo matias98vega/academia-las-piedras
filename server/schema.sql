@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS academies (
   id TEXT PRIMARY KEY,                 -- uuid
   name TEXT NOT NULL,
   email TEXT NOT NULL DEFAULT '',      -- lo pide Mercado Pago para la suscripción
+  phone TEXT NOT NULL DEFAULT '',      -- celular de contacto (solo dígitos); sirve para notar si ya tuvo la prueba
+  rut TEXT NOT NULL DEFAULT '',        -- opcional (solo dígitos)
   plan TEXT NOT NULL DEFAULT 'Abono mensual',
   code TEXT NOT NULL UNIQUE,           -- código de activación, ABCD-EFGH-JKMN
   max_devices INTEGER NOT NULL,        -- computadoras que puede activar a la vez (1 por ahora: la base es local)

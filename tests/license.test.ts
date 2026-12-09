@@ -197,6 +197,26 @@ describe('servidor de licencias con la app', () => {
     expect(app('notebook').view().state).toBe('active')
   })
 
+  it('una prueba por academia: avisa si el celular, el RUT o el nombre ya existen', async () => {
+    await newAcademy({ phone: '099 123 456' })
+    // el mismo celular escrito de otra forma
+    const again = await adminCall('POST', '/admin/academies', { name: 'Otra Academia', phone: '+598 99123456' })
+    expect(again.status).toBe(409)
+    expect(again.data.error).toMatch(/Academia del Centro \(el mismo celular/)
+    expect(again.data.error).toMatch(/trialDays/)
+    // el mismo nombre con otras mayúsculas y tildes
+    expect((await adminCall('POST', '/admin/academies', { name: 'ACADÉMIA  del centro' })).status).toBe(409)
+    // sin prueba, o confirmando que es otra academia, se crea
+    const noTrial = await adminCall('POST', '/admin/academies', { name: 'Otra Academia', phone: '099123456', trialDays: 0 })
+    expect(noTrial.status).toBe(200)
+    expect(noTrial.data.academy.paid_until).toBe('2026-12-10')
+    expect((await adminCall('POST', '/admin/academies', { name: 'Academia del Centro', force: true })).status).toBe(200)
+    // el RUT es opcional; si se carga, también se compara
+    await adminCall('POST', '/admin/academies', { name: 'Academia Norte', rut: '21.234.567.0019', trialDays: 0 })
+    expect((await adminCall('POST', '/admin/academies', { name: 'Norte Conductores', rut: '212345670019' })).status).toBe(409)
+    expect((await adminCall('POST', '/admin/academies', { name: 'Academia Sur', phone: '098 765 432' })).status).toBe(200)
+  })
+
   it('un código equivocado da un mensaje claro', async () => {
     await newAcademy()
     await expect(app('pc').activate('ABCD-EFGH-JKMN')).rejects.toThrow(/no corresponde a ninguna academia/)

@@ -11,9 +11,10 @@
 //   GET  /gracias          adonde vuelve la academia después de pagar
 // Panel (encabezado Authorization: Bearer <ADMIN_TOKEN>):
 //   GET    /admin/academies
-//   POST   /admin/academies            { name, email?, plan?, price?, maxDevices?, billing?, trialDays? }
+//   POST   /admin/academies            { name, phone?, rut?, email?, plan?, price?, maxDevices?, billing?, trialDays?, force? }
+//                                        (si ya hay una con el mismo celular, RUT o nombre, responde 409: ¿ya tuvo la prueba?)
 //   GET    /admin/academies/:id
-//   PATCH  /admin/academies/:id        { name?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
+//   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
 //                                        registerPayment?: { months?, date?, note? } }  (pago por transferencia)
 //   DELETE /admin/academies/:id/devices/:deviceId
 //
@@ -85,6 +86,29 @@ async function body(req: Request): Promise<Record<string, unknown>> {
 }
 
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const digits = (v: unknown, max = 20) => str(v, 60).replace(/\D/g, '').slice(0, max)
+/** Celular para comparar: los últimos 8 dígitos (099 123 456, 59899123456 y 99123456 son el mismo). */
+const phoneKey = (phone: string) => (phone.length >= 8 ? phone.slice(-8) : phone)
+/** Nombre para comparar: sin mayúsculas, tildes ni espacios de más. */
+const nameKey = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/** Academias ya dadas de alta con el mismo celular, RUT o nombre (para no dar dos veces la prueba). */
+async function sameAcademy(env: Env, c: { name: string; phone: string; rut: string }): Promise<{ id: string; name: string; createdAt: string; match: string }[]> {
+  const rows = (await env.DB.prepare('SELECT id, name, phone, rut, created_at FROM academies').all<Pick<AcademyRow, 'id' | 'name' | 'phone' | 'rut' | 'created_at'>>()).results
+  const out: { id: string; name: string; createdAt: string; match: string }[] = []
+  for (const r of rows) {
+    const match =
+      c.phone && r.phone && phoneKey(c.phone) === phoneKey(r.phone)
+        ? 'el mismo celular'
+        : c.rut && r.rut && c.rut === r.rut
+          ? 'el mismo RUT'
+          : nameKey(c.name) === nameKey(r.name)
+            ? 'el mismo nombre'
+            : null
+    if (match) out.push({ id: r.id, name: r.name, createdAt: r.created_at.slice(0, 10), match })
+  }
+  return out
+}
 
 // ---------------- Base ----------------
 
@@ -307,6 +331,20 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     if (!name) throw new HttpError(400, 'Falta el nombre de la academia.')
     const billing = b.billing === 'manual' || b.billing === 'free' ? b.billing : 'mercadopago'
     const trialDays = typeof b.trialDays === 'number' && b.trialDays >= 0 ? Math.floor(b.trialDays) : 30
+    const phone = digits(b.phone)
+    const rut = digits(b.rut)
+    // una prueba por academia: si se parece a una que ya existe, se pregunta antes de darle otra
+    if (billing !== 'free' && trialDays > 0 && b.force !== true) {
+      const same = await sameAcademy(env, { name, phone, rut })
+      if (same.length) {
+        const list = same.map((s) => `${s.name} (${s.match}, alta el ${s.createdAt})`).join('; ')
+        throw new HttpError(
+          409,
+          `Ya hay una academia parecida: ${list}. Si ya tuvo la prueba, creala con "trialDays":0; si es otra academia, mandá "force":true.`,
+          { same }
+        )
+      }
+    }
     const academy = {
       id: crypto.randomUUID(),
       code: newCode(),
@@ -314,11 +352,13 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
       paid_until: billing === 'free' ? null : addDays(todayUy(deps.now()), trialDays)
     }
     await env.DB.prepare(
-      'INSERT INTO academies (id, name, email, plan, code, max_devices, billing, price, paid_until, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+      'INSERT INTO academies (id, name, phone, rut, email, plan, code, max_devices, billing, price, paid_until, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
     )
       .bind(
         academy.id,
         name,
+        phone,
+        rut,
         str(b.email, 120),
         str(b.plan, 60) || 'Abono mensual',
         academy.code,
@@ -347,6 +387,8 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     const next = { ...a }
     if (typeof b.name === 'string' && str(b.name, 120)) next.name = str(b.name, 120)
     if (typeof b.email === 'string') next.email = str(b.email, 120)
+    if (typeof b.phone === 'string') next.phone = digits(b.phone)
+    if (typeof b.rut === 'string') next.rut = digits(b.rut)
     if (typeof b.plan === 'string' && str(b.plan, 60)) next.plan = str(b.plan, 60)
     if (typeof b.price === 'number' && b.price >= 0) next.price = b.price
     if (typeof b.maxDevices === 'number' && b.maxDevices >= 1) next.max_devices = Math.floor(b.maxDevices)
@@ -355,8 +397,8 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     if (typeof b.suspended === 'boolean') next.suspended = b.suspended ? 1 : 0
     if (b.newCode === true) next.code = newCode()
     const pay = b.registerPayment as { months?: unknown; date?: unknown; note?: unknown } | undefined
-    await env.DB.prepare('UPDATE academies SET name = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, updated_at = ? WHERE id = ?')
-      .bind(next.name, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, now, a.id)
+    await env.DB.prepare('UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, updated_at = ? WHERE id = ?')
+      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, now, a.id)
       .run()
     await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
     if (pay && typeof pay === 'object') {

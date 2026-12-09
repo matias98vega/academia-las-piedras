@@ -83,11 +83,13 @@ Todas las llamadas llevan `-H "Authorization: Bearer $ADMIN_TOKEN"`.
 S=https://academia-licencias.<tu-cuenta>.workers.dev
 A="Authorization: Bearer $ADMIN_TOKEN"
 
-# Alta de una academia: devuelve su código de activación
+# Alta de una academia: devuelve su código de activación. Arranca con 30 días de prueba, sin tarjeta.
 curl -s -X POST $S/admin/academies -H "$A" -H 'content-type: application/json' \
-  -d '{"name":"Academia del Centro","email":"centro@example.com"}'
-# opcionales: "billing": "mercadopago" | "manual" | "free", "price": 1800,
-#             "maxDevices": 2, "trialDays": 30 (días antes del primer cobro)
+  -d '{"name":"Academia del Centro","phone":"099 123 456","email":"centro@example.com"}'
+# opcionales: "rut", "billing": "mercadopago" | "manual" | "free", "price": 1800,
+#             "maxDevices": 2, "trialDays": 30 (días de prueba antes del primer cobro)
+# Una prueba por academia: si ya hay una con el mismo celular, RUT o nombre, responde 409 y
+# dice cuál. Si ya tuvo la prueba, mandá "trialDays": 0; si es otra academia, "force": true.
 
 # Lista con estado y computadoras
 curl -s $S/admin/academies -H "$A"
