@@ -1,3 +1,4 @@
+import type { ModuleId } from '@shared/types'
 import * as React from 'react'
 import { LightbulbIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -24,6 +25,7 @@ import paraHacer from '@/assets/help/para-hacer.webp'
 import paraHacerConfig from '@/assets/help/para-hacer-config.webp'
 import permisos from '@/assets/help/permisos.webp'
 import pagos from '@/assets/help/pagos.webp'
+import contabilidad from '@/assets/help/contabilidad.webp'
 import plantillas from '@/assets/help/plantillas.webp'
 import estadisticas from '@/assets/help/estadisticas.webp'
 import modulos from '@/assets/help/modulos.webp'
@@ -121,7 +123,7 @@ interface HelpSection {
   id: string
   label: string
   /** Si depende de un módulo, se oculta cuando está apagado. */
-  module?: 'agenda' | 'permits' | 'payments' | 'sends' | 'stats'
+  module?: ModuleId
   body: React.ReactNode
 }
 
@@ -425,6 +427,30 @@ const SECTIONS: HelpSection[] = [
           </li>
         </Points>
         <Shot src={pagos} alt="La pantalla de pagos con los deudores" />
+      </Section>
+    )
+  },
+  {
+    id: 'contabilidad',
+    label: 'Contabilidad',
+    module: 'accounting',
+    body: (
+      <Section title="Contabilidad">
+        <Points>
+          <li>
+            <b>Registrar egreso</b>: cada gasto de la academia (combustible, sueldos, alquiler…), con su tipo, el detalle y la forma de pago.
+          </li>
+          <li>
+            <b>Registrar ingreso</b>: lo que entra y no es el pago de un alumno (trámites, venta de material…). Los pagos de los alumnos se suman solos como
+            “Cobros a alumnos”.
+          </li>
+          <li>Arriba se elige el mes o el año: ingresos, egresos y el resultado, un gráfico mes a mes y en qué se gastó.</li>
+          <li>Abajo están los movimientos; se editan o se borran con los botones o con clic derecho.</li>
+          <li>
+            Los tipos de egreso y de ingreso se cambian en <b>Configuración → Contabilidad</b>.
+          </li>
+        </Points>
+        <Shot src={contabilidad} alt="La pantalla de contabilidad con el resultado del mes" />
       </Section>
     )
   },

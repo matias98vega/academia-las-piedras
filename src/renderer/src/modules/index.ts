@@ -4,9 +4,10 @@ import type { AppModule } from './types'
 import { agendaModule } from './agenda'
 import { permitsModule } from './permits'
 import { paymentsModule } from './payments'
+import { accountingModule } from './accounting'
 
 /** Todos los módulos opcionales, en el orden en que aparecen en el menú. */
-export const MODULES: AppModule[] = [agendaModule, permitsModule, paymentsModule]
+export const MODULES: AppModule[] = [agendaModule, permitsModule, paymentsModule, accountingModule]
 
 /** Plantillas que existen sin importar los módulos. */
 const CORE_TEMPLATE_KINDS: TemplateKind[] = ['lesson']

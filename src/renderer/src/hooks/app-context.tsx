@@ -1,6 +1,6 @@
 import * as React from 'react'
-import type { CatalogItem, CatalogKind, Settings } from '@shared/types'
-import { DEFAULT_SETTINGS } from '@shared/types'
+import type { CatalogItem, Settings } from '@shared/types'
+import { CATALOG_KINDS, DEFAULT_SETTINGS } from '@shared/types'
 import { api } from '@/lib/api'
 
 interface Catalogs {
@@ -10,6 +10,8 @@ interface Catalogs {
   eval_items: CatalogItem[]
   vehicles: CatalogItem[]
   exam_instances: CatalogItem[]
+  expense_categories: CatalogItem[]
+  income_categories: CatalogItem[]
 }
 
 interface AppContextValue {
@@ -29,7 +31,7 @@ interface AppContextValue {
 
 const AppContext = React.createContext<AppContextValue | null>(null)
 
-const EMPTY: Catalogs = { categories: [], instructors: [], class_types: [], eval_items: [], vehicles: [], exam_instances: [] }
+const EMPTY: Catalogs = { categories: [], instructors: [], class_types: [], eval_items: [], vehicles: [], exam_instances: [], expense_categories: [], income_categories: [] }
 
 function applyTheme(mode: Settings['theme']) {
   const dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
@@ -44,9 +46,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = React.useState(false)
 
   const refreshCatalogs = React.useCallback(async () => {
-    const kinds: CatalogKind[] = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles', 'exam_instances']
-    const lists = await Promise.all(kinds.map((k) => api.catalogList(k, true)))
-    setCatalogs({ categories: lists[0], instructors: lists[1], class_types: lists[2], eval_items: lists[3], vehicles: lists[4], exam_instances: lists[5] })
+    const lists = await Promise.all(CATALOG_KINDS.map((k) => api.catalogList(k, true)))
+    setCatalogs(Object.fromEntries(CATALOG_KINDS.map((k, i) => [k, lists[i]])) as unknown as Catalogs)
   }, [])
 
   const load = React.useCallback(async () => {

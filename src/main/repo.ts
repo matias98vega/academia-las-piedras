@@ -3,6 +3,7 @@
 import type { ExamMode, InstructorAbsence, InstructorAbsenceInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
+import { lastTwelveMonths, STUDENT_PAYMENTS_LABEL, type AccountingEntry, type AccountingEntryInput, type AccountingReport, type CategoryTotal } from '@shared/accounting'
 import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
 import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel, absenceAt, absenceMessage, addDays, nextOpenDay, studentsWithoutNextClass } from '@shared/agenda'
@@ -85,7 +86,9 @@ const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string }[]> = 
   ],
   eval_items: [{ table: 'lesson_scores', column: 'item_id' }],
   vehicles: [{ table: 'appointments', column: 'vehicle_id' }],
-  exam_instances: [{ table: 'appointments', column: 'exam_instance_id' }]
+  exam_instances: [{ table: 'appointments', column: 'exam_instance_id' }],
+  expense_categories: [{ table: 'accounting_entries', column: 'category_id' }],
+  income_categories: [{ table: 'accounting_entries', column: 'category_id' }]
 }
 
 /** Logo de la academia: vacío, el que viene con la app, o una imagen PNG/JPG embebida (no muy pesada). */
@@ -1277,6 +1280,119 @@ export class Repo {
 
   paymentDelete(id: number): void {
     this.s.transaction(() => this.s.run('DELETE FROM payments WHERE id = ?', [id]))
+  }
+
+  // ---------- contabilidad ----------
+
+  private mapEntry(r: Row): AccountingEntry {
+    return {
+      id: Number(r.id),
+      kind: r.kind === 'income' ? 'income' : 'expense',
+      date: String(r.date),
+      amount: Number(r.amount),
+      categoryId: r.category_id === null ? null : Number(r.category_id),
+      categoryName: r.category_name === null || r.category_name === undefined ? 'Sin tipo' : String(r.category_name),
+      description: String(r.description ?? ''),
+      method: String(r.method ?? ''),
+      note: String(r.note ?? '')
+    }
+  }
+
+  /** Movimientos cargados (egresos y otros ingresos) entre dos fechas, del más nuevo al más viejo. */
+  accountingEntries(from: string, to: string): AccountingEntry[] {
+    return this.s
+      .all<Row>(
+        `SELECT e.*, CASE e.kind WHEN 'income' THEN ic.name ELSE ec.name END AS category_name
+         FROM accounting_entries e
+         LEFT JOIN income_categories ic ON e.kind = 'income' AND ic.id = e.category_id
+         LEFT JOIN expense_categories ec ON e.kind = 'expense' AND ec.id = e.category_id
+         WHERE e.date >= ? AND e.date <= ?
+         ORDER BY e.date DESC, e.id DESC`,
+        [from, to]
+      )
+      .map((r) => this.mapEntry(r))
+  }
+
+  accountingSave(e: AccountingEntryInput): AccountingEntry {
+    if (e.kind !== 'income' && e.kind !== 'expense') throw new Error('Movimiento desconocido.')
+    if (!(e.amount > 0)) throw new Error('El monto tiene que ser mayor a 0.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) throw new Error('Falta la fecha.')
+    const table = e.kind === 'income' ? 'income_categories' : 'expense_categories'
+    if (e.categoryId !== null && !this.s.get(`SELECT 1 FROM ${table} WHERE id = ?`, [e.categoryId])) throw new Error('Ese tipo ya no existe.')
+    const values = [e.kind, e.date, Math.round(e.amount * 100) / 100, e.categoryId, e.description.trim(), e.method, e.note.trim(), now()]
+    const id = this.s.transaction(() => {
+      if (e.id) {
+        if (!this.s.get('SELECT 1 FROM accounting_entries WHERE id = ?', [e.id])) throw new Error('Ese movimiento ya no existe.')
+        this.s.run('UPDATE accounting_entries SET kind = ?, date = ?, amount = ?, category_id = ?, description = ?, method = ?, note = ?, updated_at = ? WHERE id = ?', [...values, e.id])
+        return e.id
+      }
+      this.s.run('INSERT INTO accounting_entries (kind, date, amount, category_id, description, method, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)', [
+        ...values,
+        now()
+      ])
+      return this.s.lastId()
+    })
+    return this.accountingEntries(e.date, e.date).find((x) => x.id === id)!
+  }
+
+  accountingDelete(id: number): void {
+    this.s.transaction(() => this.s.run('DELETE FROM accounting_entries WHERE id = ?', [id]))
+  }
+
+  /**
+   * Ingresos, egresos y resultado entre dos fechas, por tipo, con los movimientos y los 12 meses
+   * que terminan en el mes de `to` (para el gráfico). Los pagos de alumnos cuentan como ingreso
+   * si el módulo Pagos está prendido.
+   */
+  accountingReport(from: string, to: string): AccountingReport {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Período inválido.')
+    const withPayments = this.settingsGet().modules.payments !== false
+    const entries = this.accountingEntries(from, to)
+    const studentPayments = withPayments ? Number(this.s.get<{ t: number }>('SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE date >= ? AND date <= ?', [from, to])?.t ?? 0) : 0
+    const byCategory = (kind: 'income' | 'expense'): CategoryTotal[] => {
+      const totals = new Map<string, number>()
+      for (const e of entries) if (e.kind === kind) totals.set(e.categoryName, (totals.get(e.categoryName) ?? 0) + e.amount)
+      return [...totals].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total)
+    }
+    const otherIncome = entries.filter((e) => e.kind === 'income').reduce((a, e) => a + e.amount, 0)
+    const expense = entries.filter((e) => e.kind === 'expense').reduce((a, e) => a + e.amount, 0)
+    const incomeByCategory = byCategory('income')
+    if (studentPayments > 0) incomeByCategory.push({ name: STUDENT_PAYMENTS_LABEL, total: studentPayments })
+    incomeByCategory.sort((a, b) => b.total - a.total)
+
+    // mes a mes (los 12 que terminan en el mes de `to`)
+    const months = lastTwelveMonths(to.slice(0, 7))
+    const first = `${months[0]}-01`
+    const last = `${months[11]}-31`
+    const perMonth = new Map(months.map((m) => [m, { income: 0, expense: 0 }]))
+    for (const r of this.s.all<Row>(`SELECT substr(date, 1, 7) AS m, kind, SUM(amount) AS t FROM accounting_entries WHERE date >= ? AND date <= ? GROUP BY m, kind`, [first, last])) {
+      const row = perMonth.get(String(r.m))
+      if (row) row[r.kind === 'income' ? 'income' : 'expense'] += Number(r.t)
+    }
+    if (withPayments) {
+      for (const r of this.s.all<Row>(`SELECT substr(date, 1, 7) AS m, SUM(amount) AS t FROM payments WHERE date >= ? AND date <= ? GROUP BY m`, [first, last])) {
+        const row = perMonth.get(String(r.m))
+        if (row) row.income += Number(r.t)
+      }
+    }
+    const round = (n: number) => Math.round(n * 100) / 100
+    const income = round(studentPayments + otherIncome)
+    return {
+      from,
+      to,
+      studentPayments: round(studentPayments),
+      otherIncome: round(otherIncome),
+      income,
+      expense: round(expense),
+      result: round(income - expense),
+      incomeByCategory: incomeByCategory.map((c) => ({ ...c, total: round(c.total) })),
+      expenseByCategory: byCategory('expense').map((c) => ({ ...c, total: round(c.total) })),
+      months: months.map((m) => {
+        const v = perMonth.get(m)!
+        return { month: m, income: round(v.income), expense: round(v.expense), result: round(v.income - v.expense) }
+      }),
+      entries
+    }
   }
 
   /** Alumnos que deben plata (saldo > 0), de mayor a menor. */

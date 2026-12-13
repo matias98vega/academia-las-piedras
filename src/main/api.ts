@@ -245,6 +245,15 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
     async paymentDelete(id) {
       repo.paymentDelete(id)
     },
+    async accountingReport(from, to) {
+      return repo.accountingReport(from, to)
+    },
+    async accountingSave(e) {
+      return repo.accountingSave(e)
+    },
+    async accountingDelete(id) {
+      repo.accountingDelete(id)
+    },
     async debts() {
       return repo.debts()
     },

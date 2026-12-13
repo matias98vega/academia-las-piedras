@@ -1,5 +1,6 @@
 import type { TodoList } from './todo'
 import type { LicenseView } from './license'
+import type { AccountingEntry, AccountingEntryInput, AccountingReport } from './accounting'
 import type {
   ExamMode,
   AppInfo,
@@ -121,6 +122,9 @@ export interface Api {
   paymentsList(ci: string): Promise<Payment[]>
   paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
   paymentDelete(id: number): Promise<void>
+  accountingReport(from: string, to: string): Promise<AccountingReport>
+  accountingSave(e: AccountingEntryInput): Promise<AccountingEntry>
+  accountingDelete(id: number): Promise<void>
   debts(): Promise<DebtRow[]>
 
   permitsList(ci: string): Promise<Permit[]>
@@ -230,6 +234,9 @@ export const API_METHODS: ApiMethod[] = [
   'paymentsList',
   'paymentSave',
   'paymentDelete',
+  'accountingReport',
+  'accountingSave',
+  'accountingDelete',
   'debts',
   'permitsList',
   'permitSave',
@@ -302,6 +309,7 @@ export const UNDOABLE_METHODS: ApiMethod[] = [
   'templateReset',
   'appointmentDelete',
   'paymentDelete',
+  'accountingDelete',
   'permitDelete',
   'pricePackageDelete',
   // no borran, pero cambian algo que conviene poder deshacer desde el aviso
