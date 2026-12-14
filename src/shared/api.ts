@@ -2,6 +2,8 @@ import type { TodoList } from './todo'
 import type { LicenseView } from './license'
 import type { AccountingEntry, AccountingEntryInput, AccountingReport } from './accounting'
 import type {
+  MethodKind,
+  PaymentInput,
   ExamMode,
   AppInfo,
   CatalogItem,
@@ -52,7 +54,10 @@ export interface Api {
   settingsSet(patch: Partial<Settings>): Promise<Settings>
 
   catalogList(kind: CatalogKind, includeInactive?: boolean): Promise<CatalogItem[]>
-  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode }): Promise<CatalogItem>
+  catalogSave(
+    kind: CatalogKind,
+    item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode; methodKind?: MethodKind }
+  ): Promise<CatalogItem>
   catalogReorder(kind: CatalogKind, ids: number[]): Promise<void>
   /** Si el registro ya se usó, se desactiva en lugar de borrarse. */
   catalogDelete(kind: CatalogKind, id: number): Promise<'deleted' | 'deactivated'>
@@ -120,9 +125,13 @@ export interface Api {
   overallSummary(): Promise<OverallSummary>
 
   paymentsList(ci: string): Promise<Payment[]>
-  paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
+  paymentSave(p: PaymentInput): Promise<void>
   paymentDelete(id: number): Promise<void>
   accountingReport(from: string, to: string): Promise<AccountingReport>
+  /** Informe para la contadora en PDF (mes "2026-11" o año "2026"); devuelve dónde se guardó, o null si se canceló. */
+  accountingPdf(unit: 'month' | 'year', period: string, logo: string | null): Promise<string | null>
+  /** El mismo informe en Excel. */
+  accountingXlsx(unit: 'month' | 'year', period: string): Promise<string | null>
   accountingSave(e: AccountingEntryInput): Promise<AccountingEntry>
   accountingDelete(id: number): Promise<void>
   debts(): Promise<DebtRow[]>
@@ -152,7 +161,7 @@ export interface Api {
   openDataFolder(): Promise<void>
   /** Ficha del alumno en PDF: pregunta dónde guardarla. Devuelve la ruta, o null si se canceló. */
   studentPdf(ci: string, categoryId: number | null, logo: string | null): Promise<string | null>
-  /** Abre un PDF que guardó la app (la ficha), con el programa de Windows. */
+  /** Abre un PDF o Excel que guardó la app (ficha, informe contable), con el programa de Windows. */
   openPdf(file: string): Promise<void>
 
   updaterStatus(): Promise<UpdaterStatus>
@@ -235,6 +244,8 @@ export const API_METHODS: ApiMethod[] = [
   'paymentSave',
   'paymentDelete',
   'accountingReport',
+  'accountingPdf',
+  'accountingXlsx',
   'accountingSave',
   'accountingDelete',
   'debts',

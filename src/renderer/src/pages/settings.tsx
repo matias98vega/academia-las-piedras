@@ -194,6 +194,12 @@ function GeneralSection() {
           <Field label="Clases contratadas por defecto" htmlFor="dc" hint="Valor inicial al crear un alumno">
             <NumberInput id="dc" value={String(form.defaultContractedClasses)} onValueChange={(v) => set('defaultContractedClasses', Number(v.slice(0, 3)) || 0)} />
           </Field>
+          <Field label="Nº de alumno" hint="Un número propio para cada alumno, como el de las planillas de papel. Va al registrarlo, en la lista y en la contabilidad.">
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={form.studentNumbers} onCheckedChange={(v) => set('studentNumbers', v)} />
+              {form.studentNumbers ? 'Se usa' : 'No se usa'}
+            </label>
+          </Field>
           <LogoField />
         </CardContent>
       </Card>

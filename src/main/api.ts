@@ -1,6 +1,9 @@
 // Implementación de la API que usa la interfaz (ver src/shared/api.ts).
 
 import { studentSheetFileName, studentSheetHtml } from '@shared/student-sheet'
+import { accountingSheetFileName, accountingSheetHtml, type AccountingSheet } from '@shared/accounting-sheet'
+import { accountingWorkbook, accountingXlsxFileName } from '@shared/accounting-xlsx'
+import { buildXlsx } from './xlsx'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, nativeTheme, shell } from 'electron'
@@ -49,6 +52,31 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 
 export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps): Api {
   const win = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+
+  /** Pregunta dónde guardar (en Documentos de entrada); null si se canceló. */
+  async function askSavePath(title: string, name: string, filter: { name: string; extensions: string[] }): Promise<string | null> {
+    const opts = { title, defaultPath: path.join(app.getPath('documents'), name), filters: [filter] }
+    const w = win()
+    const res = await (w ? dialog.showSaveDialog(w, opts) : dialog.showSaveDialog(opts))
+    return res.canceled || !res.filePath ? null : res.filePath
+  }
+
+  /** Datos del informe contable de un mes ("2026-11") o un año ("2026"). */
+  function accountingSheet(unit: 'month' | 'year', period: string, logo: string | null): AccountingSheet {
+    if (unit === 'month' ? !/^\d{4}-\d{2}$/.test(period) : !/^\d{4}$/.test(period)) throw new Error('Período inválido.')
+    const [from, to] = unit === 'month' ? [`${period}-01`, `${period}-31`] : [`${period}-01-01`, `${period}-12-31`]
+    const settings = repo.settingsGet()
+    return {
+      academy: settings.academyName,
+      logo: logo && /^data:image\/(png|jpeg);base64,/.test(logo) ? logo : null,
+      currency: settings.currency,
+      generatedOn: new Date().toLocaleDateString('sv-SE'),
+      unit,
+      period,
+      showNumbers: settings.studentNumbers,
+      report: repo.accountingReport(from, to)
+    }
+  }
 
   return {
     async appInfo() {
@@ -367,8 +395,22 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
       fs.writeFileSync(res.filePath, await htmlToPdf(studentSheetHtml(sheet)))
       return res.filePath
     },
+    async accountingPdf(unit, period, logo) {
+      const sheet = accountingSheet(unit, period, logo)
+      const file = await askSavePath('Guardar el informe en PDF', accountingSheetFileName(sheet), { name: 'PDF', extensions: ['pdf'] })
+      if (!file) return null
+      fs.writeFileSync(file, await htmlToPdf(accountingSheetHtml(sheet)))
+      return file
+    },
+    async accountingXlsx(unit, period) {
+      const sheet = accountingSheet(unit, period, null)
+      const file = await askSavePath('Guardar el informe en Excel', accountingXlsxFileName(sheet), { name: 'Excel', extensions: ['xlsx'] })
+      if (!file) return null
+      fs.writeFileSync(file, buildXlsx(accountingWorkbook(sheet)))
+      return file
+    },
     async openPdf(file) {
-      if (!/\.pdf$/i.test(file) || !fs.existsSync(file)) throw new Error('No se encontró el PDF.')
+      if (!/\.(pdf|xlsx)$/i.test(file) || !fs.existsSync(file)) throw new Error('No se encontró el archivo.')
       const err = await shell.openPath(file)
       if (err) throw new Error(err)
     },

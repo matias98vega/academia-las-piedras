@@ -10,6 +10,7 @@ import type { AppModule } from '../types'
 import { PaymentsPage } from './page'
 import { PaymentsSection } from './student-section'
 import { PackagesEditor } from './packages-editor'
+import { PaymentMethodsCard } from '@/components/method-select'
 
 function PaymentSettings() {
   const { settings, saveSettings } = useApp()
@@ -29,6 +30,7 @@ function PaymentSettings() {
           <PackagesEditor />
         </CardContent>
       </Card>
+      <PaymentMethodsCard />
       <Card>
         <CardHeader>
           <CardTitle>Moneda</CardTitle>

@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { ENTRY_KIND_LABELS, type AccountingEntry, type EntryKind } from '@shared/accounting'
-import { PAYMENT_METHODS } from '@shared/types'
 import { parseNumber, todayIso } from '@shared/format'
 import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
@@ -11,6 +10,7 @@ import { useSticky } from '@/hooks/use-sticky'
 import { Field } from '@/components/field'
 import { DatePicker } from '@/components/date-picker'
 import { NumberInput } from '@/components/inputs'
+import { MethodSelect, usePaymentMethods } from '@/components/method-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -22,34 +22,54 @@ export type EntryTarget = { kind: EntryKind; entry?: AccountingEntry }
 
 const NO_CATEGORY = 'none'
 
+const DESCRIPTIONS: Record<EntryKind, string> = {
+  expense: 'Un gasto de la academia: combustible, sueldos, alquiler…',
+  income: 'Un ingreso que no es el pago de un alumno (esos se cargan en Pagos).',
+  deposit: 'Plata que pasa de un medio a otro, por ejemplo el efectivo que se lleva al banco. No es ingreso ni egreso.',
+  withdrawal: 'Lo que se lleva un socio. No cuenta como egreso de la academia.'
+}
+
 export function EntryDialog({ target, onOpenChange, onSaved }: { target: EntryTarget | null; onOpenChange: (o: boolean) => void; onSaved?: () => void }) {
   const { settings, catalogs } = useApp()
+  const methods = usePaymentMethods()
   const shown = useSticky(target)
   const [kind, setKind] = React.useState<EntryKind>('expense')
   const [date, setDate] = React.useState(todayIso())
   const [amount, setAmount] = React.useState('')
   const [categoryId, setCategoryId] = React.useState(NO_CATEGORY)
   const [description, setDescription] = React.useState('')
-  const [method, setMethod] = React.useState(PAYMENT_METHODS[0])
+  const [method, setMethod] = React.useState('')
+  const [toMethod, setToMethod] = React.useState('')
+  const [invoice, setInvoice] = React.useState('')
   const [note, setNote] = React.useState('')
 
   React.useEffect(() => {
     if (!target) return
     const e = target.entry
-    setKind(e?.kind ?? target.kind)
+    const k = e?.kind ?? target.kind
+    setKind(k)
     setDate(e?.date ?? todayIso())
     setAmount(e ? String(e.amount).replace('.', ',') : '')
-    setCategoryId(e?.categoryId ? String(e.categoryId) : NO_CATEGORY)
+    const partners = catalogs.partners.filter((p) => p.active)
+    setCategoryId(e?.categoryId ? String(e.categoryId) : k === 'withdrawal' && partners.length === 1 ? String(partners[0].id) : NO_CATEGORY)
     setDescription(e?.description ?? '')
-    setMethod(e?.method || PAYMENT_METHODS[0])
+    // un depósito suele ser del efectivo al banco
+    const cash = methods.list.find((m) => m.methodKind === 'cash')?.name
+    setMethod(e?.method || (k === 'deposit' && cash ? cash : methods.first))
+    setToMethod(e?.toMethod || (k === 'deposit' ? (methods.list.find((m) => m.methodKind === 'transfer')?.name ?? '') : ''))
+    setInvoice(e?.invoice ?? '')
     setNote(e?.note ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target])
 
+  const isMove = kind === 'deposit' || kind === 'withdrawal'
   // los tipos activos de la lista que corresponde (y el del movimiento, aunque se haya desactivado)
-  const list = catalogs[kind === 'income' ? 'income_categories' : 'expense_categories'].filter((c) => c.active || String(c.id) === categoryId)
+  const listKind = kind === 'income' ? 'income_categories' : kind === 'withdrawal' ? 'partners' : 'expense_categories'
+  const list = catalogs[listKind].filter((c) => c.active || String(c.id) === categoryId)
   const value = parseNumber(amount)
   const editing = !!shown?.entry
   const label = ENTRY_KIND_LABELS[kind].singular.toLowerCase()
+  const ready = value > 0 && !!date && !!method && (kind !== 'deposit' || (!!toMethod && toMethod !== method)) && (kind !== 'withdrawal' || categoryId !== NO_CATEGORY)
 
   function changeKind(k: EntryKind) {
     setKind(k)
@@ -64,9 +84,11 @@ export function EntryDialog({ target, onOpenChange, onSaved }: { target: EntryTa
         kind,
         date,
         amount: value,
-        categoryId: categoryId === NO_CATEGORY ? null : Number(categoryId),
-        description,
+        categoryId: kind === 'deposit' || categoryId === NO_CATEGORY ? null : Number(categoryId),
+        description: isMove ? '' : description,
         method,
+        toMethod: kind === 'deposit' ? toMethod : '',
+        invoice: isMove ? '' : invoice,
         note
       })
       toast.success(editing ? 'Movimiento actualizado' : `${ENTRY_KIND_LABELS[kind].singular} de ${formatMoney(value, settings.currency)} registrado`)
@@ -81,13 +103,11 @@ export function EntryDialog({ target, onOpenChange, onSaved }: { target: EntryTa
     <Dialog open={!!target} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{editing ? `Editar ${label}` : `Registrar ${label}`}</DialogTitle>
-          <DialogDescription>
-            {kind === 'expense' ? 'Un gasto de la academia: combustible, sueldos, alquiler…' : 'Un ingreso que no es el pago de un alumno (esos se cargan en Pagos).'}
-          </DialogDescription>
+          <DialogTitle>{editing ? `Editar ${label}` : kind === 'withdrawal' ? 'Registrar retiro de un socio' : `Registrar ${label}`}</DialogTitle>
+          <DialogDescription>{DESCRIPTIONS[kind]}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-4">
-          {editing && (
+          {editing && !isMove && (
             <Field label="Movimiento" className="col-span-2">
               <ToggleGroup type="single" variant="outline" className="grid w-full grid-cols-2" value={kind} onValueChange={(v) => v && changeKind(v as EntryKind)}>
                 <ToggleGroupItem value="expense" className={TOGGLE_ON_PRIMARY}>
@@ -105,52 +125,67 @@ export function EntryDialog({ target, onOpenChange, onSaved }: { target: EntryTa
           <Field label="Fecha">
             <DatePicker value={date} onChange={setDate} />
           </Field>
-          <Field label="Tipo" className="col-span-2">
-            <Select value={categoryId} onValueChange={setCategoryId}>
-              <SelectTrigger className={cn(categoryId === NO_CATEGORY && 'text-muted-foreground')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_CATEGORY}>Sin tipo</SelectItem>
-                {list.map((c) => (
-                  <SelectItem key={c.id} value={String(c.id)}>
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Detalle" htmlFor="acc-desc" className="col-span-2">
-            <Input
-              id="acc-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value.slice(0, 200))}
-              placeholder={kind === 'expense' ? 'Ej.: nafta del auto 2, factura 1234' : 'Ej.: venta de manual'}
-            />
-          </Field>
-          <Field label="Forma de pago">
-            <Select value={method} onValueChange={setMethod}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PAYMENT_METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Nota (opcional)" htmlFor="acc-note">
-            <Input id="acc-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} />
+          {kind === 'deposit' ? (
+            <>
+              <Field label="Sale de">
+                <MethodSelect value={method} onChange={setMethod} />
+              </Field>
+              <Field label="Va a">
+                <MethodSelect value={toMethod} onChange={setToMethod} exclude={method} />
+              </Field>
+            </>
+          ) : (
+            <>
+              {kind === 'withdrawal' && !list.length ? (
+                <p className="col-span-2 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+                  Primero agregá los socios en Configuración → Contabilidad.
+                </p>
+              ) : (
+                <Field label={kind === 'withdrawal' ? 'Socio' : 'Tipo'} className="col-span-2">
+                  <Select value={kind === 'withdrawal' && categoryId === NO_CATEGORY ? '' : categoryId} onValueChange={setCategoryId}>
+                    <SelectTrigger className={cn(categoryId === NO_CATEGORY && 'text-muted-foreground')}>
+                      <SelectValue placeholder="Elegí…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {kind !== 'withdrawal' && <SelectItem value={NO_CATEGORY}>Sin tipo</SelectItem>}
+                      {list.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {!isMove && (
+                <Field label="Detalle" htmlFor="acc-desc" className="col-span-2">
+                  <Input
+                    id="acc-desc"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value.slice(0, 200))}
+                    placeholder={kind === 'expense' ? 'Ej.: nafta del auto 2' : 'Ej.: venta de manual'}
+                  />
+                </Field>
+              )}
+              <Field label="Medio de pago">
+                <MethodSelect value={method} onChange={setMethod} />
+              </Field>
+              {!isMove && (
+                <Field label="Nº de factura (opcional)" htmlFor="acc-invoice">
+                  <Input id="acc-invoice" value={invoice} onChange={(e) => setInvoice(e.target.value.slice(0, 30))} />
+                </Field>
+              )}
+            </>
+          )}
+          <Field label="Nota (opcional)" htmlFor="acc-note" className={cn(kind !== 'withdrawal' && 'col-span-2')}>
+            <Input id="acc-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder={kind === 'expense' ? 'Ej.: pago 3 meses, cuota 1/5' : undefined} />
           </Field>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={save} disabled={!(value > 0) || !date}>
+          <Button onClick={save} disabled={!ready}>
             Guardar
           </Button>
         </DialogFooter>

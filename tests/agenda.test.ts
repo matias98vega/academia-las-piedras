@@ -4,6 +4,7 @@ import type { Appointment, StudentSummary } from '../src/shared/types'
 
 const student = (ci: string, over: Partial<StudentSummary> = {}): StudentSummary => ({
   ci,
+  fileNumber: '',
   firstName: 'Ana',
   lastName: ci,
   categoryId: 1,

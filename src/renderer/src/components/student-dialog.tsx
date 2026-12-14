@@ -11,6 +11,7 @@ import { DatePicker } from '@/components/date-picker'
 import { ContractFields, contractPrice, type ContractValue } from '@/modules/payments/contract-fields'
 import { useModuleEnabled } from '@/modules/enabled'
 import { Textarea } from '@/components/ui/textarea'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -27,6 +28,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   const { catalogs, settings } = useApp()
   const editing = !!student
   const [ci, setCi] = React.useState('')
+  const [fileNumber, setFileNumber] = React.useState('')
   const [firstName, setFirstName] = React.useState('')
   const [lastName, setLastName] = React.useState('')
   const [categoryId, setCategoryId] = React.useState<string>('')
@@ -44,6 +46,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
   React.useEffect(() => {
     if (!open) return
     setCi(student ? formatCi(student.ci) : '')
+    setFileNumber(student?.fileNumber ?? '')
     setFirstName(student?.firstName ?? '')
     setLastName(student?.lastName ?? '')
     setCategoryId(student?.categoryId ? String(student.categoryId) : String(catalogs.categories.find((c) => c.active)?.id ?? ''))
@@ -55,6 +58,16 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
     setCertDate('')
     setTouched({})
   }, [open, student, catalogs.categories, settings.defaultContractedClasses])
+
+  // de ayuda: el que sigue al más alto que ya se usó
+  const [nextNumber, setNextNumber] = React.useState('')
+  React.useEffect(() => {
+    if (!open || !settings.studentNumbers || editing) return setNextNumber('')
+    void api.studentsList({ status: 'all' }).then((list) => {
+      const max = Math.max(0, ...list.map((x) => (/^\d+$/.test(x.fileNumber) ? Number(x.fileNumber) : 0)))
+      setNextNumber(max ? String(max + 1) : '')
+    })
+  }, [open, editing, settings.studentNumbers])
 
   const ciError = validateCi(ci)
   const phoneError = validatePhone(phone, settings.countryCode)
@@ -74,6 +87,7 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
       const saved = await api.studentSave(
         {
           ci,
+          fileNumber: settings.studentNumbers ? fileNumber : undefined,
           firstName,
           lastName,
           categoryId: categoryId === '' ? null : Number(categoryId),
@@ -107,9 +121,20 @@ export function StudentDialog({ open, onOpenChange, student, onSaved }: Props) {
             <DialogDescription>La cédula identifica al alumno y sirve para buscarlo.</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Cédula" htmlFor="ci" error={touched.ci ? ciError : undefined} hint="Con o sin puntos y guion">
-              <CiInput id="ci" autoFocus value={ci} onValueChange={setCi} onBlur={() => touch('ci')} placeholder="1.234.567-8" aria-invalid={!!(touched.ci && ciError)} />
-            </Field>
+            {settings.studentNumbers ? (
+              <div className="grid grid-cols-[5.5rem_1fr] gap-3">
+                <Field label="Nº" htmlFor="fnum" hint="Opcional">
+                  <Input id="fnum" value={fileNumber} onChange={(e) => setFileNumber(e.target.value.slice(0, 20))} placeholder={nextNumber} />
+                </Field>
+                <Field label="Cédula" htmlFor="ci" error={touched.ci ? ciError : undefined} hint="Con o sin puntos y guion">
+                  <CiInput id="ci" autoFocus value={ci} onValueChange={setCi} onBlur={() => touch('ci')} placeholder="1.234.567-8" aria-invalid={!!(touched.ci && ciError)} />
+                </Field>
+              </div>
+            ) : (
+              <Field label="Cédula" htmlFor="ci" error={touched.ci ? ciError : undefined} hint="Con o sin puntos y guion">
+                <CiInput id="ci" autoFocus value={ci} onValueChange={setCi} onBlur={() => touch('ci')} placeholder="1.234.567-8" aria-invalid={!!(touched.ci && ciError)} />
+              </Field>
+            )}
             {editing ? (
               <Field label="Estado" hint={active ? 'Aparece en la lista principal' : 'Queda archivado'}>
                 <div className="flex h-9 items-center gap-3">

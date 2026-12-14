@@ -9,6 +9,11 @@ import { Repo } from '../src/main/repo'
 import { nextExamMode, todoSectionsOrder } from '../src/shared/types'
 import { absenceHours, absenceWhen, seriesDayLabel, weeklyDates } from '../src/shared/agenda'
 import { itemAverage, studentSheetFileName, studentSheetHtml } from '../src/shared/student-sheet'
+import { totalsByMethod } from '../src/shared/accounting'
+import { accountingSheetFileName, accountingSheetHtml } from '../src/shared/accounting-sheet'
+import { accountingWorkbook } from '../src/shared/accounting-xlsx'
+import { buildXlsx } from '../src/main/xlsx'
+import { strFromU8, unzipSync } from 'fflate'
 
 const require = createRequire(import.meta.url)
 const wasm = require.resolve('sql.js/dist/sql-wasm.wasm')
@@ -652,5 +657,118 @@ describe('contabilidad', () => {
     expect(repo.catalogDelete('income_categories', incomeId)).toBe('deactivated')
     repo.accountingDelete(e.id)
     expect(repo.accountingReport('2026-12-01', '2026-12-31').entries).toHaveLength(0)
+  })
+})
+
+describe('lo que pide la contadora', () => {
+  const methodId = (name: string) => repo.catalogList('payment_methods', true).find((m) => m.name === name)!.id
+
+  it('una base vieja pasa los medios usados a la lista, la categoría a los pagos y prende el Nº', async () => {
+    const SQL = await initSqlJs({ locateFile: () => wasm })
+    const db = new SQL.Database()
+    for (let i = 0; i < 13; i++) MIGRATIONS[i](db)
+    db.run('PRAGMA user_version = 13')
+    db.run("INSERT INTO students (ci, first_name, last_name, category_id, created_at, updated_at) VALUES ('45123370','Lucía','F',3,'x','x')")
+    db.run("INSERT INTO payments (student_ci, date, amount, method, note, created_at) VALUES ('45123370','2026-11-02',1000,'BBVA','','x')")
+    db.run("INSERT INTO accounting_entries (kind, date, amount, method, created_at, updated_at) VALUES ('expense','2026-11-03',500,'Efectivo','x','x')")
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'acad-v13-')), 'datos.db')
+    fs.writeFileSync(f, Buffer.from(db.export()))
+    const migrated = new Repo(await Store.open(f, wasm))
+    expect(migrated.catalogList('payment_methods').map((m) => [m.name, m.methodKind])).toEqual([
+      ['Efectivo', 'cash'],
+      ['Transferencia', 'transfer'],
+      ['Tarjeta', 'debit'],
+      ['Otro', 'other'],
+      ['BBVA', 'other']
+    ])
+    expect(migrated.paymentsList('45123370')[0]).toMatchObject({ categoryName: 'G1', voucher: '', invoice: '' })
+    expect(migrated.accountingReport('2026-11-01', '2026-11-30')).toMatchObject({ expense: 500, studentPayments: 1000 })
+    expect(migrated.settingsGet().studentNumbers).toBe(true)
+    expect(repo.settingsGet().studentNumbers).toBe(false)
+  })
+
+  it('Nº de alumno: opcional, único, se busca y se conserva al editar sin mandarlo', () => {
+    repo.studentSave({ ci: '45123370', fileNumber: ' 64 ', firstName: 'Valentina', lastName: 'Castro', categoryId: 1, phone: '', email: '', notes: '', active: true })
+    repo.studentSave({ ci: '39876509', firstName: 'Sofía', lastName: 'R', categoryId: 1, phone: '', email: '', notes: '', active: true })
+    expect(repo.studentGet('45123370')!.student.fileNumber).toBe('64')
+    expect(repo.studentGet('39876509')!.student.fileNumber).toBe('')
+    expect(repo.studentsList({ search: '64' }).map((s) => s.lastName)).toEqual(['Castro'])
+    expect(() => repo.studentSave({ ci: '39876509', fileNumber: '64', firstName: 'Sofía', lastName: 'R', categoryId: 1, phone: '', email: '', notes: '', active: true }, '39876509')).toThrow(
+      /ya es de Valentina Castro/
+    )
+    repo.studentSave({ ci: '45123370', firstName: 'Valentina', lastName: 'Castro', categoryId: 1, phone: '', email: '', notes: 'x', active: true }, '45123370')
+    expect(repo.studentGet('45123370')!.student.fileNumber).toBe('64')
+  })
+
+  it('pagos con curso, comprobante y factura; el curso sale solo si tiene uno', () => {
+    repo.studentSave({ ci: '45123370', firstName: 'Ana', lastName: 'F', categoryId: 1, phone: '', email: '', notes: '', active: true, initialClasses: 10 })
+    repo.paymentSave({ studentCi: '45123370', date: '2026-12-03', amount: 3000, method: 'Tarjeta', note: '', voucher: ' 37 ', invoice: 'A-120' })
+    repo.packageAdd('45123370', 3, 5, '')
+    repo.paymentSave({ studentCi: '45123370', date: '2026-12-04', amount: 1000, method: 'Efectivo', note: '', categoryId: 3 })
+    const [moto, auto] = repo.paymentsList('45123370')
+    expect(auto).toMatchObject({ categoryName: 'A', voucher: '37', invoice: 'A-120' })
+    expect(moto).toMatchObject({ categoryName: 'G1' })
+    // al editar sin mandar la categoría, se conserva
+    repo.paymentSave({ id: moto.id, studentCi: '45123370', date: '2026-12-04', amount: 1200, method: 'Efectivo', note: '' })
+    expect(repo.paymentsList('45123370')[0]).toMatchObject({ amount: 1200, categoryName: 'G1' })
+  })
+
+  it('depósitos y retiros no cambian el resultado; los totales por medio cierran', () => {
+    repo.settingsSet({ studentNumbers: true })
+    repo.studentSave({ ci: '45123370', fileNumber: '71', firstName: 'Ana', lastName: 'F', categoryId: 1, phone: '', email: '', notes: '', active: true })
+    repo.packageAdd('45123370', 1, 10, '', 10200, 'Paquete 10 clases')
+    repo.catalogSave('payment_methods', { name: 'BBVA', methodKind: 'transfer' })
+    const enzo = repo.catalogSave('partners', { name: 'Enzo' })
+    repo.paymentSave({ studentCi: '45123370', date: '2026-11-05', amount: 6000, method: 'Efectivo', note: '' })
+    repo.paymentSave({ studentCi: '45123370', date: '2026-11-06', amount: 4200, method: 'BBVA', note: '' })
+    repo.accountingSave({ kind: 'expense', date: '2026-11-07', amount: 1000, categoryId: null, description: 'UTE', method: 'Efectivo', invoice: 'F-1', note: '' })
+    repo.accountingSave({ kind: 'deposit', date: '2026-11-08', amount: 3000, categoryId: null, description: '', method: 'Efectivo', toMethod: 'BBVA', note: '' })
+    repo.accountingSave({ kind: 'withdrawal', date: '2026-11-09', amount: 2000, categoryId: enzo.id, description: '', method: 'BBVA', note: '' })
+    expect(() => repo.accountingSave({ kind: 'deposit', date: '2026-11-08', amount: 1, categoryId: null, description: '', method: 'BBVA', toMethod: 'BBVA', note: '' })).toThrow(/otro medio/)
+    expect(() => repo.accountingSave({ kind: 'withdrawal', date: '2026-11-08', amount: 1, categoryId: null, description: '', method: 'BBVA', note: '' })).toThrow(/socio/)
+
+    const r = repo.accountingReport('2026-11-01', '2026-11-30')
+    expect(r).toMatchObject({ income: 10200, expense: 1000, result: 9200, withdrawals: 2000 })
+    expect(r.payments[0]).toMatchObject({ fileNumber: '71', categoryName: 'A', packageLabel: 'Paquete 10 clases' })
+    expect(r.entries.find((e) => e.kind === 'withdrawal')!.categoryName).toBe('Enzo')
+    expect(r.entries.find((e) => e.kind === 'expense')!.invoice).toBe('F-1')
+    expect(r.methodKinds.BBVA).toBe('transfer')
+    expect(r.months.at(-1)).toMatchObject({ income: 10200, expense: 1000 })
+    const byMethod = Object.fromEntries(totalsByMethod(r).map((t) => [t.method, t]))
+    expect(byMethod.Efectivo).toMatchObject({ income: 6000, expense: 1000, depositsOut: 3000, net: 2000 })
+    expect(byMethod.BBVA).toMatchObject({ income: 4200, depositsIn: 3000, withdrawals: 2000, net: 5200 })
+
+    // cambiarle el nombre a un medio lo cambia en lo cargado; usado, no se borra
+    repo.catalogSave('payment_methods', { id: methodId('BBVA'), name: 'BBVA cuenta', methodKind: 'transfer' })
+    expect(repo.paymentsList('45123370').map((p) => p.method)).toContain('BBVA cuenta')
+    expect(repo.accountingReport('2026-11-01', '2026-11-30').entries.find((e) => e.kind === 'deposit')!.toMethod).toBe('BBVA cuenta')
+    expect(repo.catalogDelete('payment_methods', methodId('BBVA cuenta'))).toBe('deactivated')
+    expect(repo.catalogDelete('payment_methods', methodId('Otro'))).toBe('deleted')
+    expect(repo.catalogDelete('partners', enzo.id)).toBe('deactivated')
+
+    // PDF y Excel
+    const sheet = {
+      academy: 'Academia',
+      logo: null,
+      currency: '$',
+      generatedOn: '2026-12-14',
+      unit: 'month' as const,
+      period: '2026-11',
+      showNumbers: true,
+      report: repo.accountingReport('2026-11-01', '2026-11-30')
+    }
+    expect(accountingSheetFileName(sheet)).toBe('Contabilidad - Noviembre 2026.pdf')
+    const html = accountingSheetHtml(sheet)
+    expect(html).toContain('Cobros a alumnos · A')
+    expect(html).toContain('Retiros de socios')
+    expect(html).toContain('F-1')
+    const book = accountingWorkbook({ ...sheet, unit: 'year', period: '2026', report: repo.accountingReport('2026-01-01', '2026-12-31') })
+    expect(book.map((s) => s.name)).toEqual(['Resumen', 'Mensual por medio', 'Cobros a alumnos', 'Egresos', 'Depósitos y retiros'])
+    const files = unzipSync(buildXlsx(book))
+    expect(Object.keys(files)).toContain('xl/worksheets/sheet3.xml')
+    const cobros = strFromU8(files['xl/worksheets/sheet3.xml'])
+    expect(cobros).toContain('Paquete 10 clases')
+    expect(cobros).toMatch(/<v>46331<\/v>/) // 05/11/2026 como fecha de Excel
+    expect(strFromU8(files['xl/workbook.xml'])).toContain('name="Depósitos y retiros"')
   })
 })

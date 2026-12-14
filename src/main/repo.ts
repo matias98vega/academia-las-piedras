@@ -1,9 +1,19 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
-import type { ExamMode, InstructorAbsence, InstructorAbsenceInput } from '@shared/types'
+import type { ExamMode, InstructorAbsence, InstructorAbsenceInput, MethodKind, PaymentInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
-import { lastTwelveMonths, STUDENT_PAYMENTS_LABEL, type AccountingEntry, type AccountingEntryInput, type AccountingReport, type CategoryTotal } from '@shared/accounting'
+import {
+  lastTwelveMonths,
+  NO_CATEGORY_LABEL,
+  STUDENT_PAYMENTS_LABEL,
+  type AccountingEntry,
+  type AccountingEntryInput,
+  type AccountingPayment,
+  type AccountingReport,
+  type CategoryTotal,
+  type EntryKind
+} from '@shared/accounting'
 import { formatDate, normalizeCi, validateCi, validatePhone } from '@shared/format'
 import { buildAppointmentContext, buildContext, FACTORY_TEMPLATES, formatMoney, permitWhenLabel, renderTemplate, type ScoreLine } from '@shared/message'
 import { findConflicts, conflictMessages, toMinutes, dateToIso, daysBetween, permitExpiry, dayLabel, joinList, seriesDayLabel, absenceAt, absenceMessage, addDays, nextOpenDay, studentsWithoutNextClass } from '@shared/agenda'
@@ -68,10 +78,14 @@ function assertKind(kind: CatalogKind): void {
   if (!CATALOG_KINDS.includes(kind)) throw new Error(`Lista desconocida: ${kind}`)
 }
 
-/** Columnas que referencian cada lista, para saber si un registro está en uso. */
-const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string }[]> = {
+/**
+ * Columnas que referencian cada lista, para saber si un registro está en uso. `where` filtra las filas
+ * (accounting_entries usa category_id para tres listas); `byName` = la columna guarda el nombre, no el id.
+ */
+const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string; where?: string; byName?: boolean }[]> = {
   categories: [
     { table: 'students', column: 'category_id' },
+    { table: 'payments', column: 'category_id' },
     { table: 'class_packages', column: 'category_id' },
     { table: 'lessons', column: 'category_id' },
     { table: 'appointments', column: 'category_id' }
@@ -87,9 +101,17 @@ const CATALOG_USAGE: Record<CatalogKind, { table: string; column: string }[]> = 
   eval_items: [{ table: 'lesson_scores', column: 'item_id' }],
   vehicles: [{ table: 'appointments', column: 'vehicle_id' }],
   exam_instances: [{ table: 'appointments', column: 'exam_instance_id' }],
-  expense_categories: [{ table: 'accounting_entries', column: 'category_id' }],
-  income_categories: [{ table: 'accounting_entries', column: 'category_id' }]
+  expense_categories: [{ table: 'accounting_entries', column: 'category_id', where: "kind = 'expense'" }],
+  income_categories: [{ table: 'accounting_entries', column: 'category_id', where: "kind = 'income'" }],
+  payment_methods: [
+    { table: 'payments', column: 'method', byName: true },
+    { table: 'accounting_entries', column: 'method', byName: true },
+    { table: 'accounting_entries', column: 'to_method', byName: true }
+  ],
+  partners: [{ table: 'accounting_entries', column: 'category_id', where: "kind = 'withdrawal'" }]
 }
+
+const METHOD_KINDS: MethodKind[] = ['cash', 'transfer', 'debit', 'credit', 'other']
 
 /** Logo de la academia: vacío, el que viene con la app, o una imagen PNG/JPG embebida (no muy pesada). */
 function validLogo(v: unknown): boolean {
@@ -144,11 +166,15 @@ export class Repo {
         item.description = String(r.description ?? '')
         item.examMode = r.exam_mode === 'practice' ? 'practice' : 'theory_practice'
       }
+      if (kind === 'payment_methods') item.methodKind = METHOD_KINDS.includes(r.method_kind as MethodKind) ? (r.method_kind as MethodKind) : 'other'
       return item
     })
   }
 
-  catalogSave(kind: CatalogKind, item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode }): CatalogItem {
+  catalogSave(
+    kind: CatalogKind,
+    item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode; methodKind?: MethodKind }
+  ): CatalogItem {
     assertKind(kind)
     const name = item.name.trim()
     if (!name) throw new Error('El nombre no puede quedar vacío.')
@@ -157,6 +183,13 @@ export class Repo {
     return this.s.transaction(() => {
       let id = item.id
       if (id) {
+        // los pagos guardan el nombre del medio: si se le cambia el nombre, se cambia en todos
+        const before = kind === 'payment_methods' ? this.s.get<{ name: string }>('SELECT name FROM payment_methods WHERE id = ?', [id])?.name : undefined
+        if (before !== undefined && before !== name) {
+          this.s.run('UPDATE payments SET method = ? WHERE method = ?', [name, before])
+          this.s.run('UPDATE accounting_entries SET method = ? WHERE method = ?', [name, before])
+          this.s.run('UPDATE accounting_entries SET to_method = ? WHERE to_method = ?', [name, before])
+        }
         this.s.run(`UPDATE ${kind} SET name = ?, active = ? WHERE id = ?`, [name, item.active === false ? 0 : 1, id])
       } else {
         const max = this.s.get<{ m: number | null }>(`SELECT MAX(sort) AS m FROM ${kind}`)?.m ?? -1
@@ -170,6 +203,10 @@ export class Repo {
         if (item.description !== undefined) this.s.run('UPDATE exam_instances SET description = ? WHERE id = ?', [item.description.trim(), id])
         if (item.examMode) this.s.run('UPDATE exam_instances SET exam_mode = ? WHERE id = ?', [item.examMode === 'practice' ? 'practice' : 'theory_practice', id])
       }
+      if (kind === 'payment_methods' && item.methodKind) {
+        if (!METHOD_KINDS.includes(item.methodKind)) throw new Error('Tipo de medio de pago desconocido.')
+        this.s.run('UPDATE payment_methods SET method_kind = ? WHERE id = ?', [item.methodKind, id])
+      }
       return this.catalogList(kind, true).find((c) => c.id === id)!
     })
   }
@@ -181,7 +218,10 @@ export class Repo {
 
   catalogDelete(kind: CatalogKind, id: number): 'deleted' | 'deactivated' {
     assertKind(kind)
-    const used = CATALOG_USAGE[kind].some((u) => this.s.get(`SELECT 1 FROM ${u.table} WHERE ${u.column} = ? LIMIT 1`, [id]))
+    const name = this.s.get<{ name: string }>(`SELECT name FROM ${kind} WHERE id = ?`, [id])?.name ?? ''
+    const used = CATALOG_USAGE[kind].some((u) =>
+      this.s.get(`SELECT 1 FROM ${u.table} WHERE ${u.column} = ?${u.where ? ` AND ${u.where}` : ''} LIMIT 1`, [u.byName ? name : id])
+    )
     return this.s.transaction(() => {
       if (used) {
         this.s.run(`UPDATE ${kind} SET active = 0 WHERE id = ?`, [id])
@@ -197,6 +237,7 @@ export class Repo {
   private mapStudent(r: Row): Student {
     return {
       ci: String(r.ci),
+      fileNumber: String(r.file_number ?? ''),
       firstName: String(r.first_name),
       lastName: String(r.last_name),
       categoryId: r.category_id === null ? null : Number(r.category_id),
@@ -223,9 +264,9 @@ export class Repo {
       const digits = normalizeCi(search)
       const looksLikeCi = /^[\d.\s-]+$/.test(search)
       if (looksLikeCi) {
-        // búsqueda por cédula (con o sin puntos y guion)
-        where.push('s.ci LIKE ?')
-        params.push(`%${digits}%`)
+        // búsqueda por cédula (con o sin puntos y guion) o por el Nº de las planillas
+        where.push("(s.ci LIKE ? OR (s.file_number <> '' AND s.file_number = ?))")
+        params.push(`%${digits}%`, search.trim())
       } else {
         // búsqueda por nombre: cada palabra tiene que aparecer en nombre o apellido, sin importar tildes
         this.ensureNormFunction()
@@ -369,6 +410,11 @@ export class Repo {
     if (ci !== orig && this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) {
       throw new Error('Ya hay un alumno con esa cédula.')
     }
+    const fileNumber = input.fileNumber === undefined ? undefined : input.fileNumber.trim().slice(0, 20)
+    if (fileNumber) {
+      const other = this.s.get<Row>('SELECT first_name, last_name FROM students WHERE file_number = ? AND ci IS NOT ?', [fileNumber, orig ?? null])
+      if (other) throw new Error(`El Nº ${fileNumber} ya es de ${other.first_name} ${other.last_name}.`)
+    }
     const t = now()
     const values = [
       ci,
@@ -386,10 +432,11 @@ export class Repo {
           `UPDATE students SET ci = ?, first_name = ?, last_name = ?, category_id = ?, phone = ?, email = ?, notes = ?, active = ?, updated_at = ? WHERE ci = ?`,
           [...values, t, orig]
         )
+        if (fileNumber !== undefined) this.s.run('UPDATE students SET file_number = ? WHERE ci = ?', [fileNumber, ci])
       } else {
         this.s.run(
-          `INSERT INTO students (ci, first_name, last_name, category_id, phone, email, notes, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-          [...values, t, t]
+          `INSERT INTO students (ci, first_name, last_name, category_id, phone, email, notes, active, created_at, updated_at, file_number) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+          [...values, t, t, fileNumber ?? '']
         )
         const initial = Math.max(0, Math.floor(input.initialClasses ?? 0))
         if (initial > 0) {
@@ -1263,18 +1310,69 @@ export class Repo {
 
   paymentsList(ci: string): Payment[] {
     return this.s
-      .all<Row>('SELECT * FROM payments WHERE student_ci = ? ORDER BY date DESC, id DESC', [normalizeCi(ci)])
-      .map((r) => ({ id: Number(r.id), studentCi: String(r.student_ci), date: String(r.date), amount: Number(r.amount), method: String(r.method), note: String(r.note) }))
+      .all<Row>('SELECT y.*, c.name AS category_name FROM payments y LEFT JOIN categories c ON c.id = y.category_id WHERE y.student_ci = ? ORDER BY y.date DESC, y.id DESC', [
+        normalizeCi(ci)
+      ])
+      .map((r) => ({
+        id: Number(r.id),
+        studentCi: String(r.student_ci),
+        date: String(r.date),
+        amount: Number(r.amount),
+        method: String(r.method),
+        note: String(r.note),
+        categoryId: r.category_id === null || r.category_id === undefined ? null : Number(r.category_id),
+        categoryName: (r.category_name as string) ?? null,
+        voucher: String(r.voucher ?? ''),
+        invoice: String(r.invoice ?? '')
+      }))
   }
 
-  paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): void {
+  /**
+   * Sin categoría, el pago va al curso del alumno si tiene uno solo (o a su categoría principal), así
+   * la contabilidad separa auto y moto aunque se registre desde un lugar que no pregunta.
+   */
+  private defaultPaymentCategory(ci: string): number | null {
+    const courses = (this.coursesByStudent(ci).get(ci) ?? []).filter((c) => c.categoryId)
+    if (courses.length === 1) return courses[0].categoryId
+    const r = this.s.get<{ c: number | null }>('SELECT category_id AS c FROM students WHERE ci = ?', [ci])
+    return r?.c ?? null
+  }
+
+  paymentSave(p: PaymentInput): void {
     if (!(p.amount > 0)) throw new Error('El monto tiene que ser mayor a 0.')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) throw new Error('Falta la fecha.')
     const ci = normalizeCi(p.studentCi)
     if (!this.s.get('SELECT 1 FROM students WHERE ci = ?', [ci])) throw new Error('El alumno no existe.')
+    if (p.categoryId && !this.s.get('SELECT 1 FROM categories WHERE id = ?', [p.categoryId])) throw new Error('Esa categoría ya no existe.')
+    const voucher = (p.voucher ?? '').trim().slice(0, 30)
+    const invoice = (p.invoice ?? '').trim().slice(0, 30)
     this.s.transaction(() => {
-      if (p.id) this.s.run('UPDATE payments SET date = ?, amount = ?, method = ?, note = ? WHERE id = ?', [p.date, p.amount, p.method, p.note.trim(), p.id])
-      else this.s.run('INSERT INTO payments (student_ci, date, amount, method, note, created_at) VALUES (?,?,?,?,?,?)', [ci, p.date, p.amount, p.method, p.note.trim(), now()])
+      if (p.id) {
+        const category = p.categoryId === undefined ? (this.s.get<{ c: number | null }>('SELECT category_id AS c FROM payments WHERE id = ?', [p.id])?.c ?? null) : p.categoryId
+        this.s.run('UPDATE payments SET date = ?, amount = ?, method = ?, note = ?, category_id = ?, voucher = ?, invoice = ? WHERE id = ?', [
+          p.date,
+          p.amount,
+          p.method,
+          p.note.trim(),
+          category,
+          voucher,
+          invoice,
+          p.id
+        ])
+      } else {
+        const category = p.categoryId ?? this.defaultPaymentCategory(ci)
+        this.s.run('INSERT INTO payments (student_ci, date, amount, method, note, created_at, category_id, voucher, invoice) VALUES (?,?,?,?,?,?,?,?,?)', [
+          ci,
+          p.date,
+          p.amount,
+          p.method,
+          p.note.trim(),
+          now(),
+          category,
+          voucher,
+          invoice
+        ])
+      }
     })
   }
 
@@ -1285,27 +1383,32 @@ export class Repo {
   // ---------- contabilidad ----------
 
   private mapEntry(r: Row): AccountingEntry {
+    const kinds: EntryKind[] = ['income', 'expense', 'deposit', 'withdrawal']
+    const kind = kinds.includes(r.kind as EntryKind) ? (r.kind as EntryKind) : 'expense'
     return {
       id: Number(r.id),
-      kind: r.kind === 'income' ? 'income' : 'expense',
+      kind,
       date: String(r.date),
       amount: Number(r.amount),
       categoryId: r.category_id === null ? null : Number(r.category_id),
-      categoryName: r.category_name === null || r.category_name === undefined ? 'Sin tipo' : String(r.category_name),
+      categoryName: r.category_name === null || r.category_name === undefined ? (kind === 'withdrawal' ? 'Sin socio' : kind === 'deposit' ? '' : 'Sin tipo') : String(r.category_name),
       description: String(r.description ?? ''),
       method: String(r.method ?? ''),
+      toMethod: String(r.to_method ?? ''),
+      invoice: String(r.invoice ?? ''),
       note: String(r.note ?? '')
     }
   }
 
-  /** Movimientos cargados (egresos y otros ingresos) entre dos fechas, del más nuevo al más viejo. */
+  /** Movimientos cargados (egresos, otros ingresos, depósitos y retiros) entre dos fechas, del más nuevo al más viejo. */
   accountingEntries(from: string, to: string): AccountingEntry[] {
     return this.s
       .all<Row>(
-        `SELECT e.*, CASE e.kind WHEN 'income' THEN ic.name ELSE ec.name END AS category_name
+        `SELECT e.*, CASE e.kind WHEN 'income' THEN ic.name WHEN 'expense' THEN ec.name WHEN 'withdrawal' THEN pa.name END AS category_name
          FROM accounting_entries e
          LEFT JOIN income_categories ic ON e.kind = 'income' AND ic.id = e.category_id
          LEFT JOIN expense_categories ec ON e.kind = 'expense' AND ec.id = e.category_id
+         LEFT JOIN partners pa ON e.kind = 'withdrawal' AND pa.id = e.category_id
          WHERE e.date >= ? AND e.date <= ?
          ORDER BY e.date DESC, e.id DESC`,
         [from, to]
@@ -1314,22 +1417,35 @@ export class Repo {
   }
 
   accountingSave(e: AccountingEntryInput): AccountingEntry {
-    if (e.kind !== 'income' && e.kind !== 'expense') throw new Error('Movimiento desconocido.')
+    if (!['income', 'expense', 'deposit', 'withdrawal'].includes(e.kind)) throw new Error('Movimiento desconocido.')
     if (!(e.amount > 0)) throw new Error('El monto tiene que ser mayor a 0.')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) throw new Error('Falta la fecha.')
-    const table = e.kind === 'income' ? 'income_categories' : 'expense_categories'
-    if (e.categoryId !== null && !this.s.get(`SELECT 1 FROM ${table} WHERE id = ?`, [e.categoryId])) throw new Error('Ese tipo ya no existe.')
-    const values = [e.kind, e.date, Math.round(e.amount * 100) / 100, e.categoryId, e.description.trim(), e.method, e.note.trim(), now()]
+    const table = e.kind === 'income' ? 'income_categories' : e.kind === 'expense' ? 'expense_categories' : e.kind === 'withdrawal' ? 'partners' : null
+    const categoryId = table ? e.categoryId : null
+    if (table && categoryId !== null && !this.s.get(`SELECT 1 FROM ${table} WHERE id = ?`, [categoryId])) {
+      throw new Error(e.kind === 'withdrawal' ? 'Ese socio ya no existe.' : 'Ese tipo ya no existe.')
+    }
+    if (e.kind === 'withdrawal' && categoryId === null) throw new Error('Elegí qué socio retiró la plata.')
+    const toMethod = e.kind === 'deposit' ? (e.toMethod ?? '').trim() : ''
+    if (e.kind === 'deposit') {
+      if (!e.method || !toMethod) throw new Error('Elegí de dónde sale y a dónde va la plata.')
+      if (e.method === toMethod) throw new Error('El depósito tiene que ir a otro medio.')
+    }
+    const invoice = e.kind === 'income' || e.kind === 'expense' ? (e.invoice ?? '').trim().slice(0, 30) : ''
+    const values = [e.kind, e.date, Math.round(e.amount * 100) / 100, categoryId, e.description.trim(), e.method, toMethod, invoice, e.note.trim(), now()]
     const id = this.s.transaction(() => {
       if (e.id) {
         if (!this.s.get('SELECT 1 FROM accounting_entries WHERE id = ?', [e.id])) throw new Error('Ese movimiento ya no existe.')
-        this.s.run('UPDATE accounting_entries SET kind = ?, date = ?, amount = ?, category_id = ?, description = ?, method = ?, note = ?, updated_at = ? WHERE id = ?', [...values, e.id])
+        this.s.run(
+          'UPDATE accounting_entries SET kind = ?, date = ?, amount = ?, category_id = ?, description = ?, method = ?, to_method = ?, invoice = ?, note = ?, updated_at = ? WHERE id = ?',
+          [...values, e.id]
+        )
         return e.id
       }
-      this.s.run('INSERT INTO accounting_entries (kind, date, amount, category_id, description, method, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)', [
-        ...values,
-        now()
-      ])
+      this.s.run(
+        'INSERT INTO accounting_entries (kind, date, amount, category_id, description, method, to_method, invoice, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [...values, now()]
+      )
       return this.s.lastId()
     })
     return this.accountingEntries(e.date, e.date).find((x) => x.id === id)!
@@ -1339,23 +1455,58 @@ export class Repo {
     this.s.transaction(() => this.s.run('DELETE FROM accounting_entries WHERE id = ?', [id]))
   }
 
+  /** Pagos de alumnos entre dos fechas, con lo que la contadora necesita ver de cada uno. */
+  private accountingPayments(from: string, to: string): AccountingPayment[] {
+    return this.s
+      .all<Row>(
+        `SELECT y.*, s.first_name, s.last_name, s.file_number, c.name AS category_name,
+           (SELECT COALESCE(p.package_name, p.quantity || ' clases') FROM class_packages p
+             WHERE p.student_ci = y.student_ci AND p.quantity > 0
+               AND (p.category_id IS y.category_id OR y.category_id IS NULL)
+             -- el último contratado hasta el pago; si pagó antes de contratar (una seña), el primero
+             ORDER BY p.date <= y.date DESC, CASE WHEN p.date <= y.date THEN p.date END DESC, p.date, p.id DESC LIMIT 1) AS package_label
+         FROM payments y
+         JOIN students s ON s.ci = y.student_ci
+         LEFT JOIN categories c ON c.id = y.category_id
+         WHERE y.date >= ? AND y.date <= ?
+         ORDER BY y.date, y.id`,
+        [from, to]
+      )
+      .map((r) => ({
+        id: Number(r.id),
+        date: String(r.date),
+        studentCi: String(r.student_ci),
+        studentName: `${r.first_name} ${r.last_name}`,
+        fileNumber: String(r.file_number ?? ''),
+        categoryName: (r.category_name as string) ?? NO_CATEGORY_LABEL,
+        packageLabel: String(r.package_label ?? ''),
+        amount: Number(r.amount),
+        method: String(r.method ?? ''),
+        voucher: String(r.voucher ?? ''),
+        invoice: String(r.invoice ?? ''),
+        note: String(r.note ?? '')
+      }))
+  }
+
   /**
    * Ingresos, egresos y resultado entre dos fechas, por tipo, con los movimientos y los 12 meses
    * que terminan en el mes de `to` (para el gráfico). Los pagos de alumnos cuentan como ingreso
-   * si el módulo Pagos está prendido.
+   * si el módulo Pagos está prendido. Depósitos y retiros de socios no cambian el resultado.
    */
   accountingReport(from: string, to: string): AccountingReport {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Período inválido.')
     const withPayments = this.settingsGet().modules.payments !== false
     const entries = this.accountingEntries(from, to)
-    const studentPayments = withPayments ? Number(this.s.get<{ t: number }>('SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE date >= ? AND date <= ?', [from, to])?.t ?? 0) : 0
+    const payments = withPayments ? this.accountingPayments(from, to) : []
+    const studentPayments = payments.reduce((a, p) => a + p.amount, 0)
     const byCategory = (kind: 'income' | 'expense'): CategoryTotal[] => {
       const totals = new Map<string, number>()
       for (const e of entries) if (e.kind === kind) totals.set(e.categoryName, (totals.get(e.categoryName) ?? 0) + e.amount)
       return [...totals].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total)
     }
-    const otherIncome = entries.filter((e) => e.kind === 'income').reduce((a, e) => a + e.amount, 0)
-    const expense = entries.filter((e) => e.kind === 'expense').reduce((a, e) => a + e.amount, 0)
+    const sum = (kind: EntryKind) => entries.filter((e) => e.kind === kind).reduce((a, e) => a + e.amount, 0)
+    const otherIncome = sum('income')
+    const expense = sum('expense')
     const incomeByCategory = byCategory('income')
     if (studentPayments > 0) incomeByCategory.push({ name: STUDENT_PAYMENTS_LABEL, total: studentPayments })
     incomeByCategory.sort((a, b) => b.total - a.total)
@@ -1365,7 +1516,10 @@ export class Repo {
     const first = `${months[0]}-01`
     const last = `${months[11]}-31`
     const perMonth = new Map(months.map((m) => [m, { income: 0, expense: 0 }]))
-    for (const r of this.s.all<Row>(`SELECT substr(date, 1, 7) AS m, kind, SUM(amount) AS t FROM accounting_entries WHERE date >= ? AND date <= ? GROUP BY m, kind`, [first, last])) {
+    for (const r of this.s.all<Row>(
+      `SELECT substr(date, 1, 7) AS m, kind, SUM(amount) AS t FROM accounting_entries WHERE date >= ? AND date <= ? AND kind IN ('income', 'expense') GROUP BY m, kind`,
+      [first, last]
+    )) {
       const row = perMonth.get(String(r.m))
       if (row) row[r.kind === 'income' ? 'income' : 'expense'] += Number(r.t)
     }
@@ -1377,6 +1531,7 @@ export class Repo {
     }
     const round = (n: number) => Math.round(n * 100) / 100
     const income = round(studentPayments + otherIncome)
+    const methods = this.catalogList('payment_methods', true)
     return {
       from,
       to,
@@ -1391,7 +1546,12 @@ export class Repo {
         const v = perMonth.get(m)!
         return { month: m, income: round(v.income), expense: round(v.expense), result: round(v.income - v.expense) }
       }),
-      entries
+      entries,
+      withdrawals: round(sum('withdrawal')),
+      payments,
+      categoryOrder: this.catalogList('categories', true).map((c) => c.name),
+      methodKinds: Object.fromEntries(methods.map((m) => [m.name, m.methodKind ?? 'other'])),
+      methodOrder: methods.map((m) => m.name)
     }
   }
 

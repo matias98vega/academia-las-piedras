@@ -24,6 +24,8 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
   const [target, setTarget] = React.useState<PaymentTarget | null>(null)
   const [msg, setMsg] = React.useState<StudentMessageTarget | null>(null)
   const [confirm, confirmElement] = useConfirm()
+  // con auto y moto se muestra a qué curso fue cada pago
+  const multiCourse = detail.courses.filter((c) => c.categoryId).length > 1
 
   const charged = detail.packages.reduce((a, p) => a + (p.price ?? 0), 0)
   const paid = payments.reduce((a, p) => a + p.amount, 0)
@@ -74,7 +76,10 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
               <span className="w-24 text-muted-foreground">{formatDate(p.date)}</span>
               <span className="w-28 font-medium">{money(p.amount)}</span>
               <span className="w-28 text-muted-foreground">{p.method}</span>
-              <span className="flex-1 text-muted-foreground">{p.note}</span>
+              {multiCourse && <span className="w-12 text-muted-foreground">{p.categoryName ?? '—'}</span>}
+              <span className="flex-1 truncate text-muted-foreground">
+                {[p.voucher && `Comprobante ${p.voucher}`, p.invoice && `Factura ${p.invoice}`, p.note].filter(Boolean).join(' · ')}
+              </span>
               <Hint label="Editar pago">
                 <Button variant="ghost" size="icon" className="size-7" aria-label="Editar pago" onClick={() => setTarget({ ci, name, balance, payment: p })}>
                   <PencilIcon />
