@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { TITLEBAR_HEIGHT } from '@shared/api'
 import { cn } from '@/lib/utils'
 
 /**
@@ -29,6 +30,8 @@ export function useDialogDrag(enabled: boolean) {
   const contentRef = React.useRef<HTMLDivElement>(null)
   const offset = React.useRef({ x: 0, y: 0 })
   const [moved, setMoved] = React.useState(false)
+  // mientras se arrastra, el fondo queda transparente (sin oscuro ni desenfoque) para ver lo de atrás
+  const [dragging, setDragging] = React.useState(false)
 
   const apply = React.useCallback((x: number, y: number, animate = false) => {
     offset.current = { x, y }
@@ -52,12 +55,14 @@ export function useDialogDrag(enabled: boolean) {
       const start = { px: e.clientX, py: e.clientY, ...offset.current }
       const rect = el.getBoundingClientRect()
       document.body.style.cursor = 'grabbing'
+      setDragging(true)
 
       const move = (ev: PointerEvent) => {
         let dx = ev.clientX - start.px
         let dy = ev.clientY - start.py
         dx = Math.min(Math.max(dx, KEEP_VISIBLE - rect.right), window.innerWidth - KEEP_VISIBLE - rect.left)
-        dy = Math.min(Math.max(dy, -rect.top), window.innerHeight - KEEP_VISIBLE_TOP - rect.top)
+        // arriba no pasa de la barra de título: ahí están los botones de minimizar, maximizar y cerrar
+        dy = Math.min(Math.max(dy, TITLEBAR_HEIGHT - rect.top), window.innerHeight - KEEP_VISIBLE_TOP - rect.top)
         apply(start.x + dx, start.y + dy)
       }
       const up = () => {
@@ -65,6 +70,7 @@ export function useDialogDrag(enabled: boolean) {
         handle.removeEventListener('pointerup', up)
         handle.removeEventListener('pointercancel', up)
         document.body.style.cursor = ''
+        setDragging(false)
         setMoved(offset.current.x !== 0 || offset.current.y !== 0)
       }
       handle.addEventListener('pointermove', move)
@@ -84,7 +90,7 @@ export function useDialogDrag(enabled: boolean) {
   )
 
   const handleProps = React.useMemo<HandleProps | null>(() => (enabled ? { onPointerDown, onDoubleClick } : null), [enabled, onPointerDown, onDoubleClick])
-  return { contentRef, handleProps, moved }
+  return { contentRef, handleProps, moved, dragging }
 }
 
 /** Da las props de la manija a los encabezados que estén dentro del diálogo. */
@@ -106,7 +112,13 @@ export function DragStrip() {
   return <div aria-hidden className="absolute inset-x-0 top-0 h-6 cursor-grab active:cursor-grabbing" {...handle} />
 }
 
-/** Clase del fondo oscuro: se aclara cuando el cuadro se corrió, para ver mejor lo de atrás. */
-export function overlayClass(moved: boolean) {
-  return cn('fixed inset-0 z-50 transition-[background-color] duration-300', moved ? 'bg-black/20' : 'bg-black/50')
+/**
+ * Clase del fondo: oscuro y desenfocado. Mientras se arrastra el cuadro desaparece (para ver dónde
+ * dejarlo) y, una vez corrido, queda más claro y sin desenfoque, para poder leer lo de atrás.
+ */
+export function overlayClass(moved: boolean, dragging = false) {
+  return cn(
+    'fixed inset-0 z-50 transition-[background-color,backdrop-filter] duration-200',
+    dragging ? 'bg-transparent backdrop-blur-none' : moved ? 'bg-black/25 backdrop-blur-none' : 'bg-black/50 backdrop-blur-[3px]'
+  )
 }

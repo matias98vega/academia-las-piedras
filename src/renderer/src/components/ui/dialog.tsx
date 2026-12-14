@@ -23,11 +23,11 @@ function DialogContent(props: DialogContentProps) {
 }
 
 function DialogBody({ className, children, movable = true, ref, ...props }: DialogContentProps) {
-  const { contentRef, handleProps, moved } = useDialogDrag(movable)
+  const { contentRef, handleProps, moved, dragging } = useDialogDrag(movable)
   const setRef = useMergedRef(contentRef, ref)
   return (
     <>
-      <DialogPrimitive.Overlay className={cn('data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0', overlayClass(moved))} />
+      <DialogPrimitive.Overlay className={cn('data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0', overlayClass(moved, dragging))} />
       <DialogPrimitive.Content
         ref={setRef}
         data-slot="dialog-content"

@@ -22,11 +22,11 @@ function AlertDialogContent(props: AlertDialogContentProps) {
 }
 
 function AlertDialogBody({ className, children, movable = true, ref, ...props }: AlertDialogContentProps) {
-  const { contentRef, handleProps, moved } = useDialogDrag(movable)
+  const { contentRef, handleProps, moved, dragging } = useDialogDrag(movable)
   const setRef = useMergedRef(contentRef, ref)
   return (
     <>
-      <AlertDialogPrimitive.Overlay className={cn('data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0', overlayClass(moved))} />
+      <AlertDialogPrimitive.Overlay className={cn('data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0', overlayClass(moved, dragging))} />
       <AlertDialogPrimitive.Content
         ref={setRef}
         className={cn(
