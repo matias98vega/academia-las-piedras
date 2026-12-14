@@ -6,6 +6,7 @@ import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon
 import './index.css'
 import { AppProvider, useApp } from '@/hooks/app-context'
 import { Layout } from '@/components/layout'
+import { LicenseGate } from '@/components/license'
 import { StudentsPage } from '@/pages/students'
 import { StudentPage } from '@/pages/student'
 import { LessonFormPage } from '@/pages/lesson-form'
@@ -26,6 +27,10 @@ import type { ModuleId } from '@shared/types'
  */
 function ThemedToaster() {
   const { settings } = useApp()
+  // el nombre de la ventana (el que se ve en la barra de tareas) es el de la academia
+  React.useEffect(() => {
+    document.title = settings.academyName.trim() || 'Academia'
+  }, [settings.academyName])
   return (
     <Toaster
       position="bottom-right"
@@ -63,6 +68,7 @@ function App() {
   if (!ready) return null
   return (
     <HashRouter>
+      <LicenseGate>
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<StudentsPage />} />
@@ -87,6 +93,7 @@ function App() {
           <Route path="ayuda" element={<HelpPage />} />
         </Route>
       </Routes>
+      </LicenseGate>
       <ThemedToaster />
     </HashRouter>
   )

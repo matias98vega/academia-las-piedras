@@ -21,7 +21,11 @@ export function getUpdaterStatus(): UpdaterStatus {
   return status
 }
 
-export function initUpdater(): void {
+/** Si se pueden buscar actualizaciones (la licencia suspendida las pausa). */
+let allowed: () => boolean = () => true
+
+export function initUpdater(canUpdate?: () => boolean): void {
+  if (canUpdate) allowed = canUpdate
   if (!app.isPackaged) {
     status = { state: 'disabled', message: 'Las actualizaciones solo funcionan en la app instalada.' }
     return
@@ -43,13 +47,17 @@ export function initUpdater(): void {
     emit({ state: 'error', message: offline ? 'Sin conexión a internet.' : String(err?.message ?? err) })
   })
 
-  const check = () => autoUpdater.checkForUpdates().catch(() => undefined)
+  const check = () => (allowed() ? autoUpdater.checkForUpdates().catch(() => undefined) : undefined)
   setTimeout(check, 5_000)
   setInterval(check, 4 * 60 * 60 * 1000)
 }
 
 export async function checkForUpdates(): Promise<void> {
   if (!app.isPackaged) return
+  if (!allowed()) {
+    emit({ state: 'error', message: 'Las actualizaciones están pausadas porque el abono está suspendido.' })
+    return
+  }
   await autoUpdater.checkForUpdates().catch(() => undefined)
 }
 

@@ -13,12 +13,14 @@ import { runBackup } from './backup'
 import { hasDemoData, loadDemoData, removeDemoData } from './demo'
 import { todayIso } from '@shared/format'
 import { checkForUpdates, downloadUpdate, getUpdaterStatus, installUpdate } from './updater'
+import type { LicenseManager } from './license'
 
 export interface ApiDeps {
   store: Store
   repo: Repo
   wasmPath: string
   backupDir: string
+  license: LicenseManager
 }
 
 /**
@@ -45,7 +47,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
   }
 }
 
-export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
+export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps): Api {
   const win = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
 
   return {
@@ -243,6 +245,15 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     async paymentDelete(id) {
       repo.paymentDelete(id)
     },
+    async accountingReport(from, to) {
+      return repo.accountingReport(from, to)
+    },
+    async accountingSave(e) {
+      return repo.accountingSave(e)
+    },
+    async accountingDelete(id) {
+      repo.accountingDelete(id)
+    },
     async debts() {
       return repo.debts()
     },
@@ -373,6 +384,26 @@ export function createApi({ store, repo, wasmPath, backupDir }: ApiDeps): Api {
     },
     async updaterInstall() {
       installUpdate()
+    },
+
+    async licenseStatus() {
+      return license.view()
+    },
+    async licenseActivate(code) {
+      const view = await license.activate(code)
+      // el nombre de la academia sale de la licencia
+      const name = license.payload()?.academyName
+      if (name && repo.settingsGet().academyName !== name) repo.settingsSet({ academyName: name })
+      return view
+    },
+    async licenseRefresh() {
+      return license.refresh()
+    },
+    async licenseRelease() {
+      return license.release()
+    },
+    async licensePay() {
+      await shell.openExternal(await license.payLink())
     }
   }
 }

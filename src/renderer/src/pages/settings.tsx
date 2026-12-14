@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { FolderOpenIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { FolderOpenIcon, ImageIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import type { AppInfo, Settings, Template } from '@shared/types'
 import { buildAppointmentContext, buildContext, renderTemplate, TEMPLATE_KINDS, unknownVariablesFor } from '@shared/message'
 import type { TemplateKind, WorkDay } from '@shared/types'
@@ -19,8 +19,11 @@ import { PageHeader } from '@/components/layout'
 import { TodoSettings } from '@/components/todo-sections'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { ShortcutSettings } from '@/components/shortcut-settings'
+import { LicenseSection, useLicense } from '@/components/license'
+import { useLocation } from 'react-router-dom'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
 import { Field } from '@/components/field'
+import { AcademyLogo, logoFromFile } from '@/components/academy-logo'
 import { NumberInput } from '@/components/inputs'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
@@ -92,6 +95,63 @@ function ModulesSection() {
 
 // ---------------- General ----------------
 
+/** Logo de la academia: arriba del menú, en las pantallas de la licencia y en la ficha en PDF. Se guarda al elegirlo. */
+function LogoField() {
+  const { settings, saveSettings } = useApp()
+  const input = React.useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = React.useState(false)
+  const save = async (academyLogo: string, ok: string) => {
+    setBusy(true)
+    try {
+      await saveSettings({ academyLogo })
+      toast.success(ok)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const choose = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      await save(await logoFromFile(file), 'Logo guardado')
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+  return (
+    <div className="col-span-2 flex items-center gap-4">
+      <AcademyLogo className="size-16" />
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium">Logo</span>
+        <span className="text-sm text-muted-foreground">
+          {settings.academyLogo ? 'Aparece arriba del menú y en la ficha en PDF.' : 'Sin logo se ven las iniciales de la academia.'}
+        </span>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>
+            <ImageIcon /> {settings.academyLogo ? 'Cambiar logo…' : 'Elegir logo…'}
+          </Button>
+          {settings.academyLogo && (
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save('', 'Logo quitado')}>
+              Quitar
+            </Button>
+          )}
+        </div>
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            void choose(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
 function GeneralSection() {
   const { settings, saveSettings } = useApp()
   const [form, setForm] = React.useState<Settings>(settings)
@@ -116,7 +176,8 @@ function GeneralSection() {
       toast.error('Falta el código de país.')
       return
     }
-    await saveSettings({ ...form, scoreMin, scoreMax, scoreStep })
+    // el logo se guarda aparte, apenas se elige (acá podría estar viejo)
+    await saveSettings({ ...form, academyLogo: settings.academyLogo, scoreMin, scoreMax, scoreStep })
     toast.success('Configuración guardada')
   }
 
@@ -133,6 +194,7 @@ function GeneralSection() {
           <Field label="Clases contratadas por defecto" htmlFor="dc" hint="Valor inicial al crear un alumno">
             <NumberInput id="dc" value={String(form.defaultContractedClasses)} onValueChange={(v) => set('defaultContractedClasses', Number(v.slice(0, 3)) || 0)} />
           </Field>
+          <LogoField />
         </CardContent>
       </Card>
       <Card>
@@ -657,10 +719,19 @@ const CATALOG_HELP: Record<string, string> = {
 }
 
 export function SettingsPage() {
-  const [section, setSection] = React.useState('general')
+  const location = useLocation()
+  const [section, setSection] = React.useState<string>((location.state as { section?: string } | null)?.section ?? 'general')
+  // el aviso de la licencia abre directo esa sección (también si ya estaba en Configuración)
+  const askedSection = (location.state as { section?: string } | null)?.section
+  React.useEffect(() => {
+    if (askedSection) setSection(askedSection)
+  }, [askedSection, location.key])
   const modules = useModules()
   const moduleSections = modules.flatMap((m) => m.settings ?? [])
-  const SECTIONS = [...CORE_SECTIONS, ...moduleSections, ...END_SECTIONS]
+  // "Licencia" solo aparece si esta versión usa licencias
+  const license = useLicense()
+  const licenseSections = license.view.state === 'disabled' ? [] : [{ id: 'license', label: 'Licencia' }]
+  const SECTIONS = [...CORE_SECTIONS, ...moduleSections, ...END_SECTIONS, ...licenseSections]
   const active = SECTIONS.some((s) => s.id === section) ? section : 'general'
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
@@ -699,6 +770,7 @@ export function SettingsPage() {
           {active === 'shortcuts' && <ShortcutSettings />}
           {active === 'backup' && <BackupSection />}
           {active === 'updates' && <UpdatesSection />}
+          {active === 'license' && <LicenseSection />}
         </div>
       </div>
     </div>

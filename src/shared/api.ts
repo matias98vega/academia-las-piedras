@@ -1,4 +1,6 @@
 import type { TodoList } from './todo'
+import type { LicenseView } from './license'
+import type { AccountingEntry, AccountingEntryInput, AccountingReport } from './accounting'
 import type {
   ExamMode,
   AppInfo,
@@ -120,6 +122,9 @@ export interface Api {
   paymentsList(ci: string): Promise<Payment[]>
   paymentSave(p: { id?: number; studentCi: string; date: string; amount: number; method: string; note: string }): Promise<void>
   paymentDelete(id: number): Promise<void>
+  accountingReport(from: string, to: string): Promise<AccountingReport>
+  accountingSave(e: AccountingEntryInput): Promise<AccountingEntry>
+  accountingDelete(id: number): Promise<void>
   debts(): Promise<DebtRow[]>
 
   permitsList(ci: string): Promise<Permit[]>
@@ -154,6 +159,17 @@ export interface Api {
   updaterCheck(): Promise<void>
   updaterDownload(): Promise<void>
   updaterInstall(): Promise<void>
+
+  /** Licencia de esta instalación (ver src/shared/license.ts). */
+  licenseStatus(): Promise<LicenseView>
+  /** Canjea el código de activación de la academia. */
+  licenseActivate(code: string): Promise<LicenseView>
+  /** Pide la licencia actualizada al servidor (sin internet, devuelve la que había). */
+  licenseRefresh(): Promise<LicenseView>
+  /** Libera esta computadora (para activar la licencia en otra). */
+  licenseRelease(): Promise<LicenseView>
+  /** Abre Mercado Pago en el navegador para pagar el abono o cambiar la tarjeta. */
+  licensePay(): Promise<void>
 
   /** Deshace el último borrado (si después no hubo otros cambios). */
   undo(): Promise<void>
@@ -218,6 +234,9 @@ export const API_METHODS: ApiMethod[] = [
   'paymentsList',
   'paymentSave',
   'paymentDelete',
+  'accountingReport',
+  'accountingSave',
+  'accountingDelete',
   'debts',
   'permitsList',
   'permitSave',
@@ -244,12 +263,37 @@ export const API_METHODS: ApiMethod[] = [
   'updaterCheck',
   'updaterDownload',
   'updaterInstall',
+  'licenseStatus',
+  'licenseActivate',
+  'licenseRefresh',
+  'licenseRelease',
+  'licensePay',
   'undo'
+]
+
+/**
+ * Lo único que se puede pedir con la app bloqueada por la licencia (abono vencido, sin verificar):
+ * pagar, verificar, activar y sacar un respaldo de los datos, que son de la academia.
+ */
+export const LICENSE_BLOCKED_METHODS: ApiMethod[] = [
+  'appInfo',
+  'setNativeTheme',
+  'settingsGet',
+  'catalogList', // la app la carga al abrir (solo configuración, sin datos de alumnos)
+  'licenseStatus',
+  'licenseActivate',
+  'licenseRefresh',
+  'licenseRelease',
+  'licensePay',
+  'backupExport',
+  'openDataFolder'
 ]
 
 export const IPC_INVOKE = 'api:invoke'
 export const IPC_UPDATER_EVENT = 'updater:status'
 export const IPC_DATA_RESET = 'data:reset'
+/** El main avisa cuando cambia el estado de la licencia. */
+export const IPC_LICENSE_EVENT = 'license:status'
 /** El renderer avisa los colores de la barra de título (los botones de Windows) al cambiar el tema. */
 export const IPC_TITLEBAR = 'window:titlebar'
 /** Alto de la barra de título propia (px), con su borde de abajo; los botones de Windows ocupan un píxel menos para no taparlo. */
@@ -265,6 +309,7 @@ export const UNDOABLE_METHODS: ApiMethod[] = [
   'templateReset',
   'appointmentDelete',
   'paymentDelete',
+  'accountingDelete',
   'permitDelete',
   'pricePackageDelete',
   // no borran, pero cambian algo que conviene poder deshacer desde el aviso

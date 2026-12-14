@@ -24,6 +24,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: 'nav.exams', label: 'Pruebas', to: '/pruebas', module: 'agenda', default: 'Ctrl+4', group: 'Pantallas' },
   { id: 'nav.permits', label: 'Permisos', to: '/permisos', module: 'permits', default: 'Ctrl+5', group: 'Pantallas' },
   { id: 'nav.payments', label: 'Pagos', to: '/pagos', module: 'payments', default: 'Ctrl+6', group: 'Pantallas' },
+  { id: 'nav.accounting', label: 'Contabilidad', to: '/contabilidad', module: 'accounting', default: 'Ctrl+9', group: 'Pantallas' },
   { id: 'nav.sends', label: 'Envíos pendientes', to: '/envios', module: 'sends', default: 'Ctrl+7', group: 'Pantallas' },
   { id: 'nav.statsMonth', label: 'Resumen del mes', to: '/estadisticas/mes', module: 'stats', default: 'Ctrl+8', group: 'Pantallas' },
   { id: 'nav.statsYear', label: 'Resumen del año', to: '/estadisticas/anio', module: 'stats', default: null, group: 'Pantallas' },

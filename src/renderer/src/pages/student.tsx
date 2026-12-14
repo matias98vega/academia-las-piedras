@@ -9,7 +9,7 @@ import { notifyDeleted } from '@/lib/undo'
 import { useConfirm } from '@/components/confirm'
 import { useSticky } from '@/hooks/use-sticky'
 import { cn, errorMessage } from '@/lib/utils'
-import logo from '@/assets/logo.png'
+import { academyLogoDataUrl } from '@/components/academy-logo'
 import { useApp } from '@/hooks/app-context'
 import { useAsync } from '@/hooks/use-async'
 import { PageSkeleton } from '@/components/page-skeleton'
@@ -103,20 +103,6 @@ function LessonContextMenu({ lesson, onDelete, children }: { lesson: Lesson; onD
   )
 }
 
-/** El logo de la app como data URL (va embebido en la ficha en PDF). */
-async function logoDataUrl(): Promise<string | null> {
-  try {
-    const blob = await (await fetch(logo)).blob()
-    return await new Promise((resolve) => {
-      const r = new FileReader()
-      r.onload = () => resolve(typeof r.result === 'string' ? r.result : null)
-      r.onerror = () => resolve(null)
-      r.readAsDataURL(blob)
-    })
-  } catch {
-    return null
-  }
-}
 
 function ScoresTable({ title, lessons, onDelete }: { title: React.ReactNode; lessons: Lesson[]; onDelete: (l: Lesson) => void }) {
   const { catalogs } = useApp()
@@ -420,7 +406,7 @@ export function StudentPage() {
   async function savePdf() {
     if (!detail) return
     try {
-      const file = await api.studentPdf(detail.student.ci, course?.categoryId ?? null, await logoDataUrl())
+      const file = await api.studentPdf(detail.student.ci, course?.categoryId ?? null, await academyLogoDataUrl(settings.academyLogo))
       if (!file) return
       toast.success('Ficha guardada en PDF', { action: { label: 'Abrir', onClick: () => void api.openPdf(file).catch((e) => toast.error(errorMessage(e))) } })
     } catch (e) {

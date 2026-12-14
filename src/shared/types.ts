@@ -1,7 +1,7 @@
 // Tipos compartidos entre el proceso principal (base de datos) y la interfaz.
 
 /** Listas configurables desde la app. Agregar una nueva es sumar su nombre acá y una tabla en las migraciones. */
-export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles', 'exam_instances'] as const
+export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles', 'exam_instances', 'expense_categories', 'income_categories'] as const
 export type CatalogKind = (typeof CATALOG_KINDS)[number]
 
 export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: string; placeholder: string }> = {
@@ -10,7 +10,9 @@ export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: str
   class_types: { plural: 'Tipos de clase', singular: 'tipo de clase', placeholder: 'Nuevo tipo de clase…' },
   eval_items: { plural: 'Ítems de evaluación', singular: 'ítem', placeholder: 'Nuevo ítem…' },
   vehicles: { plural: 'Vehículos', singular: 'vehículo', placeholder: 'Nuevo vehículo…' },
-  exam_instances: { plural: 'Instancias de prueba', singular: 'instancia', placeholder: 'Sigla de la instancia nueva (ej. RP/Prac)…' }
+  exam_instances: { plural: 'Instancias de prueba', singular: 'instancia', placeholder: 'Sigla de la instancia nueva (ej. RP/Prac)…' },
+  expense_categories: { plural: 'Tipos de egreso', singular: 'tipo de egreso', placeholder: 'Nuevo tipo de egreso…' },
+  income_categories: { plural: 'Tipos de ingreso', singular: 'tipo de ingreso', placeholder: 'Nuevo tipo de ingreso…' }
 }
 
 export interface CatalogItem {
@@ -29,13 +31,14 @@ export interface CatalogItem {
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 /** Módulos que se pueden prender y apagar. Apagar uno oculta sus pantallas; los datos se conservan. */
-export const MODULE_IDS = ['agenda', 'permits', 'payments', 'sends', 'stats'] as const
+export const MODULE_IDS = ['agenda', 'permits', 'payments', 'accounting', 'sends', 'stats'] as const
 export type ModuleId = (typeof MODULE_IDS)[number]
 
 export const MODULE_INFO: Record<ModuleId, { name: string; description: string }> = {
   agenda: { name: 'Agenda', description: 'Calendario de clases y pruebas, confirmaciones y recordatorios por WhatsApp.' },
   permits: { name: 'Permisos de práctica', description: 'Vencimiento del permiso (180 días desde el certificado médico) y avisos.' },
   payments: { name: 'Pagos', description: 'Precio de las clases contratadas, pagos, saldo de cada alumno y recordatorios de pago.' },
+  accounting: { name: 'Contabilidad', description: 'Gastos de la academia y otros ingresos, con el resultado de cada mes y el resumen para la contadora.' },
   sends: { name: 'Envíos pendientes', description: 'Lista de clases cargadas que todavía no se le mandaron al alumno y la columna «Notificación» en Alumnos.' },
   stats: { name: 'Estadísticas', description: 'Resumen del mes, del año y general, con gráficos.' }
 }
@@ -58,7 +61,13 @@ export interface TodoSectionSetting {
 }
 
 export interface Settings {
+  /** Nombre de la academia (la licencia lo trae al activarla). Vacío en una instalación nueva. */
   academyName: string
+  /**
+   * Logo de la academia: '' = sin logo (se ven sus iniciales), 'builtin' = el de Academia Las Piedras
+   * que viene con la app, o una imagen 'data:image/png;base64,…' elegida en Configuración.
+   */
+  academyLogo: string
   scoreMin: number
   scoreMax: number
   scoreStep: number
@@ -90,7 +99,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  academyName: 'Academia Las Piedras',
+  academyName: '',
+  academyLogo: '',
   scoreMin: 1,
   scoreMax: 10,
   scoreStep: 0.5,
@@ -115,7 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showCopyButton: false,
   shareInstructorComment: false,
   noShowChargesClass: false,
-  modules: { agenda: true, permits: true, payments: true, sends: true, stats: true },
+  modules: { agenda: true, permits: true, payments: true, accounting: true, sends: true, stats: true },
   permitDays: 180,
   permitWarnDays: 20,
   currency: '$',

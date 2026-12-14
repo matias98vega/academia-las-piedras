@@ -285,6 +285,54 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     rows.forEach(([name, description, mode], i) =>
       db.run('INSERT INTO exam_instances (name, description, exam_mode, sort) VALUES (?, ?, ?, ?)', [name, description, mode, i])
     )
+  },
+  // v12: nombre y logo de la academia configurables. Antes venían fijos de Academia Las Piedras:
+  // una base que ya tiene alumnos es de ella, así que se le dejan guardados los suyos.
+  (db) => {
+    const students = Number(db.exec('SELECT COUNT(*) FROM students')[0]?.values[0]?.[0] ?? 0)
+    if (students > 0) {
+      db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('academyName', ?)`, [JSON.stringify('Academia Las Piedras')])
+      db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('academyLogo', ?)`, [JSON.stringify('builtin')])
+    }
+  },
+  // v13: contabilidad. Egresos de la academia e ingresos que no son pagos de alumnos (esos están en
+  // payments), cada uno con su tipo (dos listas configurables).
+  (db) => {
+    db.exec(`
+      CREATE TABLE expense_categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE income_categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE accounting_entries (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('income', 'expense')),
+        date TEXT NOT NULL,
+        amount REAL NOT NULL,
+        category_id INTEGER,
+        description TEXT NOT NULL DEFAULT '',
+        method TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX accounting_entries_date ON accounting_entries(date);
+    `)
+    const expenses = [
+      'Combustible',
+      'Mantenimiento y reparaciones',
+      'Seguros',
+      'Patente y trámites de vehículos',
+      'Sueldos y honorarios',
+      'Alquiler',
+      'Luz, agua e internet',
+      'Teléfono',
+      'Impuestos y aportes (BPS, DGI)',
+      'Publicidad',
+      'Útiles y papelería',
+      'Comisiones bancarias',
+      'Otros gastos'
+    ]
+    const incomes = ['Trámites', 'Venta de material', 'Alquiler de vehículo para examen', 'Otros ingresos']
+    expenses.forEach((name, i) => db.run('INSERT INTO expense_categories (name, sort) VALUES (?, ?)', [name, i]))
+    incomes.forEach((name, i) => db.run('INSERT INTO income_categories (name, sort) VALUES (?, ?)', [name, i]))
   }
 ]
 

@@ -238,7 +238,7 @@ describe('repo', () => {
     expect(repo.todoList('2026-12-01', 600).reminders).toHaveLength(0)
 
     // con la Agenda apagada no aparece nada de turnos
-    repo.settingsSet({ modules: { agenda: false, permits: true, payments: true, sends: true, stats: true } })
+    repo.settingsSet({ modules: { agenda: false, permits: true, payments: true, accounting: true, sends: true, stats: true } })
     const off = repo.todoList('2026-12-01', 600)
     expect(off.reminders.length + off.reschedule.length + off.examResults.length + off.confirmations.length + off.waiting.length).toBe(0)
   })
@@ -296,6 +296,15 @@ describe('actualización de una base existente', () => {
     expect(d.lessons[0].categoryName).toBe('G1')
     expect(migrated.catalogList('vehicles').map((v) => v.name)).toEqual(['Auto', 'Moto'])
     expect(migrated.templatesList('reminder')).toHaveLength(1)
+    // la base ya tenía alumnos: es de Las Piedras y se queda con su nombre y su logo
+    expect(migrated.settingsGet()).toMatchObject({ academyName: 'Academia Las Piedras', academyLogo: 'builtin' })
+  })
+
+  it('una instalación nueva arranca sin nombre ni logo; el logo se valida al guardarlo', () => {
+    expect(repo.settingsGet()).toMatchObject({ academyName: '', academyLogo: '' })
+    expect(repo.settingsSet({ academyLogo: 'data:image/png;base64,iVBORw0KGgo=' }).academyLogo).toMatch(/^data:image\/png/)
+    expect(() => repo.settingsSet({ academyLogo: 'https://example.com/logo.png' })).toThrow(/PNG o JPG/)
+    expect(repo.settingsSet({ academyLogo: '' }).academyLogo).toBe('')
   })
 })
 
@@ -569,8 +578,8 @@ describe('pagos y permisos', () => {
   })
 
   it('los módulos nuevos vienen prendidos y se pueden apagar', () => {
-    expect(repo.settingsGet().modules).toEqual({ agenda: true, permits: true, payments: true, sends: true, stats: true })
-    repo.settingsSet({ modules: { agenda: true, permits: false, payments: true, sends: true, stats: true } })
+    expect(repo.settingsGet().modules).toEqual({ agenda: true, permits: true, payments: true, accounting: true, sends: true, stats: true })
+    repo.settingsSet({ modules: { agenda: true, permits: false, payments: true, accounting: true, sends: true, stats: true } })
     expect(repo.settingsGet().modules.permits).toBe(false)
   })
 })
@@ -588,5 +597,60 @@ describe('paquetes', () => {
     const pk = repo.studentGet('45123370')!.packages
     expect(pk.map((x) => [x.packageName, x.quantity, x.price])).toEqual([['Paquete 10 clases', 10, 5500], ['Clase suelta auto', 3, 1950]])
     expect(repo.pricePackagesList().map((x) => [x.name, x.price])).toEqual([['Paquete 10 clases', 6000]])
+  })
+})
+
+describe('contabilidad', () => {
+  const cat = (kind: 'expense_categories' | 'income_categories', name: string) => repo.catalogList(kind).find((c) => c.name === name)!.id
+
+  it('trae tipos de egreso e ingreso de fábrica', () => {
+    expect(repo.catalogList('expense_categories').map((c) => c.name)).toContain('Combustible')
+    expect(repo.catalogList('income_categories').map((c) => c.name)).toContain('Otros ingresos')
+  })
+
+  it('suma egresos, otros ingresos y los pagos de los alumnos', () => {
+    repo.studentSave({ ci: '45123370', firstName: 'Lucía', lastName: 'F', categoryId: null, phone: '', email: '', notes: '', active: true })
+    repo.paymentSave({ studentCi: '45123370', date: '2026-12-03', amount: 3000, method: 'Efectivo', note: '' })
+    repo.paymentSave({ studentCi: '45123370', date: '2026-11-20', amount: 1000, method: 'Efectivo', note: '' })
+    const fuel = cat('expense_categories', 'Combustible')
+    repo.accountingSave({ kind: 'expense', date: '2026-12-05', amount: 1500, categoryId: fuel, description: 'Nafta auto 1', method: 'Tarjeta', note: '' })
+    repo.accountingSave({ kind: 'expense', date: '2026-12-10', amount: 500.5, categoryId: fuel, description: '', method: 'Efectivo', note: '' })
+    repo.accountingSave({ kind: 'expense', date: '2026-12-11', amount: 2000, categoryId: null, description: 'Varios', method: 'Efectivo', note: '' })
+    repo.accountingSave({ kind: 'income', date: '2026-12-12', amount: 800, categoryId: cat('income_categories', 'Venta de material'), description: 'Manual', method: 'Efectivo', note: '' })
+    repo.accountingSave({ kind: 'expense', date: '2027-01-02', amount: 99, categoryId: fuel, description: '', method: 'Efectivo', note: '' })
+
+    const r = repo.accountingReport('2026-12-01', '2026-12-31')
+    expect(r).toMatchObject({ studentPayments: 3000, otherIncome: 800, income: 3800, expense: 4000.5, result: -200.5 })
+    expect(r.expenseByCategory).toEqual([
+      { name: 'Combustible', total: 2000.5 },
+      { name: 'Sin tipo', total: 2000 }
+    ])
+    expect(r.incomeByCategory).toEqual([
+      { name: 'Cobros a alumnos', total: 3000 },
+      { name: 'Venta de material', total: 800 }
+    ])
+    expect(r.entries.map((e) => e.date)).toEqual(['2026-12-12', '2026-12-11', '2026-12-10', '2026-12-05'])
+    expect(r.months).toHaveLength(12)
+    expect(r.months.at(-1)).toEqual({ month: '2026-12', income: 3800, expense: 4000.5, result: -200.5 })
+    expect(r.months.at(-2)).toEqual({ month: '2026-11', income: 1000, expense: 0, result: 1000 })
+
+    // con el módulo Pagos apagado, los pagos no cuentan
+    repo.settingsSet({ modules: { ...repo.settingsGet().modules, payments: false } })
+    expect(repo.accountingReport('2026-12-01', '2026-12-31')).toMatchObject({ studentPayments: 0, income: 800 })
+  })
+
+  it('valida, edita y borra; un tipo usado se desactiva en vez de borrarse', () => {
+    expect(() => repo.accountingSave({ kind: 'expense', date: '2026-12-05', amount: 0, categoryId: null, description: '', method: '', note: '' })).toThrow(/mayor a 0/)
+    const incomeId = cat('income_categories', 'Trámites')
+    // un egreso no puede tener un tipo de la lista de ingresos (salvo que coincida el id con uno de egresos)
+    const bogus = Math.max(...repo.catalogList('expense_categories', true).map((c) => c.id)) + 100
+    expect(() => repo.accountingSave({ kind: 'expense', date: '2026-12-05', amount: 10, categoryId: bogus, description: '', method: '', note: '' })).toThrow(/ya no existe/)
+    const e = repo.accountingSave({ kind: 'income', date: '2026-12-05', amount: 10, categoryId: incomeId, description: 'Trámite', method: 'Efectivo', note: '' })
+    expect(e.categoryName).toBe('Trámites')
+    const edited = repo.accountingSave({ ...e, amount: 25 })
+    expect(edited.amount).toBe(25)
+    expect(repo.catalogDelete('income_categories', incomeId)).toBe('deactivated')
+    repo.accountingDelete(e.id)
+    expect(repo.accountingReport('2026-12-01', '2026-12-31').entries).toHaveLength(0)
   })
 })

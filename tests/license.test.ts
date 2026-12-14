@@ -1,0 +1,430 @@
+// Licencias: las reglas compartidas, el servidor y la app hablando entre sí con firmas reales.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { computeLicenseView, normalizeCode, splitToken, encodePayload, type LicensePayload } from '../src/shared/license'
+import { academyStatus, addMonths, extendPaidUntil, newCode, todayUy } from '../server/src/rules'
+import { handle } from '../server/src/index'
+import { hmacHex } from '../server/src/mercadopago'
+import type { Env } from '../server/src/types'
+import { LicenseManager } from '../src/main/license'
+import { fakeD1 } from './helpers/fake-d1'
+
+// ---------------- reglas ----------------
+
+describe('códigos de activación', () => {
+  it('acepta minúsculas, espacios y guiones', () => {
+    expect(normalizeCode(' abcd efgh-jkmn ')).toBe('ABCD-EFGH-JKMN')
+  })
+  it('rechaza largo equivocado y letras que se confunden', () => {
+    expect(normalizeCode('ABCD-EFGH')).toBeNull()
+    expect(normalizeCode('ABCD-EFGH-JKM0')).toBeNull() // 0 no está en el alfabeto
+    expect(normalizeCode('ABCD-EFGH-JKMI')).toBeNull() // I tampoco
+  })
+  it('los códigos nuevos tienen la forma correcta y no se repiten', () => {
+    const codes = new Set(Array.from({ length: 200 }, () => newCode()))
+    expect(codes.size).toBe(200)
+    for (const c of codes) expect(normalizeCode(c)).toBe(c)
+  })
+})
+
+describe('estado del abono', () => {
+  const base = { billing: 'mercadopago' as const, suspended: 0 }
+  it('al día hasta la fecha pagada inclusive', () => {
+    expect(academyStatus({ ...base, paid_until: '2026-12-10' }, '2026-12-10', 15).status).toBe('active')
+  })
+  it('falló el cobro durante los días de gracia, y después suspendida', () => {
+    const s = academyStatus({ ...base, paid_until: '2026-12-10' }, '2026-12-11', 15)
+    expect(s).toMatchObject({ status: 'payment_issue', graceUntil: '2026-12-25' })
+    expect(academyStatus({ ...base, paid_until: '2026-12-10' }, '2026-12-25', 15).status).toBe('payment_issue')
+    expect(academyStatus({ ...base, paid_until: '2026-12-10' }, '2026-12-26', 15).status).toBe('suspended')
+  })
+  it('sin cargo siempre al día; suspendida a mano pisa todo', () => {
+    expect(academyStatus({ billing: 'free', suspended: 0, paid_until: null }, '2030-01-01', 15).status).toBe('active')
+    expect(academyStatus({ ...base, suspended: 1, paid_until: '2099-01-01' }, '2026-12-10', 15).status).toBe('suspended')
+  })
+  it('sumar meses respeta el fin de mes', () => {
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28')
+    expect(addMonths('2028-01-31', 1)).toBe('2028-02-29')
+    expect(addMonths('2026-12-15', 1)).toBe('2027-01-15')
+  })
+  it('un cobro durante la gracia sigue desde el vencimiento (la gracia no es gratis)', () => {
+    expect(extendPaidUntil('2026-12-10', '2026-12-20', 15)).toBe('2027-01-10')
+    expect(extendPaidUntil('2026-12-10', '2026-12-25', 15)).toBe('2027-01-10') // último día de gracia
+    expect(extendPaidUntil('2026-12-10', '2026-12-05', 15)).toBe('2027-01-10') // pagó antes
+  })
+  it('si vuelve después de estar suspendida, arranca desde el día del pago', () => {
+    expect(extendPaidUntil('2026-12-10', '2026-12-26', 15)).toBe('2027-01-26')
+    expect(extendPaidUntil(null, '2026-12-26', 15)).toBe('2027-01-26')
+    expect(extendPaidUntil('2026-12-10', '2027-03-01', 15, 3)).toBe('2027-06-01')
+  })
+  it('la fecha de hoy es la de Uruguay', () => {
+    // 01:00 UTC del 10/12 todavía es 9/12 en Montevideo (UTC−3)
+    expect(todayUy(new Date('2026-12-10T01:00:00Z'))).toBe('2026-12-09')
+  })
+})
+
+describe('qué muestra la app', () => {
+  const payload: LicensePayload = {
+    v: 1,
+    academyId: 'a',
+    academyName: 'Academia X',
+    plan: 'Abono mensual',
+    status: 'active',
+    paidUntil: '2027-01-10',
+    graceUntil: null,
+    deviceId: 'd',
+    issuedAt: '2026-12-10T12:00:00Z',
+    validUntil: '2027-01-09T12:00:00Z',
+    graceDays: 7
+  }
+  const input = { enabled: true, payload: null, now: new Date('2026-12-10T12:00:00Z'), lastCheck: null, lastError: null }
+
+  it('apagadas: como antes, sin bloquear', () => {
+    expect(computeLicenseView({ ...input, enabled: false })).toMatchObject({ state: 'disabled', blocked: false })
+  })
+  it('sin licencia (con datos o sin): pide activar, sin plazo', () => {
+    expect(computeLicenseView(input)).toMatchObject({ state: 'needs_activation', blocked: true })
+  })
+  it('al día y con gracia funciona; suspendida se bloquea', () => {
+    expect(computeLicenseView({ ...input, payload })).toMatchObject({ state: 'active', blocked: false, offlineDaysLeft: 30 })
+    expect(computeLicenseView({ ...input, payload: { ...payload, status: 'payment_issue' } })).toMatchObject({ state: 'payment_issue', blocked: false })
+    expect(computeLicenseView({ ...input, payload: { ...payload, status: 'suspended' } })).toMatchObject({ state: 'suspended', blocked: true })
+  })
+  it('vence sola sin conectarse: gracia después de la fecha pagada y bloqueo al terminar', () => {
+    const long = { ...payload, validUntil: '2027-12-31T00:00:00Z' }
+    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-11T15:00:00Z') })).toMatchObject({ state: 'payment_issue', graceUntil: '2027-01-17', blocked: false })
+    expect(computeLicenseView({ ...input, payload: long, now: new Date('2027-01-18T15:00:00Z') })).toMatchObject({ state: 'suspended', blocked: true })
+  })
+  it('sin conectarse más de 30 días se bloquea hasta verificar', () => {
+    expect(computeLicenseView({ ...input, payload, now: new Date('2027-01-10T00:00:00Z') })).toMatchObject({ state: 'stale', blocked: true })
+  })
+  it('si atrasan el reloj se bloquea', () => {
+    // la licencia se firmó el 10/12: con la computadora en 01/12 no vale
+    expect(computeLicenseView({ ...input, payload, now: new Date('2026-12-01T12:00:00Z') })).toMatchObject({ state: 'clock', blocked: true })
+    // ni volver atrás de la última vez que se usó
+    expect(computeLicenseView({ ...input, payload, lastSeen: '2026-12-20T12:00:00Z', now: new Date('2026-12-15T12:00:00Z') })).toMatchObject({ state: 'clock', blocked: true })
+    // unas horas para atrás (cambio de hora) no es problema
+    expect(computeLicenseView({ ...input, payload, lastSeen: '2026-12-10T18:00:00Z', now: new Date('2026-12-10T13:00:00Z') }).blocked).toBe(false)
+  })
+})
+
+// ---------------- servidor + app ----------------
+
+const ADMIN = 'clave-del-panel'
+const MP_SECRET = 'secreto-webhook'
+
+function keys() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
+  return {
+    pub: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+    priv: privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+  }
+}
+
+describe('servidor de licencias con la app', () => {
+  let env: Env
+  let pub: string
+  let now: Date
+  let mpCalls: { method: string; url: string; body?: unknown }[]
+  let mpResponses: Record<string, unknown>
+  let dir: string
+
+  const deps = () => ({
+    now: () => now,
+    fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url)
+      mpCalls.push({ method: init?.method ?? 'GET', url: u, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      const key = `${init?.method ?? 'GET'} ${u.replace('https://api.mercadopago.com', '')}`
+      if (!(key in mpResponses)) return new Response(JSON.stringify({ message: 'no encontrado' }), { status: 404 })
+      return new Response(JSON.stringify(mpResponses[key]), { status: 200 })
+    }) as typeof fetch
+  })
+  const server = (req: Request) => handle(req, env, deps())
+  const adminCall = async (method: string, route: string, body?: unknown) => {
+    const res = await server(new Request(`https://lic.test${route}`, { method, headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }))
+    return { status: res.status, data: (await res.json()) as Record<string, any> }
+  }
+  const app = (name: string) =>
+    new LicenseManager({
+      file: path.join(dir, name, 'licencia.json'),
+      serverUrl: 'https://lic.test',
+      publicKey: pub,
+      appVersion: '0.18.0',
+      deviceName: name,
+      now: () => now,
+      fetchImpl: ((url: string | URL | Request, init?: RequestInit) => server(new Request(String(url), init))) as typeof fetch
+    })
+
+  beforeEach(async () => {
+    const k = keys()
+    pub = k.pub
+    now = new Date('2026-12-10T15:00:00Z')
+    mpCalls = []
+    mpResponses = {}
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'licencias-'))
+    env = { DB: await fakeD1(), LICENSE_PRIVATE_KEY: k.priv, ADMIN_TOKEN: ADMIN, MP_ACCESS_TOKEN: 'TEST-token', MP_WEBHOOK_SECRET: MP_SECRET, PUBLIC_URL: 'https://lic.test' }
+  })
+
+  async function newAcademy(extra: Record<string, unknown> = {}) {
+    const r = await adminCall('POST', '/admin/academies', { name: 'Academia del Centro', email: 'centro@example.com', ...extra })
+    expect(r.status).toBe(200)
+    return r.data.academy as { id: string; code: string; paid_until: string; max_devices: number }
+  }
+
+  it('el panel pide su clave', async () => {
+    const res = await server(new Request('https://lic.test/admin/academies'))
+    expect(res.status).toBe(401)
+  })
+
+  it('crea la academia con 30 días para configurar el pago y 1 computadora', async () => {
+    const a = await newAcademy()
+    expect(a.paid_until).toBe('2027-01-09')
+    expect(a.max_devices).toBe(1)
+    expect(normalizeCode(a.code)).toBe(a.code)
+  })
+
+  it('activa, verifica la firma y muestra el estado', async () => {
+    const a = await newAcademy()
+    const pc = app('notebook')
+    expect(pc.view().state).toBe('needs_activation')
+    const v = await pc.activate(a.code.toLowerCase().replace(/-/g, ' '))
+    expect(v).toMatchObject({ state: 'active', academyName: 'Academia del Centro', paidUntil: '2027-01-09' })
+    // queda guardada y se lee de nuevo al abrir la app
+    expect(app('notebook').view().state).toBe('active')
+  })
+
+  it('una prueba por academia: avisa si el celular, el RUT o el nombre ya existen', async () => {
+    await newAcademy({ phone: '099 123 456' })
+    // el mismo celular escrito de otra forma
+    const again = await adminCall('POST', '/admin/academies', { name: 'Otra Academia', phone: '+598 99123456' })
+    expect(again.status).toBe(409)
+    expect(again.data.error).toMatch(/Academia del Centro \(el mismo celular/)
+    expect(again.data.error).toMatch(/trialDays/)
+    // el mismo nombre con otras mayúsculas y tildes
+    expect((await adminCall('POST', '/admin/academies', { name: 'ACADÉMIA  del centro' })).status).toBe(409)
+    // sin prueba, o confirmando que es otra academia, se crea
+    const noTrial = await adminCall('POST', '/admin/academies', { name: 'Otra Academia', phone: '099123456', trialDays: 0 })
+    expect(noTrial.status).toBe(200)
+    expect(noTrial.data.academy.paid_until).toBe('2026-12-10')
+    expect((await adminCall('POST', '/admin/academies', { name: 'Academia del Centro', force: true })).status).toBe(200)
+    // el RUT es opcional; si se carga, también se compara
+    await adminCall('POST', '/admin/academies', { name: 'Academia Norte', rut: '21.234.567.0019', trialDays: 0 })
+    expect((await adminCall('POST', '/admin/academies', { name: 'Norte Conductores', rut: '212345670019' })).status).toBe(409)
+    expect((await adminCall('POST', '/admin/academies', { name: 'Academia Sur', phone: '098 765 432' })).status).toBe(200)
+  })
+
+  it('un código equivocado da un mensaje claro', async () => {
+    await newAcademy()
+    await expect(app('pc').activate('ABCD-EFGH-JKMN')).rejects.toThrow(/no corresponde a ninguna academia/)
+    await expect(app('pc').activate('123')).rejects.toThrow(/12 letras y números/)
+  })
+
+  it('respeta el límite de computadoras y deja liberar una', async () => {
+    const a = await newAcademy()
+    const first = app('pc1')
+    await first.activate(a.code)
+    await expect(app('pc2').activate(a.code)).rejects.toThrow(/ya tiene 1 computadora activada/)
+    await first.release()
+    // liberada queda bloqueada (con sus datos) hasta activarla de nuevo
+    expect(first.view()).toMatchObject({ state: 'needs_activation', blocked: true })
+    expect((await app('pc2').activate(a.code)).state).toBe('active')
+  })
+
+  it('reactivar la misma computadora no ocupa otro lugar', async () => {
+    const a = await newAcademy({ maxDevices: 1 })
+    const pc = app('pc')
+    await pc.activate(a.code)
+    await pc.activate(a.code)
+    expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.devices).toHaveLength(1)
+  })
+
+  it('una licencia copiada a otra computadora o modificada no sirve', async () => {
+    const a = await newAcademy()
+    await app('original').activate(a.code)
+    const original = JSON.parse(fs.readFileSync(path.join(dir, 'original', 'licencia.json'), 'utf8'))
+
+    // copiar el archivo a otra computadora: la licencia es para otro deviceId
+    const other = app('otra')
+    const otherFile = path.join(dir, 'otra', 'licencia.json')
+    const otherData = JSON.parse(fs.readFileSync(otherFile, 'utf8'))
+    fs.writeFileSync(otherFile, JSON.stringify({ ...otherData, token: original.token }))
+    expect(app('otra').view().state).toBe('needs_activation')
+    void other
+
+    // cambiar los datos (por ejemplo, la fecha de pago) rompe la firma
+    const parts = splitToken(original.token)!
+    const forged = `${encodePayload({ ...parts.payload, paidUntil: '2099-12-31' })}.${original.token.split('.')[1]}`
+    fs.writeFileSync(path.join(dir, 'original', 'licencia.json'), JSON.stringify({ ...original, token: forged }))
+    expect(app('original').view().state).toBe('needs_activation')
+  })
+
+  it('pasa a "falló el cobro" y después a suspendida; la app se entera al renovar', async () => {
+    const a = await newAcademy()
+    const pc = app('pc')
+    await pc.activate(a.code)
+    now = new Date('2027-01-12T15:00:00Z') // venció el 09/01
+    expect((await pc.refresh()).state).toBe('payment_issue')
+    expect(pc.view().graceUntil).toBe('2027-01-16')
+    now = new Date('2027-01-17T15:00:00Z')
+    expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
+  })
+
+  it('se bloquea al vencer aunque no se conecte', async () => {
+    const a = await newAcademy()
+    const pc = app('pc')
+    await pc.activate(a.code)
+    now = new Date('2027-01-17T15:00:00Z') // venció el 09/01 y la gracia terminó el 16/01
+    expect(pc.view()).toMatchObject({ state: 'suspended', blocked: true })
+  })
+
+
+  it('sin internet guarda la última licencia; a los 30 días pide conectarse', async () => {
+    const a = await newAcademy({ billing: 'free' })
+    await app('pc').activate(a.code)
+    const offline = new LicenseManager({
+      file: path.join(dir, 'pc', 'licencia.json'),
+      serverUrl: 'https://lic.test',
+      publicKey: pub,
+      appVersion: '0.18.0',
+      deviceName: 'pc',
+      now: () => now,
+      fetchImpl: (async () => {
+        throw new Error('sin red')
+      }) as typeof fetch
+    })
+    const v = await offline.refresh()
+    expect(v.state).toBe('active')
+    expect(v.lastError).toMatch(/Sin conexión/)
+    now = new Date('2027-01-10T16:00:00Z')
+    expect(offline.view()).toMatchObject({ state: 'stale', blocked: true })
+  })
+
+  it('si se libera la computadora desde el panel, queda sin licencia pero con sus datos', async () => {
+    const a = await newAcademy()
+    const pc = new LicenseManager({
+      file: path.join(dir, 'pc', 'licencia.json'),
+      serverUrl: 'https://lic.test',
+      publicKey: pub,
+      appVersion: '0.18.0',
+      deviceName: 'pc',
+      now: () => now,
+      fetchImpl: ((url: string | URL | Request, init?: RequestInit) => server(new Request(String(url), init))) as typeof fetch
+    })
+    await pc.activate(a.code)
+    await adminCall('DELETE', `/admin/academies/${a.id}/devices/${pc.deviceId}`)
+    const v = await pc.refresh()
+    expect(v).toMatchObject({ state: 'needs_activation', blocked: true })
+    expect(v.lastError).toMatch(/se liberó/)
+  })
+
+  it('un pago por transferencia desde el panel sigue la misma regla', async () => {
+    const a = await newAcademy({ billing: 'manual', trialDays: 0 })
+    now = new Date('2026-12-15T15:00:00Z') // dentro de los 7 días de gracia
+    const r = await adminCall('PATCH', `/admin/academies/${a.id}`, { registerPayment: { months: 2, note: 'transferencia BROU' } })
+    expect(r.data.academy.paid_until).toBe('2027-02-10')
+    const detail = await adminCall('GET', `/admin/academies/${a.id}`)
+    expect(detail.data.events.some((e: { kind: string }) => e.kind === 'payment')).toBe(true)
+  })
+
+  it('el panel puede suspender a mano y cambiar el código', async () => {
+    const a = await newAcademy()
+    const pc = app('pc')
+    await pc.activate(a.code)
+    const r = await adminCall('PATCH', `/admin/academies/${a.id}`, { suspended: true, newCode: true })
+    expect(r.data.academy.code).not.toBe(a.code)
+    expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
+    await expect(app('otra').activate(a.code)).rejects.toThrow(/no corresponde/)
+  })
+
+  describe('Mercado Pago', () => {
+    it('crea la suscripción con el monto y la moneda, y guarda su id', async () => {
+      const a = await newAcademy()
+      const pc = app('pc')
+      await pc.activate(a.code)
+      mpResponses['POST /preapproval'] = { id: 'pre123', status: 'pending', init_point: 'https://www.mercadopago.com.uy/subscriptions/checkout?preapproval_id=pre123' }
+      expect(await pc.payLink()).toMatch(/^https:\/\/www\.mercadopago/)
+      const sent = mpCalls[0].body as Record<string, any>
+      expect(sent).toMatchObject({ external_reference: a.id, payer_email: 'centro@example.com', back_url: 'https://lic.test/gracias' })
+      expect(sent.auto_recurring).toMatchObject({ frequency: 1, frequency_type: 'months', transaction_amount: 1800, currency_id: 'UYU' })
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.mp_preapproval_id).toBe('pre123')
+    })
+
+    it('sin email no se puede crear la suscripción', async () => {
+      const a = await newAcademy({ email: '' })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      await expect(pc.payLink()).rejects.toThrow(/Falta el email/)
+    })
+
+    async function notify(type: string, id: string, secret = MP_SECRET) {
+      const ts = String(Math.floor(now.getTime() / 1000))
+      const requestId = 'req-1'
+      const v1 = await hmacHex(secret, `id:${id};request-id:${requestId};ts:${ts};`)
+      return server(
+        new Request(`https://lic.test/v1/mercadopago?type=${type}&data.id=${id}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': requestId },
+          body: JSON.stringify({ type, action: 'created', data: { id } })
+        })
+      )
+    }
+
+    it('un cobro aprobado dentro de la gracia paga desde el vencimiento y la app queda al día', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      now = new Date('2026-12-15T15:00:00Z')
+      expect((await pc.refresh()).state).toBe('payment_issue')
+
+      mpResponses['GET /authorized_payments/777'] = { id: 777, preapproval_id: 'pre123', debit_date: '2026-12-15T10:00:00Z', payment: { status: 'approved' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      expect((await notify('subscription_authorized_payment', '777')).status).toBe(200)
+
+      const v = await pc.refresh()
+      // venció el 10/12 y pagó el 15/12: el mes va del 10/12 al 10/01 (los 5 días de gracia se descuentan)
+      expect(v).toMatchObject({ state: 'active', paidUntil: '2027-01-10' })
+    })
+
+    it('si Mercado Pago avisa dos veces el mismo cobro, se cuenta una sola vez', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      mpResponses['GET /authorized_payments/777'] = { id: 777, preapproval_id: 'pre123', debit_date: '2026-12-10T10:00:00Z', payment: { status: 'approved' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      await notify('subscription_authorized_payment', '777')
+      await notify('subscription_authorized_payment', '777')
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2027-01-10')
+    })
+
+    it('volviendo a pagar después de suspendida, se desbloquea desde el día del pago', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      now = new Date('2027-01-05T15:00:00Z')
+      expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
+      mpResponses['GET /authorized_payments/900'] = { id: 900, preapproval_id: 'pre123', debit_date: '2027-01-05T15:00:00Z', payment: { status: 'approved' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      await notify('subscription_authorized_payment', '900')
+      expect(await pc.refresh()).toMatchObject({ state: 'active', blocked: false, paidUntil: '2027-02-05' })
+    })
+
+    it('rechaza notificaciones sin la firma correcta y no toca nada', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      mpResponses['GET /authorized_payments/777'] = { id: 777, preapproval_id: 'pre123', payment: { status: 'approved' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      expect((await notify('subscription_authorized_payment', '777', 'otra-clave')).status).toBe(401)
+      expect(mpCalls).toHaveLength(0)
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2026-12-10')
+    })
+
+    it('un cobro rechazado no extiende el pago', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      mpResponses['GET /authorized_payments/778'] = { id: 778, preapproval_id: 'pre123', payment: { status: 'rejected' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      expect((await notify('subscription_authorized_payment', '778')).status).toBe(200)
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2026-12-10')
+    })
+  })
+})
