@@ -333,6 +333,67 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     const incomes = ['Trámites', 'Venta de material', 'Alquiler de vehículo para examen', 'Otros ingresos']
     expenses.forEach((name, i) => db.run('INSERT INTO expense_categories (name, sort) VALUES (?, ?)', [name, i]))
     incomes.forEach((name, i) => db.run('INSERT INTO income_categories (name, sort) VALUES (?, ?)', [name, i]))
+  },
+  // v14: lo que pide la contadora. Nº de alumno (el de las planillas de papel), medios de pago
+  // configurables (con su tipo: contado, transferencia, débito, crédito), categoría y comprobante en
+  // cada pago, Nº de factura en pagos y movimientos, socios, y dos movimientos nuevos: depósitos (de un medio a otro) y retiros de socios.
+  (db) => {
+    const students = Number(db.exec('SELECT COUNT(*) FROM students')[0]?.values[0]?.[0] ?? 0)
+    db.exec(`
+      ALTER TABLE students ADD COLUMN file_number TEXT NOT NULL DEFAULT '';
+      ALTER TABLE payments ADD COLUMN category_id INTEGER REFERENCES categories(id);
+      ALTER TABLE payments ADD COLUMN voucher TEXT NOT NULL DEFAULT '';
+      ALTER TABLE payments ADD COLUMN invoice TEXT NOT NULL DEFAULT '';
+      ALTER TABLE payments ADD COLUMN method_kind TEXT NOT NULL DEFAULT 'other';
+      UPDATE payments SET category_id = (SELECT s.category_id FROM students s WHERE s.ci = payments.student_ci);
+      CREATE TABLE payment_methods (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0, method_kinds TEXT NOT NULL DEFAULT 'other');
+      CREATE TABLE partners (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE accounting_entries_new (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('income', 'expense', 'deposit', 'withdrawal')),
+        date TEXT NOT NULL,
+        amount REAL NOT NULL,
+        category_id INTEGER,
+        description TEXT NOT NULL DEFAULT '',
+        method TEXT NOT NULL DEFAULT '',
+        method_kind TEXT NOT NULL DEFAULT 'other',
+        to_method TEXT NOT NULL DEFAULT '',
+        invoice TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO accounting_entries_new (id, kind, date, amount, category_id, description, method, note, created_at, updated_at)
+        SELECT id, kind, date, amount, category_id, description, method, note, created_at, updated_at FROM accounting_entries;
+      DROP TABLE accounting_entries;
+      ALTER TABLE accounting_entries_new RENAME TO accounting_entries;
+      CREATE INDEX accounting_entries_date ON accounting_entries(date);
+    `)
+    // cada medio dice para qué tipos sirve: al cobrar se elige el tipo y después el banco o la tarjeta
+    const methods: [string, string, number][] = [
+      ['Efectivo', 'cash', 1],
+      ['Visa', 'debit,credit', 1],
+      ['Mastercard', 'debit,credit', 1],
+      ['BBVA', 'transfer', 1],
+      ['Itaú', 'transfer', 1],
+      ['BROU', 'transfer', 1],
+      ['Mercado Pago', 'transfer', 1],
+      ['Otro', 'other', 1]
+    ]
+    // los genéricos de antes quedan para lo ya cargado, pero apagados: ahora se elige el banco o la tarjeta
+    const legacy: Record<string, string> = { transferencia: 'transfer', tarjeta: 'debit,credit' }
+    const used = db.exec(`SELECT method FROM payments UNION SELECT method FROM accounting_entries UNION SELECT to_method FROM accounting_entries`)[0]?.values ?? []
+    for (const [m] of used) {
+      const name = String(m ?? '').trim()
+      if (name && !methods.some(([n]) => n.toLowerCase() === name.toLowerCase())) methods.push([name, legacy[name.toLowerCase()] ?? 'other', legacy[name.toLowerCase()] ? 0 : 1])
+    }
+    methods.forEach(([name, kinds, active], i) => {
+      db.run('INSERT INTO payment_methods (name, sort, method_kinds, active) VALUES (?, ?, ?, ?)', [name, i, kinds, active])
+      // lo ya cargado toma el primer tipo de su medio (con "Tarjeta" no se sabe: queda débito)
+      for (const table of ['payments', 'accounting_entries']) db.run(`UPDATE ${table} SET method_kind = ? WHERE lower(method) = lower(?)`, [kinds.split(',')[0], name])
+    })
+    // Las Piedras usa el Nº de las planillas; una academia nueva lo prende si quiere
+    if (students > 0) db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('studentNumbers', 'true')`)
   }
 ]
 

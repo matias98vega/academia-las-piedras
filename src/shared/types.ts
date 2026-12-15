@@ -1,7 +1,7 @@
 // Tipos compartidos entre el proceso principal (base de datos) y la interfaz.
 
 /** Listas configurables desde la app. Agregar una nueva es sumar su nombre acá y una tabla en las migraciones. */
-export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles', 'exam_instances', 'expense_categories', 'income_categories'] as const
+export const CATALOG_KINDS = ['categories', 'instructors', 'class_types', 'eval_items', 'vehicles', 'exam_instances', 'expense_categories', 'income_categories', 'payment_methods', 'partners'] as const
 export type CatalogKind = (typeof CATALOG_KINDS)[number]
 
 export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: string; placeholder: string }> = {
@@ -12,7 +12,35 @@ export const CATALOG_LABELS: Record<CatalogKind, { plural: string; singular: str
   vehicles: { plural: 'Vehículos', singular: 'vehículo', placeholder: 'Nuevo vehículo…' },
   exam_instances: { plural: 'Instancias de prueba', singular: 'instancia', placeholder: 'Sigla de la instancia nueva (ej. RP/Prac)…' },
   expense_categories: { plural: 'Tipos de egreso', singular: 'tipo de egreso', placeholder: 'Nuevo tipo de egreso…' },
-  income_categories: { plural: 'Tipos de ingreso', singular: 'tipo de ingreso', placeholder: 'Nuevo tipo de ingreso…' }
+  income_categories: { plural: 'Tipos de ingreso', singular: 'tipo de ingreso', placeholder: 'Nuevo tipo de ingreso…' },
+  payment_methods: { plural: 'Medios de pago', singular: 'medio de pago', placeholder: 'Nuevo medio de pago (ej. BBVA, Visa, Mercado Pago)…' },
+  partners: { plural: 'Socios', singular: 'socio', placeholder: 'Nombre del socio…' }
+}
+
+/** Cómo se cobró: sale del medio de pago (Configuración → Contabilidad). */
+export type MethodKind = 'cash' | 'transfer' | 'debit' | 'credit' | 'other'
+
+export const METHOD_KIND_LABELS: Record<MethodKind, string> = {
+  cash: 'Contado',
+  debit: 'Débito',
+  credit: 'Crédito',
+  transfer: 'Transferencia',
+  other: 'Otro'
+}
+
+/** Los tipos en el orden en que se muestran. */
+export const METHOD_KINDS = Object.keys(METHOD_KIND_LABELS) as MethodKind[]
+
+/** Lee la lista de tipos guardada ("debit,credit"); sin ninguno válido, "otro". */
+export function parseMethodKinds(v: unknown): MethodKind[] {
+  const list = String(v ?? '').split(',')
+  const kinds = METHOD_KINDS.filter((k) => list.includes(k))
+  return kinds.length ? kinds : ['other']
+}
+
+/** Con tarjeta se anota el número del comprobante del POS. */
+export function methodHasVoucher(kind: MethodKind | undefined): boolean {
+  return kind === 'debit' || kind === 'credit'
 }
 
 export interface CatalogItem {
@@ -26,6 +54,8 @@ export interface CatalogItem {
   description?: string
   /** Solo instancias de prueba: qué rinde el alumno en esa instancia. */
   examMode?: ExamMode
+  /** Solo medios de pago: para qué tipos sirve (una tarjeta sirve para débito y crédito). */
+  methodKinds?: MethodKind[]
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -96,6 +126,8 @@ export interface Settings {
   todoSections: TodoSectionSetting[]
   /** Atajos de teclado cambiados (id de la acción → combinación, null = sin atajo). Ver src/shared/shortcuts.ts. */
   shortcuts: Record<string, string | null>
+  /** Nº del alumno (el de las planillas de papel) al registrarlo, en la lista y en la contabilidad. */
+  studentNumbers: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -131,7 +163,8 @@ export const DEFAULT_SETTINGS: Settings = {
   currency: '$',
   classPrice: 0,
   todoSections: TODO_SECTION_IDS.map((id) => ({ id, highlight: id === 'reschedule' || id === 'examResults' })),
-  shortcuts: {}
+  shortcuts: {},
+  studentNumbers: false
 }
 
 /** El orden guardado, sin repetidos ni secciones que ya no existen, y con las nuevas al final. */
@@ -146,6 +179,8 @@ export function todoSectionsOrder(saved: TodoSectionSetting[] | undefined): Todo
 
 export interface Student {
   ci: string // solo dígitos, es el identificador
+  /** Nº del alumno en las planillas de la academia (opcional; se prende en Configuración → General). */
+  fileNumber: string
   firstName: string
   lastName: string
   categoryId: number | null
@@ -158,6 +193,8 @@ export interface Student {
 
 export interface StudentInput {
   ci: string
+  /** Sin el campo, al editar se conserva el que tenía. */
+  fileNumber?: string
   firstName: string
   lastName: string
   categoryId: number | null
@@ -287,10 +324,31 @@ export interface Payment {
   date: string
   amount: number
   method: string
+  /** Cómo se cobró con ese medio: contado, débito, crédito, transferencia… */
+  methodKind: MethodKind
   note: string
+  /** Curso (categoría) al que corresponde el pago, para separar auto y moto en la contabilidad. */
+  categoryId: number | null
+  categoryName: string | null
+  /** Nº del comprobante del POS (pagos con tarjeta). */
+  voucher: string
+  /** Nº de la factura, si se hizo. */
+  invoice: string
 }
 
-export const PAYMENT_METHODS = ['Efectivo', 'Transferencia', 'Tarjeta', 'Otro']
+export interface PaymentInput {
+  id?: number
+  studentCi: string
+  date: string
+  amount: number
+  method: string
+  /** Sin dato: el primer tipo del medio. */
+  methodKind?: MethodKind
+  note: string
+  categoryId?: number | null
+  voucher?: string
+  invoice?: string
+}
 
 export interface Permit {
   studentCi: string

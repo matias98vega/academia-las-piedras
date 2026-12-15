@@ -1,18 +1,9 @@
 import * as React from 'react'
-import type { CatalogItem, Settings } from '@shared/types'
+import type { CatalogItem, CatalogKind, Settings } from '@shared/types'
 import { CATALOG_KINDS, DEFAULT_SETTINGS } from '@shared/types'
 import { api } from '@/lib/api'
 
-interface Catalogs {
-  categories: CatalogItem[]
-  instructors: CatalogItem[]
-  class_types: CatalogItem[]
-  eval_items: CatalogItem[]
-  vehicles: CatalogItem[]
-  exam_instances: CatalogItem[]
-  expense_categories: CatalogItem[]
-  income_categories: CatalogItem[]
-}
+type Catalogs = Record<CatalogKind, CatalogItem[]>
 
 interface AppContextValue {
   settings: Settings
@@ -31,7 +22,7 @@ interface AppContextValue {
 
 const AppContext = React.createContext<AppContextValue | null>(null)
 
-const EMPTY: Catalogs = { categories: [], instructors: [], class_types: [], eval_items: [], vehicles: [], exam_instances: [], expense_categories: [], income_categories: [] }
+const EMPTY = Object.fromEntries(CATALOG_KINDS.map((k) => [k, []])) as unknown as Catalogs
 
 function applyTheme(mode: Settings['theme']) {
   const dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)

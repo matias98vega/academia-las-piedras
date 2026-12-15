@@ -5,7 +5,7 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { CATALOG_LABELS, EXAM_MODE_LABELS, type CatalogItem, type CatalogKind, type ExamMode } from '@shared/types'
+import { CATALOG_LABELS, EXAM_MODE_LABELS, METHOD_KIND_LABELS, METHOD_KINDS, type CatalogItem, type CatalogKind, type ExamMode, type MethodKind } from '@shared/types'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -34,7 +34,8 @@ function Row({ item, kind, onChanged }: { item: CatalogItem; kind: CatalogKind; 
         active: patch.active ?? item.active,
         categoryIds: patch.categoryIds,
         description: patch.description,
-        examMode: patch.examMode
+        examMode: patch.examMode,
+        methodKinds: patch.methodKinds
       })
       onChanged()
     } catch (e) {
@@ -143,6 +144,26 @@ function Row({ item, kind, onChanged }: { item: CatalogItem; kind: CatalogKind; 
           {(Object.keys(EXAM_MODE_LABELS) as ExamMode[]).map((m) => (
             <ToggleGroupItem key={m} value={m} className={cn('h-6 px-2 text-xs', TOGGLE_ON_PRIMARY)}>
               {EXAM_MODE_LABELS[m]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+    )}
+    {kind === 'payment_methods' && (
+      <div className="flex flex-wrap items-center gap-1.5 pl-9 text-xs text-muted-foreground">
+        Sirve para:
+        <ToggleGroup
+          type="multiple"
+          variant="outline"
+          size="sm"
+          className="gap-1"
+          value={item.methodKinds ?? ['other']}
+          onValueChange={(v) => v.length > 0 && void save({ methodKinds: v as MethodKind[] })}
+          aria-label="Para qué tipos de pago sirve"
+        >
+          {METHOD_KINDS.map((m) => (
+            <ToggleGroupItem key={m} value={m} className={cn('h-6 px-2 text-xs', TOGGLE_ON_PRIMARY)}>
+              {METHOD_KIND_LABELS[m]}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>

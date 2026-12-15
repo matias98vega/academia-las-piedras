@@ -21,7 +21,7 @@ import { useAgendaDialogs } from '@/components/agenda/use-agenda-dialogs'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { BellIcon, WalletIcon, ArchiveIcon, ArchiveRestoreIcon, CalendarPlusIcon, ClipboardCheckIcon, ClipboardPenIcon, CopyIcon, ExternalLinkIcon, SendIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { errorMessage } from '@/lib/utils'
+import { cn, errorMessage } from '@/lib/utils'
 import { notifyWithUndo } from '@/lib/undo'
 import { useModuleEnabled } from '@/modules/enabled'
 import { PermitBadge } from '@/modules/permits/permit-badge'
@@ -30,12 +30,13 @@ import { StudentMessageDialog, type StudentMessageTarget } from '@/components/st
 import { formatMoney } from '@shared/message'
 import type { StudentSummary } from '@shared/types'
 
-type SortKey = 'ci' | 'name' | 'cat' | 'classes' | 'last' | 'phone' | 'send' | 'balance'
+type SortKey = 'num' | 'ci' | 'name' | 'cat' | 'classes' | 'last' | 'phone' | 'send' | 'balance'
 
 const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true })
 
 /** Comparadores por columna. Los vacíos van siempre al final. */
 const COMPARE: Record<SortKey, (a: StudentSummary, b: StudentSummary) => number> = {
+  num: (a, b) => (!a.fileNumber ? 1 : 0) - (!b.fileNumber ? 1 : 0) || collator.compare(a.fileNumber, b.fileNumber),
   ci: (a, b) => Number(a.ci) - Number(b.ci),
   name: (a, b) => collator.compare(`${a.firstName} ${a.lastName}`, `${b.firstName} ${b.lastName}`),
   cat: (a, b) => collator.compare(catNames(a), catNames(b)),
@@ -136,7 +137,7 @@ export function StudentsPage() {
           </InputGroupAddon>
           <InputGroupInput
             autoFocus
-            placeholder="Buscar por cédula o nombre…"
+            placeholder={settings.studentNumbers ? 'Buscar por cédula, Nº o nombre…' : 'Buscar por cédula o nombre…'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
@@ -173,7 +174,8 @@ export function StudentsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <SortableHead label="Cédula" sortKey="ci" sort={sort} onSort={toggleSort} className="pl-4" />
+              {settings.studentNumbers && <SortableHead label="Nº" sortKey="num" sort={sort} onSort={toggleSort} className="w-16 pl-4" />}
+              <SortableHead label="Cédula" sortKey="ci" sort={sort} onSort={toggleSort} className={settings.studentNumbers ? undefined : 'pl-4'} />
               <SortableHead label="Nombre" sortKey="name" sort={sort} onSort={toggleSort} />
               <SortableHead label="Clases" sortKey="classes" sort={sort} onSort={toggleSort} hint="Clases hechas / contratadas, por categoría" />
               <SortableHead label="Última clase" sortKey="last" sort={sort} onSort={toggleSort} />
@@ -197,7 +199,8 @@ export function StudentsPage() {
                 <ContextMenu key={s.ci}>
                 <ContextMenuTrigger asChild>
                 <TableRow className="cursor-default data-[state=open]:bg-muted" onClick={() => navigate(`/alumnos/${s.ci}`)}>
-                  <TableCell className="pl-4 text-muted-foreground">{formatCi(s.ci)}</TableCell>
+                  {settings.studentNumbers && <TableCell className="pl-4 font-medium tabular-nums">{s.fileNumber || <span className="text-muted-foreground">—</span>}</TableCell>}
+                  <TableCell className={cn('text-muted-foreground', !settings.studentNumbers && 'pl-4')}>{formatCi(s.ci)}</TableCell>
                   {/* El aviso va debajo del nombre (y no al lado) para que la tabla entre en la ventana. */}
                   <TableCell className="font-medium">
                     <div className="flex flex-col items-start gap-1">
@@ -310,12 +313,12 @@ export function StudentsPage() {
             })}
             {!loading && students.length === 0 && (
               <TableRow>
-                <TableCell colSpan={paymentsOn ? 7 : 6} className="hover:bg-transparent">
+                <TableCell colSpan={(paymentsOn ? 7 : 6) + (settings.studentNumbers ? 1 : 0)} className="hover:bg-transparent">
                   <Empty className="py-10">
                     <EmptyHeader>
                       <EmptyMedia>{debounced ? <SearchIcon /> : <UsersIcon />}</EmptyMedia>
                       <EmptyTitle>{debounced ? 'No hay alumnos que coincidan' : 'Todavía no hay alumnos'}</EmptyTitle>
-                      <EmptyDescription>{debounced ? 'Probá con otra parte del nombre o con la cédula.' : 'Creá el primero con “Nuevo alumno”.'}</EmptyDescription>
+                      <EmptyDescription>{debounced ? settings.studentNumbers ? 'Probá con otra parte del nombre, la cédula o el Nº.' : 'Probá con otra parte del nombre o con la cédula.' : 'Creá el primero con “Nuevo alumno”.'}</EmptyDescription>
                     </EmptyHeader>
                   </Empty>
                 </TableCell>

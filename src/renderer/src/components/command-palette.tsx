@@ -4,6 +4,7 @@ import { UserIcon } from 'lucide-react'
 import type { StudentSummary } from '@shared/types'
 import { formatCi } from '@shared/format'
 import { api } from '@/lib/api'
+import { useApp } from '@/hooks/app-context'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command'
 
 export interface PaletteScreen {
@@ -25,6 +26,7 @@ const norm = (s: string) =>
  * Los alumnos los busca la base (sin tildes); las pantallas se filtran acá.
  */
 export function CommandPalette({ open, onOpenChange, screens }: { open: boolean; onOpenChange: (o: boolean) => void; screens: PaletteScreen[] }) {
+  const { settings } = useApp()
   const navigate = useNavigate()
   const [query, setQuery] = React.useState('')
   const [students, setStudents] = React.useState<StudentSummary[]>([])
@@ -69,7 +71,9 @@ export function CommandPalette({ open, onOpenChange, screens }: { open: boolean;
                   {s.firstName} {s.lastName}
                 </span>
                 {!s.active && <span className="text-xs text-muted-foreground">(finalizado)</span>}
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground">CI {formatCi(s.ci)}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                  {settings.studentNumbers && s.fileNumber ? `Nº ${s.fileNumber} · ` : ''}CI {formatCi(s.ci)}
+                </span>
               </CommandItem>
             ))}
           </CommandGroup>

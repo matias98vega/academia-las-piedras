@@ -441,6 +441,7 @@ export function StudentPage() {
         }
         description={
           <span className="flex flex-wrap gap-x-5 gap-y-1">
+            {settings.studentNumbers && student.fileNumber && <span>Nº {student.fileNumber}</span>}
             <span>CI {formatCi(student.ci)}</span>
             <span>{student.phone ? formatPhone(student.phone, settings.countryCode) : <span className="text-warning">Sin celular cargado</span>}</span>
             {detail.noShows > 0 && (

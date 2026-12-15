@@ -173,6 +173,10 @@ const SECTIONS: HelpSection[] = [
           <li>Completá la cédula (se controla el dígito verificador), el nombre y el celular (09X XXX XXX).</li>
           <li>Elegí la categoría (A, B, G1…) y cuántas clases contrató.</li>
         </Steps>
+        <p>
+          Si la academia usa un <b>Nº de alumno</b> (como el de las planillas de papel), se prende en <b>Configuración → General</b>: aparece al registrarlo
+          (sugiere el siguiente), en la lista, en la ficha y en el informe para la contadora, y se puede buscar por él.
+        </p>
         <H>Buscar y filtrar</H>
         <p>Escribí parte del nombre o de la cédula. Arriba se puede filtrar por categoría y ver los activos, los finalizados o todos. Las columnas se ordenan tocando su título.</p>
         <H>La ficha del alumno</H>
@@ -421,7 +425,9 @@ const SECTIONS: HelpSection[] = [
           </li>
           <li>Al sumarle clases a un alumno se elige el paquete. Si después cambia el precio, lo que ya se vendió queda igual.</li>
           <li>
-            <b>Registrar pago</b>: en la ficha o con clic derecho sobre el alumno.
+            <b>Registrar pago</b>: en la ficha o con clic derecho sobre el alumno. Se elige la forma de pago (contado, débito, crédito o
+            transferencia) y después con qué: la tarjeta (Visa, Mastercard…) o el banco (BBVA, Itaú, BROU, Mercado Pago…). Si el alumno hace auto y moto, también a
+            qué curso va. Con tarjeta se anota el Nº de comprobante del POS; el Nº de factura es opcional.
           </li>
           <li>
             La pantalla <b>Pagos</b> muestra quiénes deben y cuánto, con <b>Recordar</b> para mandarle el recordatorio por WhatsApp.
@@ -439,16 +445,29 @@ const SECTIONS: HelpSection[] = [
       <Section title="Contabilidad">
         <Points>
           <li>
-            <b>Registrar egreso</b>: cada gasto de la academia (combustible, sueldos, alquiler…), con su tipo, el detalle y la forma de pago.
+            <b>Registrar egreso</b>: cada gasto de la academia (combustible, sueldos, alquiler…), con su tipo, el detalle, la forma de pago (y la tarjeta o el banco) y,
+            si hay, el Nº de factura.
           </li>
           <li>
             <b>Registrar ingreso</b>: lo que entra y no es el pago de un alumno (trámites, venta de material…). Los pagos de los alumnos se suman solos como
-            “Cobros a alumnos”.
+            “Cobros a alumnos”, separados por curso (auto, moto…).
           </li>
-          <li>Arriba se elige el mes o el año: ingresos, egresos y el resultado, un gráfico mes a mes y en qué se gastó.</li>
+          <li>
+            <b>Otros movimientos</b>: los <b>depósitos</b> (plata que pasa de un medio a otro, por ejemplo el efectivo que se lleva al banco) y los{' '}
+            <b>retiros de los socios</b>. Ninguno cuenta como ingreso ni egreso, así que no cambian el resultado.
+          </li>
+          <li>
+            Arriba se elige el mes o el año: ingresos, egresos y el resultado, un gráfico mes a mes, en qué se gastó y cuánto entró y salió por cada medio de pago.
+          </li>
           <li>Abajo están los movimientos; se editan o se borran con los botones o con clic derecho.</li>
           <li>
-            Los tipos de egreso y de ingreso se cambian en <b>Configuración → Contabilidad</b>.
+            <b>Exportar</b>: el informe del mes o del año para la contadora, en <b>PDF</b> o en <b>Excel</b>. Trae el resumen, los totales por medio de pago y el
+            detalle de cada cobro (con el Nº del alumno, el paquete, el comprobante y la factura), cada egreso, los depósitos y los retiros.
+          </li>
+          <li>
+            Los medios de pago (efectivo, cada banco, cada tarjeta…) se configuran en <b>Configuración → Pagos y paquetes</b>, cada uno con las formas para las que sirve
+            (una tarjeta, para débito y crédito); los socios y los tipos de egreso y de
+            ingreso, en <b>Configuración → Contabilidad</b>.
           </li>
         </Points>
         <Shot src={contabilidad} alt="La pantalla de contabilidad con el resultado del mes" />
