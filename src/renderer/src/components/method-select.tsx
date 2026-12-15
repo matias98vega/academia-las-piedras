@@ -73,7 +73,7 @@ export function MethodPicker({ value, onChange, label = 'Forma de pago' }: { val
         <ToggleGroup type="single" variant="outline" className="flex w-full" value={value.kind} onValueChange={(v) => v && pickKind(v as MethodKind)} aria-label={label}>
           {kinds.map((k) => (
             <ToggleGroupItem key={k} value={k} className={cn('flex-auto px-3', TOGGLE_ON_PRIMARY)}>
-              {METHOD_KIND_LABELS[k]}
+              {k === 'transfer' ? 'Transfer' : METHOD_KIND_LABELS[k]}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
