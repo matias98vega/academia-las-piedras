@@ -76,7 +76,7 @@ tests/          vitest: repo.test.ts (base en memoria) y format.test.ts
 ## Convenciones
 
 - **Agregar un método de datos**: implementarlo en `Repo` (`src/main/repo.ts`), declararlo en la interfaz `Api` y en `API_METHODS` (`src/shared/api.ts`), conectarlo en `src/main/api.ts`. El renderer lo llama con `api.metodo(...)`.
-- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 14). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
+- **Cambios de esquema**: agregar una función al final de `MIGRATIONS` en `src/main/db.ts` (se controla con `PRAGMA user_version`; hoy van 15). Nunca editar migraciones ya publicadas. Las FKs a la cédula usan `ON UPDATE CASCADE`.
 - **Módulos**: cada `AppModule` aporta entradas de menú (con badge), rutas, secciones de configuración, tarjetas en la ficha del alumno y tipos de plantilla. Envíos y Estadísticas son módulos sin `AppModule` (están fijos en `layout.tsx` y `main.tsx`, con `OnlyIf` en sus rutas). Para saber si está prendido: `useModuleEnabled` de `modules/enabled.ts` (está separado para evitar ciclos de import).
 - **Validaciones**: CI con pesos 2,9,8,7,6,3,4; celular uruguayo `09X XXX XXX`, se guarda con código `598`. Los inputs no aceptan letras donde no corresponde.
 - Estilo visual shadcn, transiciones suaves, nada de alerts del navegador (usar diálogos y toasts de sonner).

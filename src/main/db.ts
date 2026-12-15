@@ -394,6 +394,47 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
     })
     // Las Piedras usa el Nº de las planillas; una academia nueva lo prende si quiere
     if (students > 0) db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('studentNumbers', 'true')`)
+  },
+  // 15: arregla las bases de desarrollo que corrieron un borrador de la 14 (un solo tipo por medio,
+  // en `method_kind`, y sin el tipo en cada pago). En una base que corrió la 14 final no hace nada.
+  (db) => {
+    const columns = (table: string) => (db.exec(`PRAGMA table_info(${table})`)[0]?.values ?? []).map((r) => String(r[1]))
+    if (columns('payment_methods').includes('method_kinds')) return
+    db.run(`ALTER TABLE payment_methods ADD COLUMN method_kinds TEXT NOT NULL DEFAULT 'other'`)
+    // el tipo viejo pasa a la lista; una tarjeta sirve para débito y crédito
+    db.run(`UPDATE payment_methods SET method_kinds = CASE method_kind WHEN 'debit' THEN 'debit,credit' WHEN 'credit' THEN 'debit,credit' ELSE method_kind END`)
+    for (const table of ['payments', 'accounting_entries']) {
+      if (!columns(table).includes('method_kind')) db.run(`ALTER TABLE ${table} ADD COLUMN method_kind TEXT NOT NULL DEFAULT 'other'`)
+    }
+    const fixed: [string, string][] = [
+      ['Efectivo', 'cash'],
+      ['Visa', 'debit,credit'],
+      ['Mastercard', 'debit,credit'],
+      ['BBVA', 'transfer'],
+      ['Itaú', 'transfer'],
+      ['BROU', 'transfer'],
+      ['Mercado Pago', 'transfer'],
+      ['Otro', 'other']
+    ]
+    const legacy: Record<string, string> = { transferencia: 'transfer', tarjeta: 'debit,credit' }
+    const max = Number(db.exec('SELECT COALESCE(MAX(sort), -1) FROM payment_methods')[0]?.values[0]?.[0] ?? -1)
+    let sort = max + 1
+    for (const [name, kinds] of fixed) {
+      const has = db.exec('SELECT 1 FROM payment_methods WHERE lower(name) = lower(?)', [name])[0]
+      if (has) db.run('UPDATE payment_methods SET method_kinds = ? WHERE lower(name) = lower(?)', [kinds, name])
+      else db.run('INSERT INTO payment_methods (name, sort, method_kinds) VALUES (?, ?, ?)', [name, sort++, kinds])
+    }
+    // los genéricos de antes quedan para lo ya cargado, pero apagados (como en la 14)
+    for (const [name, kinds] of Object.entries(legacy)) {
+      db.run('UPDATE payment_methods SET method_kinds = ?, active = 0 WHERE lower(name) = ?', [kinds, name])
+    }
+    // lo ya cargado toma el primer tipo de su medio
+    const methods = db.exec('SELECT name, method_kinds FROM payment_methods')[0]?.values ?? []
+    for (const [name, kinds] of methods) {
+      for (const table of ['payments', 'accounting_entries']) {
+        db.run(`UPDATE ${table} SET method_kind = ? WHERE lower(method) = lower(?)`, [String(kinds).split(',')[0], String(name)])
+      }
+    }
   }
 ]
 
