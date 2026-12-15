@@ -1,12 +1,25 @@
 import * as React from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cn } from '@/lib/utils'
+import { SlidingIndicator, useSlidingIndicator } from '@/components/ui/sliding-indicator'
 
 function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return <TabsPrimitive.Root className={cn('flex flex-col gap-2', className)} {...props} />
 }
-function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List className={cn('bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]', className)} {...props} />
+function TabsList({ className, children, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
+  // la pestaña elegida se marca con una pastilla que se desliza
+  const { ref, box } = useSlidingIndicator<HTMLDivElement>(':scope > [role=tab][data-state=active]', ':scope > [role=tab]')
+  return (
+    <TabsPrimitive.List
+      ref={ref}
+      data-sliding={box ? '' : undefined}
+      className={cn('bg-muted text-muted-foreground relative inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]', className)}
+      {...props}
+    >
+      <SlidingIndicator box={box} className="rounded-md border border-transparent bg-background shadow-sm dark:border-input dark:bg-input/30" />
+      {children}
+    </TabsPrimitive.List>
+  )
 }
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (

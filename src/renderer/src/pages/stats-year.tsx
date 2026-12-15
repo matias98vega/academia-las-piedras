@@ -13,6 +13,8 @@ import { DonutChart, DonutLegend, hoursLabel, NoData, passRate, PeriodNav, Ranki
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { RollingNumber } from '@/components/ui/rolling-number'
+import { SlidingIndicator, useSlidingIndicator } from '@/components/ui/sliding-indicator'
 
 type Metric = 'lessons' | 'newStudents' | 'examsPassed' | 'noShows' | 'collected'
 
@@ -23,6 +25,7 @@ function MonthlyChart({ data, currency, metrics }: { data: YearSummary; currency
   const money = current.key === 'collected'
   const config = { [current.key]: { label: current.label, color: 'var(--chart-1)' } } satisfies ChartConfig
   const fmt = (v: number) => (money ? formatMoney(v, currency) : v.toLocaleString('es-UY'))
+  const tabs = useSlidingIndicator<HTMLDivElement>(':scope > [data-active=true]', ':scope > [role=tab]')
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="flex flex-col items-stretch gap-0 border-b !p-0">
@@ -30,7 +33,9 @@ function MonthlyChart({ data, currency, metrics }: { data: YearSummary; currency
           <CardTitle>Mes a mes</CardTitle>
           <CardDescription>Tocá un número para verlo en el gráfico.</CardDescription>
         </div>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]" role="tablist" aria-label="Qué mostrar">
+        <div ref={tabs.ref} className="relative grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]" role="tablist" aria-label="Qué mostrar">
+          {/* la rayita de la elegida se desliza de un número a otro */}
+          <SlidingIndicator box={tabs.box} underline className="z-10 bg-primary" />
           {metrics.map((m) => (
             <button
               key={m.key}
@@ -39,10 +44,12 @@ function MonthlyChart({ data, currency, metrics }: { data: YearSummary; currency
               aria-selected={metric === m.key}
               data-active={metric === m.key}
               onClick={() => setMetric(m.key)}
-              className="relative flex flex-col justify-center gap-1 border-l px-6 py-4 text-left transition-colors outline-none first:border-l-0 hover:bg-accent/40 focus-visible:bg-accent/40 data-[active=true]:bg-muted/60 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-transparent data-[active=true]:after:bg-primary"
+              className="relative flex flex-col justify-center gap-1 border-l px-6 py-4 text-left transition-colors outline-none first:border-l-0 hover:bg-accent/40 focus-visible:bg-accent/40 data-[active=true]:bg-muted/60 "
             >
               <span className="text-xs whitespace-nowrap text-muted-foreground">{m.label}</span>
-              <span className="text-lg leading-none font-semibold whitespace-nowrap tabular-nums sm:text-2xl">{m.total}</span>
+              <span className="text-lg leading-none font-semibold whitespace-nowrap tabular-nums sm:text-2xl">
+                <RollingNumber value={m.total} />
+              </span>
               <span className="min-h-4 text-xs whitespace-nowrap text-muted-foreground">{m.detail}</span>
             </button>
           ))}

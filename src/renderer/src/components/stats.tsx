@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { RollingNumber } from '@/components/ui/rolling-number'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 
 // Piezas que comparten las pantallas de Estadísticas (mes, año y general).
@@ -55,7 +56,7 @@ export function Stat({ label, value, detail, icon: Icon }: { label: string; valu
           {Icon && <Icon className="size-3.5" />}
           {label}
         </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-2xl tabular-nums">{typeof value === 'string' || typeof value === 'number' ? <RollingNumber value={value} /> : value}</CardTitle>
         {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
       </CardHeader>
     </Card>

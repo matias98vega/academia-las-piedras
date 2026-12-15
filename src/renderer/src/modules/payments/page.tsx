@@ -16,6 +16,7 @@ import { TablePagination, usePagination } from '@/components/table-pagination'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { StudentMessageDialog, type StudentMessageTarget } from '@/components/student-message-dialog'
 import { PaymentDialog, type PaymentTarget } from './payment-dialog'
+import { RollingNumber } from '@/components/ui/rolling-number'
 
 export function PaymentsPage() {
   const { settings } = useApp()
@@ -45,13 +46,17 @@ export function PaymentsPage() {
         <Card className="gap-1 py-5">
           <CardHeader className="px-5">
             <CardDescription>Total por cobrar</CardDescription>
-            <CardTitle className="text-2xl">{money(total)}</CardTitle>
+            <CardTitle className="text-2xl">
+              <RollingNumber value={money(total)} />
+            </CardTitle>
           </CardHeader>
         </Card>
         <Card className="gap-1 py-5">
           <CardHeader className="px-5">
             <CardDescription>Alumnos que deben</CardDescription>
-            <CardTitle className="text-2xl">{data.length}</CardTitle>
+            <CardTitle className="text-2xl">
+              <RollingNumber value={data.length} />
+            </CardTitle>
           </CardHeader>
         </Card>
       </div>

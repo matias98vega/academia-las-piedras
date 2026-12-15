@@ -107,6 +107,10 @@ export interface Settings {
   theme: ThemeMode
   /** Ruedita del mouse con desplazamiento suave (deslizar en vez de saltar). */
   smoothScroll: boolean
+  /** La opción elegida (selectores, pestañas, menú) se marca con una pastilla que se desliza. */
+  slidingSelection: boolean
+  /** Los números grandes ruedan como un cuentakilómetros al cambiar. */
+  rollingNumbers: boolean
   backupFolder: string
   backupKeep: number
   workingHours: WorkDay[]
@@ -141,6 +145,8 @@ export const DEFAULT_SETTINGS: Settings = {
   whatsappTarget: 'web',
   theme: 'system',
   smoothScroll: true,
+  slidingSelection: true,
+  rollingNumbers: true,
   backupFolder: '',
   backupKeep: 30,
   workingHours: [

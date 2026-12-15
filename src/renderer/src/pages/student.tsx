@@ -36,6 +36,7 @@ import type { Appointment } from '@shared/types'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { RollingNumber } from '@/components/ui/rolling-number'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -518,7 +519,7 @@ export function StudentPage() {
           <CardHeader className="px-5">
             <CardDescription>Clases realizadas</CardDescription>
             <CardTitle className="text-2xl">
-              {done} <span className="text-sm font-normal text-muted-foreground">de {contracted}</span>
+              <RollingNumber value={done} /> <span className="text-sm font-normal text-muted-foreground">de {contracted}</span>
             </CardTitle>
             <CardAction>
               <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
