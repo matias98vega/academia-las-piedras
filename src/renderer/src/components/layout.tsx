@@ -23,6 +23,8 @@ import { useSmoothWheel } from '@/lib/smooth-scroll'
 import { todoCount } from '@shared/todo'
 import { comboFromEvent, SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcuts'
 import { navShortcutLabel, useShortcuts } from '@/hooks/use-shortcuts'
+import { SlidingIndicator, useSlidingIndicator } from '@/components/ui/sliding-indicator'
+import { RollingNumber } from '@/components/ui/rolling-number'
 
 /* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
    queda solo con los íconos. Se recuerda en esta computadora (localStorage).
@@ -84,15 +86,15 @@ function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; i
   return (
     // El atajo se muestra siempre al pasar el mouse; colapsada, también el nombre y el contador.
     <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={navShortcutLabel(shortcuts, to)}>
-      <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} className={itemClass(isActive)}>
+      <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} data-nav-active={isActive ? '' : undefined} className={itemClass(isActive)}>
         <Icon />
         <ItemLabel>{children}</ItemLabel>
         {!!count && (
           <>
             {/* el fundido del colapso va afuera: la animación de entrada del número fija su opacidad */}
             <span className={cn('ml-auto flex', fade, collapsed && 'opacity-0')}>
-              <Badge key={count} variant={isActive ? 'secondary' : 'default'} className="animate-fade">
-                {count}
+              <Badge variant={isActive ? 'secondary' : 'default'} className="animate-fade">
+                <RollingNumber value={count} fromZero={false} />
               </Badge>
             </span>
             {/* colapsada, el contador pasa a ser un punto sobre el ícono */}
@@ -308,6 +310,7 @@ export function Layout() {
   const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon
   const toggleLabel = collapsed ? 'Expandir menú' : 'Colapsar menú'
 
+  const nav = useSlidingIndicator<HTMLElement>('[data-nav-active]', 'a')
   return (
     <SidebarContext.Provider value={collapsed}>
       <TooltipProvider delayDuration={300} skipDelayDuration={0}>
@@ -315,11 +318,15 @@ export function Layout() {
           <TitleBar collapsed={collapsed} name={settings.academyName || 'Academia'} onSearch={() => setPaletteOpen(true)} />
           <div className="flex min-h-0 flex-1">
           <aside
+            ref={nav.ref}
+            data-sliding={nav.box ? '' : undefined}
             className={cn(
-              'flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-2 pb-3 transition-[width] duration-200 ease-linear',
+              'relative flex shrink-0 flex-col gap-1 overflow-hidden px-2 pt-2 pb-3 transition-[width] duration-200 ease-linear',
               collapsed ? 'w-12' : 'w-60'
             )}
           >
+            {/* la pastilla de la pantalla actual viaja de una entrada a otra */}
+            <SlidingIndicator box={nav.box} axis="y" className="rounded-md bg-primary shadow-xs" />
             {/* logo grande y centrado debajo del nombre (la barra de título); colapsada, chico */}
             <div className={cn('flex shrink-0 items-center justify-center transition-[height] duration-200 ease-linear', collapsed ? 'h-10' : 'h-24')}>
               <AcademyLogo className={cn('transition-[width,height] duration-200 ease-linear', collapsed ? 'size-8' : 'size-20')} />

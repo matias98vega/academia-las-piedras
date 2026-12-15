@@ -172,6 +172,22 @@
   animation: fade-soft 220ms ease-out both;
 }
 
+/* Pastilla que se desliza (components/ui/sliding-indicator.tsx): mientras está, la opción elegida
+   no pinta su propio fondo, y el color del texto cambia un poco más lento para acompañarla. */
+[data-sliding] > [data-slot='toggle-group-item'][data-state='on'],
+[data-sliding] > [role='tab'][data-state='active'],
+[data-sliding] [data-nav-active] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+[data-sliding] > [data-slot='toggle-group-item'],
+[data-sliding] > [role='tab'],
+[data-sliding] [data-nav-active] {
+  position: relative; /* arriba de la pastilla */
+  transition-duration: 250ms;
+}
+
 /* Si Windows tiene activado "reducir animaciones": nada se desplaza, se agranda ni cambia de
    altura, pero se mantienen los fundidos cortos, que ayudan a ver qué cambió. */
 @media (prefers-reduced-motion: reduce) {

@@ -2,6 +2,7 @@ import * as React from 'react'
 import * as ToggleGroupPrimitive from '@radix-ui/react-toggle-group'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
+import { SlidingIndicator, useSlidingIndicator } from '@/components/ui/sliding-indicator'
 
 // Toggle y ToggleGroup de shadcn/ui: botones de "elegí una opción" que se manejan con flechas.
 
@@ -32,13 +33,19 @@ function ToggleGroup({
   children,
   ...props
 }: React.ComponentProps<typeof ToggleGroupPrimitive.Root> & VariantProps<typeof toggleVariants>) {
+  // con una sola opción elegible, el fondo de la elegida se desliza de una a otra
+  const { ref, box } = useSlidingIndicator<HTMLDivElement>(':scope > [data-slot=toggle-group-item][data-state=on]', ':scope > [data-slot=toggle-group-item]', props.type === 'single')
+  const primary = !!box?.el.className.includes('data-[state=on]:bg-primary')
   return (
     <ToggleGroupPrimitive.Root
+      ref={ref}
       data-slot="toggle-group"
       data-variant={variant}
-      className={cn('group/toggle-group flex w-fit items-center gap-2', className)}
+      data-sliding={box ? '' : undefined}
+      className={cn('group/toggle-group relative flex w-fit items-center gap-2', className)}
       {...props}
     >
+      <SlidingIndicator box={box} className={cn('rounded-md', primary ? 'bg-primary shadow-xs' : 'bg-accent')} />
       <ToggleGroupContext.Provider value={{ variant, size }}>{children}</ToggleGroupContext.Provider>
     </ToggleGroupPrimitive.Root>
   )
@@ -57,7 +64,16 @@ function ToggleGroupItem({ className, children, variant, size, ...props }: React
   )
 }
 
-export { ToggleGroup, ToggleGroupItem, toggleVariants }
+/** Contador chiquito al lado del nombre de una opción (ej. "Egresos 12"). */
+function ToggleCount({ value }: { value: number }) {
+  return (
+    <span className="min-w-5 rounded-full bg-foreground/8 px-1.5 text-center text-[11px] leading-[18px] font-medium tabular-nums text-muted-foreground transition-colors duration-250 in-data-[state=on]:bg-primary-foreground/20 in-data-[state=on]:text-current">
+      {value}
+    </span>
+  )
+}
+
+export { ToggleGroup, ToggleGroupItem, ToggleCount, toggleVariants }
 
 /** Opción elegida bien marcada (relleno del color principal), para grupos de "una de dos". */
 export const TOGGLE_ON_PRIMARY =

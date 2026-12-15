@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { TablePagination, usePagination } from '@/components/table-pagination'
-import { TOGGLE_ON_PRIMARY, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { TOGGLE_ON_PRIMARY, ToggleCount, ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { academyLogoDataUrl } from '@/components/academy-logo'
@@ -62,6 +62,13 @@ export function AccountingPage() {
   }, [from, to])
   React.useEffect(load, [load, dataVersion])
 
+  const entries = data?.entries ?? []
+  const counts = {
+    all: entries.length,
+    expense: entries.filter((e) => e.kind === 'expense').length,
+    income: entries.filter((e) => e.kind === 'income').length,
+    moves: entries.filter((e) => e.kind === 'deposit' || e.kind === 'withdrawal').length
+  }
   const rows = (data?.entries ?? []).filter((e) => filter === 'all' || e.kind === filter || (filter === 'moves' && (e.kind === 'deposit' || e.kind === 'withdrawal')))
   const methods = data ? totalsByMethod(data) : []
   const byKind = data ? totalsByKind(data) : []
@@ -331,17 +338,17 @@ export function AccountingPage() {
             </div>
             <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v as Filter)}>
               <ToggleGroupItem value="all" className={cn('px-3', TOGGLE_ON_PRIMARY)}>
-                Todos
+                Todos <ToggleCount value={counts.all} />
               </ToggleGroupItem>
               <ToggleGroupItem value="expense" className={cn('px-3', TOGGLE_ON_PRIMARY)}>
-                Egresos
+                Egresos <ToggleCount value={counts.expense} />
               </ToggleGroupItem>
               <ToggleGroupItem value="income" className={cn('px-3', TOGGLE_ON_PRIMARY)}>
-                Ingresos
+                Ingresos <ToggleCount value={counts.income} />
               </ToggleGroupItem>
               {hasMoves && (
                 <ToggleGroupItem value="moves" className={cn('px-3', TOGGLE_ON_PRIMARY)}>
-                  Depósitos y retiros
+                  Depósitos y retiros <ToggleCount value={counts.moves} />
                 </ToggleGroupItem>
               )}
             </ToggleGroup>
