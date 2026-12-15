@@ -425,8 +425,9 @@ const SECTIONS: HelpSection[] = [
           </li>
           <li>Al sumarle clases a un alumno se elige el paquete. Si después cambia el precio, lo que ya se vendió queda igual.</li>
           <li>
-            <b>Registrar pago</b>: en la ficha o con clic derecho sobre el alumno. Se elige el medio de pago (efectivo, banco, tarjeta…) y, si el alumno hace auto y
-            moto, a qué curso va. Con tarjeta se anota el Nº de comprobante del POS; el Nº de factura es opcional.
+            <b>Registrar pago</b>: en la ficha o con clic derecho sobre el alumno. Se elige la forma de pago (contado, débito, crédito o
+            transferencia) y después con qué: la tarjeta (Visa, Mastercard…) o el banco (BBVA, Itaú, BROU, Mercado Pago…). Si el alumno hace auto y moto, también a
+            qué curso va. Con tarjeta se anota el Nº de comprobante del POS; el Nº de factura es opcional.
           </li>
           <li>
             La pantalla <b>Pagos</b> muestra quiénes deben y cuánto, con <b>Recordar</b> para mandarle el recordatorio por WhatsApp.
@@ -444,8 +445,8 @@ const SECTIONS: HelpSection[] = [
       <Section title="Contabilidad">
         <Points>
           <li>
-            <b>Registrar egreso</b>: cada gasto de la academia (combustible, sueldos, alquiler…), con su tipo, el detalle, el medio de pago y, si hay, el Nº de
-            factura.
+            <b>Registrar egreso</b>: cada gasto de la academia (combustible, sueldos, alquiler…), con su tipo, el detalle, la forma de pago (y la tarjeta o el banco) y,
+            si hay, el Nº de factura.
           </li>
           <li>
             <b>Registrar ingreso</b>: lo que entra y no es el pago de un alumno (trámites, venta de material…). Los pagos de los alumnos se suman solos como
@@ -464,7 +465,8 @@ const SECTIONS: HelpSection[] = [
             detalle de cada cobro (con el Nº del alumno, el paquete, el comprobante y la factura), cada egreso, los depósitos y los retiros.
           </li>
           <li>
-            Los medios de pago (efectivo, cada banco, cada tarjeta…) se configuran en <b>Configuración → Pagos y paquetes</b>; los socios y los tipos de egreso y de
+            Los medios de pago (efectivo, cada banco, cada tarjeta…) se configuran en <b>Configuración → Pagos y paquetes</b>, cada uno con las formas para las que sirve
+            (una tarjeta, para débito y crédito); los socios y los tipos de egreso y de
             ingreso, en <b>Configuración → Contabilidad</b>.
           </li>
         </Points>

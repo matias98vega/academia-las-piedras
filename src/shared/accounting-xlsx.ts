@@ -1,6 +1,6 @@
 import { METHOD_KIND_LABELS } from './types'
 import { formatCi } from './format'
-import { methodByMonth, paymentCategories, totalsByMethod, type AccountingEntry, type AccountingReport } from './accounting'
+import { methodByMonth, paymentCategories, totalsByKind, totalsByMethod, type AccountingEntry, type AccountingReport } from './accounting'
 import { accountingPeriodLabel, type AccountingSheet } from './accounting-sheet'
 
 /**
@@ -65,7 +65,7 @@ export function accountingWorkbook(sheet: AccountingSheet): XlsxSheet[] {
   const r: AccountingReport = sheet.report
   const cats = paymentCategories(r)
   const methods = totalsByMethod(r)
-  const kindOf = (name: string) => (r.methodKinds[name] ? METHOD_KIND_LABELS[r.methodKinds[name]] : '')
+  const kindsOf = (name: string) => (r.methodKinds[name] ?? []).filter((k) => k !== 'other').map((k) => METHOD_KIND_LABELS[k]).join(' / ')
   const byKind = (k: AccountingEntry['kind']) => r.entries.filter((e) => e.kind === k).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
   const expenses = byKind('expense')
   const incomes = byKind('income')
@@ -129,7 +129,7 @@ export function accountingWorkbook(sheet: AccountingSheet): XlsxSheet[] {
     for (const x of methods) {
       summary.push([
         x.method,
-        kindOf(x.method),
+        kindsOf(x.method),
         ...cats.map((c) => mz(x.students[c])),
         mz(x.otherIncome),
         mz(x.income),
@@ -148,6 +148,13 @@ export function accountingWorkbook(sheet: AccountingSheet): XlsxSheet[] {
       ...(hasMoves ? [t(''), tm(r.withdrawals)] : []),
       tm(methods.reduce((a, x) => a + x.net, 0))
     ])
+  }
+
+  const kinds = totalsByKind(r)
+  if (kinds.length) {
+    summary.push([], [{ v: 'Por tipo de pago', s: 'title' }], [h('Tipo'), h('Ingresos'), h('Egresos')])
+    for (const k of kinds) summary.push([METHOD_KIND_LABELS[k.kind], mz(k.income), mz(k.expense)])
+    summary.push([t('Total'), tm(r.income), tm(r.expense)])
   }
 
   const typeRows = (heading: string, rows: { name: string; total: number }[], total: number) =>
@@ -188,7 +195,7 @@ export function accountingWorkbook(sheet: AccountingSheet): XlsxSheet[] {
       p.categoryName,
       p.packageLabel,
       p.method,
-      kindOf(p.method),
+      METHOD_KIND_LABELS[p.methodKind],
       p.voucher,
       p.invoice,
       p.note,
@@ -196,7 +203,7 @@ export function accountingWorkbook(sheet: AccountingSheet): XlsxSheet[] {
     ])
     sheets.push(listSheet('Cobros a alumnos', header, widths, body, r.studentPayments))
   }
-  const entryBody = (list: AccountingEntry[]) => list.map((e): XlsxCell[] => [d(e.date), e.categoryName, e.description, e.invoice, e.method, kindOf(e.method), e.note, m(e.amount)])
+  const entryBody = (list: AccountingEntry[]) => list.map((e): XlsxCell[] => [d(e.date), e.categoryName, e.description, e.invoice, e.method, METHOD_KIND_LABELS[e.methodKind], e.note, m(e.amount)])
   const entryHeader = ['Fecha', 'Tipo', 'Detalle', 'Factura', 'Medio', 'Tipo de pago', 'Observaciones', 'Importe']
   const entryWidths = [12, 26, 32, 13, 16, 14, 30, 14]
   sheets.push(listSheet('Egresos', entryHeader, entryWidths, entryBody(expenses), r.expense))

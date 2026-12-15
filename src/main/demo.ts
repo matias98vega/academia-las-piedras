@@ -105,7 +105,7 @@ export function loadDemoData(repo: Repo, today: string): void {
     // pagos: unos pagaron todo, otros una parte y otros nada
     const paidShare = [0.5, 1, 0, 1, 0.8, 0.3, 1, 0][STUDENTS.findIndex((x) => x[0] === body)] ?? 0
     if (paidShare > 0) {
-      repo.paymentSave({ studentCi: id, date: addDays(today, -done * 2 - 2), amount: Math.round((price * paidShare) / 50) * 50, method: paidShare === 1 ? 'Transferencia' : 'Efectivo', note: paidShare === 1 ? '' : 'Seña' })
+      repo.paymentSave({ studentCi: id, date: addDays(today, -done * 2 - 2), amount: Math.round((price * paidShare) / 50) * 50, method: paidShare === 1 ? 'BBVA' : 'Efectivo', note: paidShare === 1 ? '' : 'Seña' })
     }
     for (let k = 1; k <= done; k++) {
       const date = addDays(today, -(done - k) * 2 - 1)

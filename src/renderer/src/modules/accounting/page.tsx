@@ -2,7 +2,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { ArrowRightLeftIcon, ChevronDownIcon, DownloadIcon, FileSpreadsheetIcon, FileTextIcon, HandCoinsIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { ENTRY_KIND_LABELS, paymentCategories, totalsByMethod, type AccountingEntry, type AccountingReport } from '@shared/accounting'
+import { ENTRY_KIND_LABELS, paymentCategories, totalsByKind, totalsByMethod, type AccountingEntry, type AccountingReport } from '@shared/accounting'
 import { METHOD_KIND_LABELS } from '@shared/types'
 import { formatDate, todayIso } from '@shared/format'
 import { formatMoney } from '@shared/message'
@@ -64,6 +64,7 @@ export function AccountingPage() {
 
   const rows = (data?.entries ?? []).filter((e) => filter === 'all' || e.kind === filter || (filter === 'moves' && (e.kind === 'deposit' || e.kind === 'withdrawal')))
   const methods = data ? totalsByMethod(data) : []
+  const byKind = data ? totalsByKind(data) : []
   const cats = data ? paymentCategories(data) : []
   const hasMoves = !!data?.entries.some((e) => e.kind === 'deposit' || e.kind === 'withdrawal')
 
@@ -279,13 +280,13 @@ export function AccountingPage() {
                     </TableHeader>
                     <TableBody>
                       {methods.map((m) => {
-                        const kind = data.methodKinds[m.method]
+                        const kinds = (data.methodKinds[m.method] ?? []).filter((k) => k !== 'other' && METHOD_KIND_LABELS[k] !== m.method)
                         const dep = m.depositsIn - m.depositsOut
                         return (
                           <TableRow key={m.method}>
                             <TableCell className="pl-4">
                               <span className="font-medium">{m.method}</span>
-                              {kind && kind !== 'other' && METHOD_KIND_LABELS[kind] !== m.method && <span className="ml-1.5 text-xs text-muted-foreground">{METHOD_KIND_LABELS[kind]}</span>}
+                              {kinds.length > 0 && <span className="ml-1.5 text-xs text-muted-foreground">{kinds.map((k) => METHOD_KIND_LABELS[k]).join(' / ')}</span>}
                             </TableCell>
                             {cats.map((c) => (
                               <TableCell key={c} className="text-right tabular-nums">
@@ -305,6 +306,18 @@ export function AccountingPage() {
                     </TableBody>
                   </Table>
                 </div>
+                {byKind.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                    <span className="text-muted-foreground">Por forma de pago:</span>
+                    {byKind.map((k) => (
+                      <span key={k.kind}>
+                        <span className="text-muted-foreground">{METHOD_KIND_LABELS[k.kind]}</span>{' '}
+                        <span className="font-medium tabular-nums">{money(k.income)}</span>
+                        {k.expense > 0 && <span className="text-muted-foreground tabular-nums"> · − {money(k.expense)}</span>}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}
@@ -363,7 +376,12 @@ export function AccountingPage() {
                             <div className="truncate text-xs text-muted-foreground">{[e.invoice && `Factura ${e.invoice}`, e.note].filter(Boolean).join(' · ')}</div>
                           )}
                         </TableCell>
-                        <TableCell className="text-muted-foreground">{e.kind === 'deposit' ? `${e.method} → ${e.toMethod}` : e.method || '—'}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {e.kind === 'deposit' ? `${e.method} → ${e.toMethod}` : e.method || '—'}
+                          {e.kind !== 'deposit' && e.method && e.methodKind !== 'other' && METHOD_KIND_LABELS[e.methodKind] !== e.method && (
+                            <span className="text-xs"> · {METHOD_KIND_LABELS[e.methodKind]}</span>
+                          )}
+                        </TableCell>
                         <TableCell className={cn('text-right font-medium tabular-nums', e.kind === 'income' && 'text-success', e.kind === 'deposit' && 'text-muted-foreground')}>
                           {e.kind === 'income' ? '+ ' : e.kind === 'deposit' ? '' : '− '}
                           {money(e.amount)}

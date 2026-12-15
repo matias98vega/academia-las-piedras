@@ -2,7 +2,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { methodHasVoucher, type Course, type Payment, type StudentSummary } from '@shared/types'
 import { StudentPicker } from '@/components/agenda/student-picker'
-import { MethodSelect, usePaymentMethods } from '@/components/method-select'
+import { MethodPicker, methodPickerHasSelect, usePaymentMethods, type MethodChoice } from '@/components/method-select'
 import { parseNumber, todayIso } from '@shared/format'
 import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
@@ -31,7 +31,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
   const methods = usePaymentMethods()
   const [date, setDate] = React.useState(todayIso())
   const [amount, setAmount] = React.useState('')
-  const [method, setMethod] = React.useState('')
+  const [method, setMethod] = React.useState<MethodChoice>({ kind: '', method: '' })
   const [note, setNote] = React.useState('')
   const [voucher, setVoucher] = React.useState('')
   const [invoice, setInvoice] = React.useState('')
@@ -51,7 +51,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
     const p = target.payment
     setDate(p?.date ?? todayIso())
     setAmount(p ? String(p.amount).replace('.', ',') : target.balance > 0 ? String(target.balance).replace('.', ',') : '')
-    setMethod(p?.method || methods.first)
+    setMethod(p ? methods.choice(p.method, p.methodKind) : methods.initial())
     setNote(p?.note ?? '')
     setVoucher(p?.voucher ?? '')
     setInvoice(p?.invoice ?? '')
@@ -89,7 +89,9 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
     const pick = options.length === 1 ? options[0].id : options.some((o) => o.id === mainCategory) ? mainCategory : null
     if (pick) setCategoryId(String(pick))
   }, [options, categoryId, mainCategory])
-  const withVoucher = methodHasVoucher(methods.kindOf(method))
+  const withVoucher = methodHasVoucher(method.kind || undefined)
+  // la nota ocupa las dos columnas si quedaría sola en su fila
+  const halfFields = (methodPickerHasSelect(methods, method) ? 1 : 0) + (withVoucher ? 1 : 0) + 1
 
   // al elegir alumno, sugerir lo que debe
   React.useEffect(() => {
@@ -106,7 +108,8 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
         studentCi: ci,
         date,
         amount: value,
-        method,
+        method: method.method,
+        methodKind: method.kind || undefined,
         note,
         categoryId: categoryId ? Number(categoryId) : null,
         voucher: withVoucher ? voucher : '',
@@ -123,7 +126,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
 
   return (
     <Dialog open={!!target} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{shown?.payment ? 'Editar pago' : 'Registrar pago'}</DialogTitle>
           <DialogDescription>
@@ -155,9 +158,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
               </ToggleGroup>
             </Field>
           )}
-          <Field label="Medio de pago">
-            <MethodSelect value={method} onChange={setMethod} />
-          </Field>
+          <MethodPicker value={method} onChange={setMethod} />
           {withVoucher && (
             <Field label="Nº de comprobante" htmlFor="pay-voucher">
               <Input id="pay-voucher" value={voucher} onChange={(e) => setVoucher(e.target.value.slice(0, 30))} placeholder="El del POS" />
@@ -166,7 +167,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
           <Field label="Nº de factura (opcional)" htmlFor="pay-invoice">
             <Input id="pay-invoice" value={invoice} onChange={(e) => setInvoice(e.target.value.slice(0, 30))} />
           </Field>
-          <Field label="Nota (opcional)" htmlFor="pay-note" className={cn(!withVoucher && 'col-span-2')}>
+          <Field label="Nota (opcional)" htmlFor="pay-note" className={cn(halfFields % 2 === 0 && 'col-span-2')}>
             <Input id="pay-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: seña" />
           </Field>
         </div>
@@ -174,7 +175,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={save} disabled={!(value > 0) || !date || !ci || !method}>
+          <Button onClick={save} disabled={!(value > 0) || !date || !ci || !method.method}>
             Guardar
           </Button>
         </DialogFooter>

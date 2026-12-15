@@ -56,7 +56,7 @@ export interface Api {
   catalogList(kind: CatalogKind, includeInactive?: boolean): Promise<CatalogItem[]>
   catalogSave(
     kind: CatalogKind,
-    item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode; methodKind?: MethodKind }
+    item: { id?: number; name: string; active?: boolean; categoryIds?: number[]; description?: string; examMode?: ExamMode; methodKinds?: MethodKind[] }
   ): Promise<CatalogItem>
   catalogReorder(kind: CatalogKind, ids: number[]): Promise<void>
   /** Si el registro ya se usó, se desactiva en lugar de borrarse. */

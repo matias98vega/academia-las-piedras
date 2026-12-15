@@ -1,7 +1,7 @@
 import { METHOD_KIND_LABELS } from './types'
 import { formatDate } from './format'
 import { formatMoney } from './message'
-import { methodByMonth, paymentCategories, totalsByMethod, type AccountingEntry, type AccountingPayment, type AccountingReport } from './accounting'
+import { methodByMonth, paymentCategories, totalsByKind, totalsByMethod, type AccountingEntry, type AccountingPayment, type AccountingReport } from './accounting'
 
 /**
  * Informe contable para la contadora (mes o año), en PDF. Sigue lo que la academia llevaba en sus
@@ -45,7 +45,9 @@ export function accountingSheetHtml(sheet: AccountingSheet): string {
   const amt = (n: number | undefined) => (n ? money(n) : '')
   const cats = paymentCategories(r)
   const methods = totalsByMethod(r)
-  const kindOf = (m: string) => (r.methodKinds[m] ? METHOD_KIND_LABELS[r.methodKinds[m]] : '')
+  /** Para qué sirve cada medio (ej. "Débito / Crédito"). */
+  const kindsOf = (m: string) => (r.methodKinds[m] ?? []).filter((k) => k !== 'other').map((k) => METHOD_KIND_LABELS[k]).join(' / ')
+  const kinds = totalsByKind(r)
   const byKind = (k: AccountingEntry['kind']) => r.entries.filter((e) => e.kind === k).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
   const expenses = byKind('expense')
   const incomes = byKind('income')
@@ -117,7 +119,7 @@ export function accountingSheetHtml(sheet: AccountingSheet): string {
   <tbody>${methods
     .map(
       (t) =>
-        `<tr><td class="b">${esc(t.method)}</td><td class="muted">${esc(kindOf(t.method))}</td>${cats.map((c) => `<td class="r">${amt(t.students[c])}</td>`).join('')}<td class="r">${amt(
+        `<tr><td class="b">${esc(t.method)}</td><td class="muted">${esc(kindsOf(t.method))}</td>${cats.map((c) => `<td class="r">${amt(t.students[c])}</td>`).join('')}<td class="r">${amt(
           t.otherIncome
         )}</td><td class="r b">${amt(t.income)}</td><td class="r">${amt(t.expense)}</td>${
           hasMoves ? `<td class="r">${t.depositsIn - t.depositsOut ? money(t.depositsIn - t.depositsOut) : ''}</td><td class="r">${amt(t.withdrawals)}</td>` : ''
@@ -129,6 +131,16 @@ export function accountingSheetHtml(sheet: AccountingSheet): string {
   )}</td>${hasMoves ? `<td class="r"></td><td class="r">${money(r.withdrawals)}</td>` : ''}<td class="r">${money(sumCol((t) => t.net))}</td></tr></tfoot>
 </table>
 <p class="note">Neto = lo que entró menos lo que salió por ese medio${hasMoves ? ' (los depósitos pasan plata de un medio a otro y los retiros son de los socios; ninguno cambia el resultado)' : ''}.</p>`
+    : ''
+
+  // ---------- por tipo de pago (contado, débito, crédito, transferencia) ----------
+  const kindTable = kinds.length
+    ? `<h3>Por tipo de pago</h3>
+<table class="t" style="width:auto;min-width:50%">
+  <thead><tr><th>Tipo</th><th class="r">Ingresos</th><th class="r">Egresos</th></tr></thead>
+  <tbody>${kinds.map((k) => `<tr><td class="b">${esc(METHOD_KIND_LABELS[k.kind])}</td><td class="r">${amt(k.income)}</td><td class="r">${amt(k.expense)}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td>Total</td><td class="r">${money(r.income)}</td><td class="r">${money(r.expense)}</td></tr></tfoot>
+</table>`
     : ''
 
   // año: cada categoría (y los egresos) por medio, mes a mes, como la hoja "Totales mensuales"
@@ -201,22 +213,22 @@ export function accountingSheetHtml(sheet: AccountingSheet): string {
   function paymentRow(p: AccountingPayment): string {
     return `<tr><td class="nw">${esc(formatDate(p.date))}</td>${sheet.showNumbers ? `<td class="r muted">${esc(p.fileNumber)}</td>` : ''}<td>${esc(p.studentName)}</td><td class="muted">${esc(
       p.packageLabel
-    )}</td><td>${esc(p.method)}</td><td class="muted">${esc(kindOf(p.method))}</td><td>${esc(p.voucher)}</td><td>${esc(p.invoice)}</td><td class="muted">${esc(p.note)}</td><td class="r">${money(p.amount)}</td></tr>`
+    )}</td><td>${esc(p.method)}</td><td class="muted">${esc(METHOD_KIND_LABELS[p.methodKind])}</td><td>${esc(p.voucher)}</td><td>${esc(p.invoice)}</td><td class="muted">${esc(p.note)}</td><td class="r">${money(p.amount)}</td></tr>`
   }
   const entryDetail = (heading: string, list: AccountingEntry[], total: number) =>
     list.length
       ? `<h2>${esc(heading)} <small>${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}</small></h2>
 <table class="t detail">
-  <thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Factura</th><th>Medio</th><th>Observaciones</th><th class="r">Importe</th></tr></thead>
+  <thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Factura</th><th>Medio</th><th>Tipo de pago</th><th>Observaciones</th><th class="r">Importe</th></tr></thead>
   <tbody>${list
     .map(
       (e) =>
-        `<tr><td class="nw">${esc(formatDate(e.date))}</td><td>${esc(e.categoryName)}</td><td>${esc(e.description)}</td><td>${esc(e.invoice)}</td><td>${esc(e.method)}</td><td class="muted">${esc(e.note)}</td><td class="r">${money(
+        `<tr><td class="nw">${esc(formatDate(e.date))}</td><td>${esc(e.categoryName)}</td><td>${esc(e.description)}</td><td>${esc(e.invoice)}</td><td>${esc(e.method)}</td><td class="muted">${esc(METHOD_KIND_LABELS[e.methodKind])}</td><td class="muted">${esc(e.note)}</td><td class="r">${money(
           e.amount
         )}</td></tr>`
     )
     .join('')}</tbody>
-  <tfoot><tr><td colspan="6">Total</td><td class="r">${money(total)}</td></tr></tfoot>
+  <tfoot><tr><td colspan="7">Total</td><td class="r">${money(total)}</td></tr></tfoot>
 </table>`
       : ''
 
@@ -275,6 +287,7 @@ export function accountingSheetHtml(sheet: AccountingSheet): string {
       : `${summary}
   ${yearTable}
   ${methodTable}
+  ${kindTable}
   ${yearByMethod}
   ${types}
   ${movesTable}

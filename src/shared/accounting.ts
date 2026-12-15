@@ -3,7 +3,7 @@
 // Los depósitos (plata que pasa de un medio a otro, ej. efectivo al banco) y los retiros de los
 // socios se registran acá también, pero no son ingresos ni egresos: no cambian el resultado.
 
-import type { MethodKind } from './types'
+import { METHOD_KINDS, type MethodKind } from './types'
 
 export type EntryKind = 'income' | 'expense' | 'deposit' | 'withdrawal'
 
@@ -31,6 +31,8 @@ export interface AccountingEntry {
   description: string
   /** Medio de pago (Efectivo, BBVA…), como en los pagos de alumnos. En un depósito, de dónde sale. */
   method: string
+  /** Cómo se pagó con ese medio (contado, débito…). */
+  methodKind: MethodKind
   /** Solo depósitos: a qué medio va (ej. el banco). */
   toMethod: string
   /** Nº de factura (ingresos y egresos). */
@@ -46,6 +48,7 @@ export interface AccountingEntryInput {
   categoryId: number | null
   description: string
   method: string
+  methodKind?: MethodKind
   toMethod?: string
   invoice?: string
   note: string
@@ -64,6 +67,7 @@ export interface AccountingPayment {
   packageLabel: string
   amount: number
   method: string
+  methodKind: MethodKind
   voucher: string
   invoice: string
   note: string
@@ -104,8 +108,8 @@ export interface AccountingReport {
   payments: AccountingPayment[]
   /** Categorías de los cursos en el orden de Configuración, para las columnas (auto, moto…). */
   categoryOrder: string[]
-  /** Tipo de cada medio de pago (contado, transferencia…), por nombre. */
-  methodKinds: Record<string, MethodKind>
+  /** Para qué tipos sirve cada medio de pago (contado, transferencia…), por nombre. */
+  methodKinds: Record<string, MethodKind[]>
   /** Medios de pago en el orden de Configuración. */
   methodOrder: string[]
 }
@@ -204,6 +208,19 @@ export function methodByMonth(items: { date: string; method: string; amount: num
   return [...map]
     .map(([method, months]) => ({ method, months, total: round2(Object.values(months).reduce((a, b) => a + b, 0)) }))
     .sort((a, b) => pos(a.method) - pos(b.method) || a.method.localeCompare(b.method))
+}
+
+/** Cuánto entró y salió por cada tipo (contado, débito, crédito, transferencia), como la columna de las planillas. */
+export function totalsByKind(r: Pick<AccountingReport, 'payments' | 'entries'>): { kind: MethodKind; income: number; expense: number }[] {
+  const map = new Map<MethodKind, { income: number; expense: number }>()
+  const add = (kind: MethodKind, field: 'income' | 'expense', amount: number) => {
+    const t = map.get(kind) ?? { income: 0, expense: 0 }
+    t[field] += amount
+    map.set(kind, t)
+  }
+  for (const p of r.payments) add(p.methodKind, 'income', p.amount)
+  for (const e of r.entries) if (e.kind === 'income' || e.kind === 'expense') add(e.methodKind, e.kind, e.amount)
+  return METHOD_KINDS.filter((k) => map.has(k)).map((kind) => ({ kind, income: round2(map.get(kind)!.income), expense: round2(map.get(kind)!.expense) }))
 }
 
 /** Los 12 meses que terminan en el mes dado ("2026-12" → "2026-01" … "2026-12"). */

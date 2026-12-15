@@ -22,10 +22,20 @@ export type MethodKind = 'cash' | 'transfer' | 'debit' | 'credit' | 'other'
 
 export const METHOD_KIND_LABELS: Record<MethodKind, string> = {
   cash: 'Contado',
-  transfer: 'Transferencia',
   debit: 'Débito',
   credit: 'Crédito',
+  transfer: 'Transferencia',
   other: 'Otro'
+}
+
+/** Los tipos en el orden en que se muestran. */
+export const METHOD_KINDS = Object.keys(METHOD_KIND_LABELS) as MethodKind[]
+
+/** Lee la lista de tipos guardada ("debit,credit"); sin ninguno válido, "otro". */
+export function parseMethodKinds(v: unknown): MethodKind[] {
+  const list = String(v ?? '').split(',')
+  const kinds = METHOD_KINDS.filter((k) => list.includes(k))
+  return kinds.length ? kinds : ['other']
 }
 
 /** Con tarjeta se anota el número del comprobante del POS. */
@@ -44,8 +54,8 @@ export interface CatalogItem {
   description?: string
   /** Solo instancias de prueba: qué rinde el alumno en esa instancia. */
   examMode?: ExamMode
-  /** Solo medios de pago: contado, transferencia, débito… */
-  methodKind?: MethodKind
+  /** Solo medios de pago: para qué tipos sirve (una tarjeta sirve para débito y crédito). */
+  methodKinds?: MethodKind[]
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -314,6 +324,8 @@ export interface Payment {
   date: string
   amount: number
   method: string
+  /** Cómo se cobró con ese medio: contado, débito, crédito, transferencia… */
+  methodKind: MethodKind
   note: string
   /** Curso (categoría) al que corresponde el pago, para separar auto y moto en la contabilidad. */
   categoryId: number | null
@@ -330,6 +342,8 @@ export interface PaymentInput {
   date: string
   amount: number
   method: string
+  /** Sin dato: el primer tipo del medio. */
+  methodKind?: MethodKind
   note: string
   categoryId?: number | null
   voucher?: string
