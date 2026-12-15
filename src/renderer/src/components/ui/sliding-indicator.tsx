@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { useSettingsOrDefault } from '@/hooks/app-context'
 
 // Pastilla que se desliza hasta la opción elegida (selectores, pestañas y el menú), en vez de
 // que el fondo cambie de golpe. Es "elástica": el borde que va adelante llega primero y el de
@@ -39,6 +40,8 @@ function offsetWithin(el: HTMLElement, root: HTMLElement): { x: number; y: numbe
 export function useSlidingIndicator<T extends HTMLElement>(active: string, items: string, enabled = true) {
   const ref = React.useRef<T>(null)
   const [box, setBox] = React.useState<IndicatorBox | null>(null)
+  // se apaga en Configuración → Apariencia; sin pastilla, la elegida pinta su propio fondo
+  if (!useSettingsOrDefault().slidingSelection) enabled = false
 
   React.useLayoutEffect(() => {
     const root = ref.current

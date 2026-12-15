@@ -78,6 +78,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** La configuración, o la de fábrica si se usa fuera del AppProvider (pantallas de la licencia). */
+export function useSettingsOrDefault(): Settings {
+  return React.useContext(AppContext)?.settings ?? DEFAULT_SETTINGS
+}
+
 export function useApp(): AppContextValue {
   const ctx = React.useContext(AppContext)
   if (!ctx) throw new Error('useApp fuera de AppProvider')

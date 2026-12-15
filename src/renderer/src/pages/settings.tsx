@@ -283,6 +283,18 @@ function GeneralSection() {
               {form.smoothScroll ? 'Prendido' : 'Apagado'}
             </label>
           </Field>
+          <Field label="Selección que se desliza" hint="La opción elegida (Mes / Año, forma de pago, pestañas, el menú) se marca con una pastilla que viaja de una a otra.">
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={form.slidingSelection} onCheckedChange={(v) => set('slidingSelection', v)} />
+              {form.slidingSelection ? 'Prendida' : 'Apagada'}
+            </label>
+          </Field>
+          <Field label="Números que ruedan" hint="Los totales y contadores giran como un cuentakilómetros al aparecer y al cambiar.">
+            <label className="flex h-9 items-center gap-3 text-sm">
+              <Switch checked={form.rollingNumbers} onCheckedChange={(v) => set('rollingNumbers', v)} />
+              {form.rollingNumbers ? 'Prendidos' : 'Apagados'}
+            </label>
+          </Field>
         </CardContent>
       </Card>
       <div className="flex justify-end">
