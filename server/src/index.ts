@@ -240,7 +240,7 @@ async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
     const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id).catch(() => null)
     if (pre?.init_point && pre.status !== 'cancelled') return { url: pre.init_point }
   }
-  if (!a.email) throw new HttpError(409, 'Falta el email de la academia para crear la suscripción. Pedí que lo carguen.')
+  if (!a.email) throw new HttpError(409, 'Falta el email de la academia para crear la suscripción. Pedí que carguen el de su cuenta de Mercado Pago.')
   const cfg = config(env)
   // con la racha que tenga (si vuelve después de cancelar sin quedar suspendida, la conserva)
   const amount = (await academyStreak(env, deps, a))?.price ?? (a.price || cfg.price)
@@ -344,7 +344,8 @@ async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) 
   } else if (target.type === 'subscription_authorized_payment') {
     const pay = await getAuthorizedPayment(deps.fetch, env.MP_ACCESS_TOKEN, target.dataId)
     const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, pay.preapproval_id)
-    const approved = pay.payment?.status === 'approved' || pay.status === 'processed' // VERIFICAR
+    // solo payment.status dice si se cobró ("processed" también es "excedió los reintentos")
+    const approved = pay.payment?.status === 'approved'
     const date = todayUy(pay.debit_date ? new Date(pay.debit_date) : deps.now())
     await applyPreapproval(env, deps, pre, approved ? { id: String(pay.id), date } : null)
   }

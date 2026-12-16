@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { computeLicenseView, normalizeCode, splitToken, encodePayload, streakStep, type LicensePayload } from '../src/shared/license'
 import { academyStatus, addMonths, extendPaidUntil, newCode, parseStreakTiers, streakMonths, streakPricing, todayUy, type StreakPayment } from '../server/src/rules'
 import { handle, syncAllAmounts } from '../server/src/index'
-import { hmacHex } from '../server/src/mercadopago'
+import { hmacHex, preapprovalReason } from '../server/src/mercadopago'
 import type { Env } from '../server/src/types'
 import { LicenseManager } from '../src/main/license'
 import { fakeD1 } from './helpers/fake-d1'
@@ -520,6 +520,21 @@ describe('servidor de licencias con la app', () => {
       const pc = app('libre')
       await pc.activate(free.code)
       expect(pc.view().streak).toBeNull()
+    })
+
+    it('"processed" sin pago aprobado (se agotaron los reintentos) no cuenta como cobro', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      mpResponses['GET /authorized_payments/779'] = { id: 779, preapproval_id: 'pre123', status: 'processed', retry_attempt: 4, payment: { id: 1, status: 'rejected' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      expect((await notify('subscription_authorized_payment', '779')).status).toBe(200)
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2026-12-10')
+    })
+
+    it('el motivo de la suscripción no pasa de 60 caracteres', () => {
+      expect(preapprovalReason('Academia del Centro')).toBe('Abono de la app — Academia del Centro')
+      const long = preapprovalReason('Academia de Conductores Profesionales de la Costa de Oro y Canelones')
+      expect(long.length).toBeLessThanOrEqual(60)
+      expect(long.endsWith('…')).toBe(true)
     })
 
     it('un cobro rechazado no extiende el pago', async () => {

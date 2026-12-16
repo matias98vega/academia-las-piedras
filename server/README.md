@@ -145,18 +145,22 @@ publicar la versión que trae las licencias:
 1. Dar de alta Las Piedras en el panel, con `"billing":"free"` o con el abono que corresponda.
 2. Pasarle el código a la coordinadora, para que lo cargue cuando la app se lo pida al actualizarse.
 
-## Mercado Pago: a verificar antes de cobrar de verdad
+## Mercado Pago: lo verificado y lo que falta
 
-`src/mercadopago.ts` se escribió sin acceso a la documentación oficial. Antes de usarlo con plata
-real, hay que confirmar con la documentación de mercadopago.com.uy/developers lo marcado como
-**VERIFICAR**:
+`src/mercadopago.ts` se revisó contra la documentación de mercadopago.com.uy/developers
+(suscripciones sin plan y webhooks) y el validador de firmas del SDK oficial:
 
-- los campos de `POST /preapproval` y si `UYU` es la moneda correcta;
-- el formato de las notificaciones y de la firma `x-signature`;
-- los campos de `/authorized_payments/{id}` que dicen si el cobro se aprobó;
-- que `PUT /preapproval/{id}` con `auto_recurring.transaction_amount` cambie el monto de los
-  próximos cobros (para la racha), y si Mercado Pago limita cuánto puede subir sin que la persona
-  lo vuelva a autorizar (cuando la racha se pierde, el monto vuelve a subir).
+- `POST /preapproval` sin plan y con `status: "pending"`: la academia elige la tarjeta en el
+  checkout (`init_point`). `reason` admite hasta 60 caracteres (se recorta). `UYU` es la moneda.
+- **El email de la academia tiene que ser el de su cuenta de Mercado Pago**: Mercado Pago rechaza
+  el pago si `payer_email` no coincide con quien paga. Pediselo así al darla de alta.
+- `PUT /preapproval/{id}` con `auto_recurring.transaction_amount` cambia el monto de los próximos
+  cobros (la racha).
+- Un cobro cuenta solo si `payment.status` es `approved`. El `status: "processed"` del cobro
+  también significa "se agotaron los reintentos", así que no alcanza.
+- Notificaciones: tópicos `subscription_preapproval` y `subscription_authorized_payment`; firma
+  `x-signature` (`ts=…,v1=…`), HMAC-SHA256 en hex sobre `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`.
+  Hay que responder 200 en menos de 22 segundos; si no, Mercado Pago reintenta.
 
-Después conviene hacer una prueba completa con las credenciales y las tarjetas de prueba de Mercado
-Pago: crear la suscripción, pagarla y ver que la academia quede al día.
+Lo que falta: una prueba completa con las credenciales y las tarjetas de prueba de Mercado Pago
+(crear la suscripción, pagarla, ver que la academia quede al día y que el monto cambie con la racha).
