@@ -56,6 +56,17 @@ export function createPreapproval(
   })
 }
 
+/**
+ * Cambia el monto de los próximos cobros de una suscripción (la racha bajó o subió el precio).
+ * VERIFICAR: PUT /preapproval/{id} con auto_recurring.transaction_amount (y si exige currency_id);
+ * Mercado Pago puede limitar cuánto se sube el monto sin que la persona lo vuelva a autorizar.
+ */
+export function updatePreapprovalAmount(fetcher: MpFetch, token: string, id: string, amount: number, currency: string): Promise<Preapproval> {
+  return mp<Preapproval>(fetcher, token, 'PUT', `/preapproval/${encodeURIComponent(id)}`, {
+    auto_recurring: { transaction_amount: amount, currency_id: currency }
+  })
+}
+
 export function getPreapproval(fetcher: MpFetch, token: string, id: string): Promise<Preapproval> {
   return mp<Preapproval>(fetcher, token, 'GET', `/preapproval/${encodeURIComponent(id)}`)
 }

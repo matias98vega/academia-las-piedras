@@ -16,6 +16,33 @@
 /** Estado del abono según el servidor. */
 export type LicenseStatus = 'active' | 'payment_issue' | 'suspended'
 
+/** Un escalón de la racha: desde `months` meses seguidos pagos, el abono tiene `discount` % menos. */
+export interface StreakTier {
+  months: number
+  discount: number
+  /** Lo que se paga por mes en ese escalón. */
+  price: number
+}
+
+/**
+ * Racha de suscripción: cuantos más meses seguidos pagos, menos cuesta el abono (hasta un tope).
+ * Cada cobro aprobado suma sus meses (la prueba no cuenta). Se pierde si la academia queda
+ * suspendida (pasados los días de gracia) o se suspende a mano; pagar durante la gracia la conserva.
+ */
+export interface LicenseStreak {
+  /** Meses seguidos pagos. */
+  months: number
+  /** Abono sin descuento. */
+  basePrice: number
+  /** Descuento actual (%). */
+  discount: number
+  /** Lo que se paga por mes ahora. */
+  price: number
+  currency: string
+  /** Todos los escalones, del primero (sin descuento) al tope. */
+  tiers: StreakTier[]
+}
+
 export interface LicensePayload {
   v: 1
   academyId: string
@@ -28,6 +55,8 @@ export interface LicensePayload {
   graceUntil: string | null
   /** Días de gracia después de paidUntil (para calcularlo sin conexión). */
   graceDays?: number
+  /** Racha y precio del abono (no viene si es sin cargo). */
+  streak?: LicenseStreak | null
   /** La computadora a la que se le dio esta licencia. */
   deviceId: string
   /** Cuándo la firmó el servidor (ISO). */
@@ -62,6 +91,16 @@ export interface LicenseView {
   lastError: string | null
   /** Días que le quedan a la licencia sin conectarse (para avisar antes de que se bloquee). */
   offlineDaysLeft: number | null
+  /** Racha y precio del abono, si la licencia los trae. */
+  streak: LicenseStreak | null
+}
+
+/** El escalón en el que está la racha y el siguiente (null si ya llegó al tope). */
+export function streakStep(s: LicenseStreak): { current: StreakTier | null; next: StreakTier | null } {
+  const sorted = [...s.tiers].sort((a, b) => a.months - b.months)
+  let current: StreakTier | null = null
+  for (const t of sorted) if (t.months <= s.months) current = t
+  return { current, next: sorted.find((t) => t.months > s.months) ?? null }
 }
 
 /** Días de gracia si la licencia no los trae. */
@@ -153,13 +192,14 @@ export function computeLicenseView(i: LicenseViewInput): LicenseView {
     graceUntil: null,
     lastCheck: i.lastCheck,
     lastError: i.lastError,
-    offlineDaysLeft: null
+    offlineDaysLeft: null,
+    streak: null
   }
   if (!i.enabled) return base
 
   const now = i.now.getTime()
   const p = i.payload
-  const info = p ? { ...base, academyName: p.academyName, plan: p.plan, paidUntil: p.paidUntil, graceUntil: p.graceUntil } : base
+  const info = p ? { ...base, academyName: p.academyName, plan: p.plan, paidUntil: p.paidUntil, graceUntil: p.graceUntil, streak: p.streak ?? null } : base
 
   // el reloj de la computadora no puede ir para atrás de lo que ya se vio (ni de cuando se firmó la licencia)
   const seen = Math.max(i.lastSeen ? Date.parse(i.lastSeen) : 0, p ? Date.parse(p.issuedAt) : 0)

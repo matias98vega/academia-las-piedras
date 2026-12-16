@@ -15,16 +15,29 @@
 //                                        (si ya hay una con el mismo celular, RUT o nombre, responde 409: ¿ya tuvo la prueba?)
 //   GET    /admin/academies/:id
 //   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
-//                                        registerPayment?: { months?, date?, note? } }  (pago por transferencia)
+//                                        resetStreak?, registerPayment?: { months?, date?, note? } }  (pago por transferencia)
 //   DELETE /admin/academies/:id/devices/:deviceId
+// Todos los días (cron de wrangler.toml): pone al día el monto de las suscripciones según la racha.
+//
+// Racha de suscripción: cuantos más meses seguidos pagos, menos cuesta el abono (STREAK_TIERS, ver
+// streakPricing en rules.ts). Se pierde si la academia queda suspendida o se suspende a mano.
 //
 // Los errores van con { error: "mensaje en español" } para que la app los muestre tal cual.
 
-import type { LicensePayload } from '../../src/shared/license'
+import type { LicensePayload, LicenseStreak } from '../../src/shared/license'
 import { normalizeCode } from '../../src/shared/license'
 import { signLicense } from './sign'
-import { academyStatus, addDays, config, extendPaidUntil, isUuid, newCode, safeEqual, todayUy } from './rules'
-import { createPreapproval, getAuthorizedPayment, getPreapproval, notificationTarget, verifyWebhookSignature, type MpFetch, type Preapproval } from './mercadopago'
+import { academyStatus, addDays, config, extendPaidUntil, isUuid, newCode, safeEqual, streakMonths, streakPricing, todayUy, type StreakPayment } from './rules'
+import {
+  createPreapproval,
+  getAuthorizedPayment,
+  getPreapproval,
+  notificationTarget,
+  updatePreapprovalAmount,
+  verifyWebhookSignature,
+  type MpFetch,
+  type Preapproval
+} from './mercadopago'
 import type { AcademyRow, DeviceRow, Env } from './types'
 
 export interface Deps {
@@ -33,9 +46,15 @@ export interface Deps {
   fetch: MpFetch
 }
 
+const realDeps = (): Deps => ({ now: () => new Date(), fetch: (...a) => fetch(...a) })
+
 export default {
   fetch(req: Request, env: Env): Promise<Response> {
-    return handle(req, env, { now: () => new Date(), fetch: (...a) => fetch(...a) })
+    return handle(req, env, realDeps())
+  },
+  /** Cron diario: si una racha se perdió (o subió de escalón sin aviso), corrige el monto en Mercado Pago. */
+  async scheduled(_event: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
+    ctx.waitUntil(syncAllAmounts(env, realDeps()))
   }
 }
 
@@ -122,10 +141,22 @@ function logEvent(env: Env, deps: Deps, academyId: string, kind: string, detail 
 
 // ---------------- Licencia ----------------
 
+/** Racha y precio del abono de una academia (null si es sin cargo). */
+async function academyStreak(env: Env, deps: Deps, a: AcademyRow): Promise<LicenseStreak | null> {
+  if (a.billing === 'free') return null
+  const cfg = config(env)
+  const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
+  const payments = (await env.DB.prepare('SELECT payment_date, months, paid_until_after, at FROM payments WHERE academy_id = ?').bind(a.id).all<StreakPayment>()).results
+  // suspendida (por no pagar o a mano): la racha se perdió
+  const months = st.status === 'suspended' ? 0 : streakMonths(payments, cfg.graceDays, a.streak_from)
+  return streakPricing(a.price || cfg.price, months, cfg.streakTiers, cfg.currency)
+}
+
 async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Promise<{ token: string }> {
   const cfg = config(env)
   const now = deps.now()
   const st = academyStatus(a, todayUy(now), cfg.graceDays)
+  const streak = await academyStreak(env, deps, a)
   const payload: LicensePayload = {
     v: 1,
     academyId: a.id,
@@ -135,6 +166,7 @@ async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Pro
     paidUntil: st.paidUntil,
     graceUntil: st.graceUntil,
     graceDays: cfg.graceDays,
+    streak,
     deviceId,
     issuedAt: now.toISOString(),
     validUntil: new Date(now.getTime() + cfg.offlineDays * 24 * 60 * 60 * 1000).toISOString()
@@ -210,16 +242,18 @@ async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
   }
   if (!a.email) throw new HttpError(409, 'Falta el email de la academia para crear la suscripción. Pedí que lo carguen.')
   const cfg = config(env)
+  // con la racha que tenga (si vuelve después de cancelar sin quedar suspendida, la conserva)
+  const amount = (await academyStreak(env, deps, a))?.price ?? (a.price || cfg.price)
   const pre = await createPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, {
     academyId: a.id,
     academyName: a.name,
     email: a.email,
-    amount: a.price || cfg.price,
+    amount,
     currency: cfg.currency,
     backUrl: `${env.PUBLIC_URL ?? ''}/gracias`
   })
-  await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, updated_at = ? WHERE id = ?')
-    .bind(pre.id, pre.status ?? 'pending', deps.now().toISOString(), a.id)
+  await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, mp_amount = ?, updated_at = ? WHERE id = ?')
+    .bind(pre.id, pre.status ?? 'pending', amount, deps.now().toISOString(), a.id)
     .run()
   await logEvent(env, deps, a.id, 'mp_checkout', pre.id)
   if (!pre.init_point) throw new HttpError(502, 'Mercado Pago no devolvió el link de pago.')
@@ -253,6 +287,31 @@ async function registerPayment(env: Env, deps: Deps, a: AcademyRow, p: { id: str
   return true
 }
 
+/**
+ * Pone el monto de la suscripción de Mercado Pago en el precio que corresponde por la racha (si
+ * cambió). Si Mercado Pago no lo acepta queda en el historial y se reintenta en el cron diario;
+ * el cobro que se estaba registrando no se pierde por eso.
+ */
+async function syncMpAmount(env: Env, deps: Deps, academyId: string): Promise<void> {
+  const a = await getAcademy(env, academyId)
+  if (!a || a.billing !== 'mercadopago' || !a.mp_preapproval_id || a.mp_status === 'cancelled' || !env.MP_ACCESS_TOKEN) return
+  const streak = await academyStreak(env, deps, a)
+  if (!streak || a.mp_amount === streak.price) return
+  try {
+    await updatePreapprovalAmount(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id, streak.price, streak.currency)
+    await env.DB.prepare('UPDATE academies SET mp_amount = ?, updated_at = ? WHERE id = ?').bind(streak.price, deps.now().toISOString(), a.id).run()
+    await logEvent(env, deps, a.id, 'mp_amount', `${a.mp_amount ?? '—'} → ${streak.price} (racha de ${streak.months} meses, ${streak.discount} % de descuento)`)
+  } catch (e) {
+    await logEvent(env, deps, a.id, 'mp_amount_error', e instanceof Error ? e.message : String(e))
+  }
+}
+
+/** Revisa el monto de todas las suscripciones de Mercado Pago (cron diario). */
+export async function syncAllAmounts(env: Env, deps: Deps): Promise<void> {
+  const rows = (await env.DB.prepare("SELECT id FROM academies WHERE billing = 'mercadopago' AND mp_preapproval_id IS NOT NULL").all<{ id: string }>()).results
+  for (const r of rows) await syncMpAmount(env, deps, r.id)
+}
+
 /** Aplica lo que dice Mercado Pago de una suscripción (y de un cobro, si lo hubo) a su academia. */
 async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment: { id: string; date: string } | null) {
   const academyId = pre.external_reference
@@ -260,8 +319,9 @@ async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment:
   const a = await getAcademy(env, academyId)
   if (!a) return
   await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, updated_at = ? WHERE id = ?').bind(pre.id, pre.status, deps.now().toISOString(), a.id).run()
-  if (payment) await registerPayment(env, deps, a, { id: `mp-${payment.id}`, source: 'mercadopago', months: 1, date: payment.date.slice(0, 10) })
-  else await logEvent(env, deps, a.id, 'mp_status', pre.status)
+  if (payment) {
+    if (await registerPayment(env, deps, a, { id: `mp-${payment.id}`, source: 'mercadopago', months: 1, date: payment.date.slice(0, 10) })) await syncMpAmount(env, deps, a.id)
+  } else await logEvent(env, deps, a.id, 'mp_status', pre.status)
 }
 
 async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) {
@@ -310,7 +370,7 @@ async function academyView(env: Env, deps: Deps, a: AcademyRow) {
   const cfg = config(env)
   const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
   const devices = (await env.DB.prepare('SELECT * FROM devices WHERE academy_id = ? ORDER BY activated_at').bind(a.id).all<DeviceRow>()).results
-  return { ...a, suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, devices }
+  return { ...a, suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak: await academyStreak(env, deps, a), devices }
 }
 
 async function admin(req: Request, url: URL, env: Env, deps: Deps) {
@@ -395,10 +455,14 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     if (b.billing === 'mercadopago' || b.billing === 'manual' || b.billing === 'free') next.billing = b.billing
     if (b.paidUntil === null || (typeof b.paidUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.paidUntil))) next.paid_until = b.paidUntil as string | null
     if (typeof b.suspended === 'boolean') next.suspended = b.suspended ? 1 : 0
+    // suspenderla a mano le hace perder la racha, igual que quedar suspendida por no pagar
+    if ((next.suspended && !a.suspended) || b.resetStreak === true) next.streak_from = now
     if (b.newCode === true) next.code = newCode()
     const pay = b.registerPayment as { months?: unknown; date?: unknown; note?: unknown } | undefined
-    await env.DB.prepare('UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, updated_at = ? WHERE id = ?')
-      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, now, a.id)
+    await env.DB.prepare(
+      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, updated_at = ? WHERE id = ?'
+    )
+      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, now, a.id)
       .run()
     await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
     if (pay && typeof pay === 'object') {
@@ -406,6 +470,8 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
       const date = typeof pay.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pay.date) ? pay.date : todayUy(deps.now())
       await registerPayment(env, deps, (await getAcademy(env, a.id))!, { id: `manual-${crypto.randomUUID()}`, source: 'manual', months, date, note: typeof pay.note === 'string' ? pay.note.slice(0, 200) : '' })
     }
+    // el precio, la suspensión o un pago pueden cambiar el monto de la suscripción
+    await syncMpAmount(env, deps, a.id)
     return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
   }
 

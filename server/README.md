@@ -40,8 +40,32 @@ Ninguno de estos valores toca el código: todos se cambian en `wrangler.toml`.
 | --- | --- | --- |
 | Computadoras por academia | `DEFAULT_MAX_DEVICES` (y por academia en el panel) | 1 (la base es local) |
 | Días de gracia si falla un cobro | `GRACE_DAYS` | 7 |
-| Monto del abono | `DEFAULT_PRICE` (y por academia en el panel) | 1800 |
+| Monto del abono sin descuento | `DEFAULT_PRICE` (y por academia en el panel) | 2100 |
+| Escalones de la racha | `STREAK_TIERS` ("meses:descuento %") | `3:5,6:10,12:15` |
 | Moneda | `CURRENCY` | UYU |
+
+## Racha de suscripción
+
+Cuantos más meses seguidos pagos, menos cuesta el abono. Con los valores de partida:
+
+| Meses seguidos | Abono |
+| --- | --- |
+| 0 a 2 | $ 2.100 |
+| 3 a 5 | $ 1.995 (5 % menos) |
+| 6 a 11 | $ 1.890 (10 % menos) |
+| 12 o más | $ 1.785 (15 % menos, tope) |
+
+- Cada cobro aprobado suma sus meses (un pago por transferencia de 3 meses suma 3). La prueba no cuenta.
+- Pagar dentro de los días de gracia conserva la racha. Si la academia queda suspendida (pasó la
+  gracia sin pagar) o se suspende a mano desde el panel, la racha vuelve a 0.
+- `"resetStreak": true` en el PATCH del panel la reinicia a mano.
+- Los descuentos se aplican sobre el precio de cada academia (`price`), redondeados a pesos.
+- Cuando el precio cambia, el servidor actualiza el monto de la suscripción de Mercado Pago
+  (`PUT /preapproval/{id}`), después de cada cobro y en un cron diario (`[triggers]` de
+  `wrangler.toml`), que es el que nota cuando una racha se perdió. Si Mercado Pago no lo acepta,
+  queda en el historial como `mp_amount_error` y se reintenta al día siguiente.
+- La app recibe la racha en la licencia y la muestra en Configuración → Licencia y en el aviso de
+  gracia ("Pagalo antes del … para no perder tu racha de N meses").
 
 - **Repositorio:** la carpeta `server/` no depende del resto de la app, salvo
   `src/shared/license.ts`. Para pasarla a un repositorio aparte, copiá esa carpeta y ese archivo.
@@ -104,7 +128,9 @@ curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/j
 # Cambiar el plan, suspender, dar un código nuevo o corregir la fecha a mano
 curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
   -d '{"suspended":true}'
-#   campos: name, email, plan, price, maxDevices, billing, paidUntil, suspended (true/false), newCode (true)
+#   campos: name, email, plan, price, maxDevices, billing, paidUntil, suspended (true/false), newCode (true),
+#           resetStreak (true: la racha vuelve a 0). Suspender a mano también la reinicia.
+#   El detalle y la lista traen "streak": meses seguidos, descuento y precio actual.
 
 # Liberar una computadora (por ejemplo, si se rompió la notebook)
 curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"
@@ -127,7 +153,10 @@ real, hay que confirmar con la documentación de mercadopago.com.uy/developers l
 
 - los campos de `POST /preapproval` y si `UYU` es la moneda correcta;
 - el formato de las notificaciones y de la firma `x-signature`;
-- los campos de `/authorized_payments/{id}` que dicen si el cobro se aprobó.
+- los campos de `/authorized_payments/{id}` que dicen si el cobro se aprobó;
+- que `PUT /preapproval/{id}` con `auto_recurring.transaction_amount` cambie el monto de los
+  próximos cobros (para la racha), y si Mercado Pago limita cuánto puede subir sin que la persona
+  lo vuelva a autorizar (cuando la racha se pierde, el monto vuelve a subir).
 
 Después conviene hacer una prueba completa con las credenciales y las tarjetas de prueba de Mercado
 Pago: crear la suscripción, pagarla y ver que la academia quede al día.

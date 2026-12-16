@@ -4,11 +4,12 @@
 
 import * as React from 'react'
 import { toast } from 'sonner'
-import { AlertTriangleIcon, CreditCardIcon, KeyRoundIcon, RefreshCwIcon, UnplugIcon, WifiOffIcon } from 'lucide-react'
-import type { LicenseView } from '@shared/license'
-import { CODE_LENGTH } from '@shared/license'
+import { AlertTriangleIcon, CheckIcon, CreditCardIcon, FlameIcon, KeyRoundIcon, RefreshCwIcon, UnplugIcon, WifiOffIcon } from 'lucide-react'
+import type { LicenseStreak, LicenseView } from '@shared/license'
+import { CODE_LENGTH, streakStep } from '@shared/license'
 import { TITLEBAR_HEIGHT } from '@shared/api'
 import { formatDate } from '@shared/format'
+import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -17,6 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirm } from '@/components/confirm'
 import { AcademyLogo } from '@/components/academy-logo'
+import { RollingNumber } from '@/components/ui/rolling-number'
 
 const EMPTY: LicenseView = {
   state: 'disabled',
@@ -27,8 +29,11 @@ const EMPTY: LicenseView = {
   paidUntil: null,
   graceUntil: null,
   lastCheck: null,
-  lastError: null
+  lastError: null,
+  streak: null
 }
+
+const monthsLabel = (n: number) => (n === 1 ? '1 mes' : `${n} meses`)
 
 /** Estado de la licencia; se actualiza solo cuando el main avisa un cambio. */
 export function useLicense(): { view: LicenseView; loaded: boolean } {
@@ -176,7 +181,7 @@ export function LockScreen({ view }: { view: LicenseView }) {
     return (
       <FullScreen
         title="El abono está vencido"
-        description={`${view.academyName ? `La licencia de ${view.academyName}` : 'La licencia'} venció${view.paidUntil ? ` el ${formatDate(view.paidUntil)}` : ''} y pasaron los días de gracia. Para volver a usar la app, pagá el abono.`}
+        description={`${view.academyName ? `La licencia de ${view.academyName}` : 'La licencia'} venció${view.paidUntil ? ` el ${formatDate(view.paidUntil)}` : ''} y pasaron los días de gracia. Para volver a usar la app, pagá el abono.${view.streak ? ' La racha de descuento empieza de nuevo.' : ''}`}
       >
         <div className="flex flex-col gap-2">
           <Button onClick={run(() => api.licensePay())} disabled={busy}>
@@ -234,7 +239,12 @@ export function LicenseBanner({ onOpenSettings }: { onOpenSettings: () => void }
 
   if (view.state === 'payment_issue') {
     tone = 'destructive'
-    text = `No se pudo cobrar el abono. Pagalo${view.graceUntil ? ` antes del ${formatDate(view.graceUntil)}` : ''}; después la app se bloquea hasta que se pague.`
+    const until = view.graceUntil ? ` antes del ${formatDate(view.graceUntil)}` : ''
+    const streak = view.streak?.months ?? 0
+    text =
+      streak > 0
+        ? `No se pudo cobrar el abono. Pagalo${until} para no perder tu racha de ${monthsLabel(streak)}${view.streak!.discount ? ` (y tu ${view.streak!.discount} % de descuento)` : ''}; después la app se bloquea hasta que se pague.`
+        : `No se pudo cobrar el abono. Pagalo${until}; después la app se bloquea hasta que se pague.`
     action = (
       <Button size="sm" variant="outline" onClick={pay}>
         <CreditCardIcon /> Pagar el abono
@@ -280,6 +290,81 @@ function formatDateTime(iso: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
   return `${formatDate(iso.slice(0, 10))} ${d.toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+/** La racha de suscripción: meses seguidos, lo que paga ahora y los escalones del descuento. */
+export function StreakPanel({ streak }: { streak: LicenseStreak }) {
+  const { next } = streakStep(streak)
+  const tiers = [...streak.tiers].sort((a, b) => a.months - b.months)
+  const money = (n: number) => formatMoney(n)
+  // avance hacia el próximo escalón (desde el escalón actual)
+  const fromMonths = tiers.filter((t) => t.months <= streak.months).at(-1)?.months ?? 0
+  const progress = next ? Math.min(100, ((streak.months - fromMonths) / (next.months - fromMonths)) * 100) : 100
+
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border bg-muted/30 p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <span className={cn('flex size-9 items-center justify-center rounded-full', streak.months > 0 ? 'bg-brand-orange/15 text-brand-orange' : 'bg-muted text-muted-foreground')}>
+            <FlameIcon className="size-5" />
+          </span>
+          <div>
+            <div className="text-xs text-muted-foreground">Racha de suscripción</div>
+            <div className="text-lg leading-tight font-semibold">
+              <RollingNumber value={streak.months} /> {streak.months === 1 ? 'mes seguido' : 'meses seguidos'}
+            </div>
+          </div>
+        </div>
+        <div className="ml-auto text-right">
+          <div className="text-xs text-muted-foreground">Tu abono</div>
+          <div className="text-lg leading-tight font-semibold">
+            {money(streak.price)} <span className="text-sm font-normal text-muted-foreground">por mes</span>
+          </div>
+          {streak.discount > 0 && (
+            <div className="text-xs text-muted-foreground">
+              <span className="line-through">{money(streak.basePrice)}</span> · {streak.discount} % menos
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ol className="grid gap-2" style={{ gridTemplateColumns: `repeat(${tiers.length}, minmax(0, 1fr))` }}>
+        {tiers.map((t) => {
+          const reached = streak.months >= t.months
+          const current = t.discount === streak.discount
+          const isNext = next?.months === t.months
+          return (
+            <li
+              key={t.months}
+              className={cn(
+                'flex flex-col rounded-md border px-2 py-1.5 text-xs transition-colors',
+                current ? 'border-brand-orange/60 bg-brand-orange/10' : reached ? 'bg-background' : 'border-dashed text-muted-foreground'
+              )}
+            >
+              <span className="flex items-center gap-1 font-medium">
+                {reached && <CheckIcon className="size-3 text-brand-orange" />}
+                {t.months === 0 ? 'Al empezar' : monthsLabel(t.months)}
+              </span>
+              <span className={cn(current && 'font-semibold text-foreground')}>{money(t.price)}</span>
+              <span className="text-muted-foreground">{t.discount ? `${t.discount} % menos` : 'Precio de lista'}</span>
+              {isNext && (
+                <span className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" title={`${streak.months} de ${t.months} meses`}>
+                  <span className="block h-full rounded-full bg-brand-orange transition-[width] duration-700" style={{ width: `${progress}%` }} />
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+
+      <p className="text-xs text-muted-foreground">
+        {next
+          ? `Te ${next.months - streak.months === 1 ? 'falta 1 mes' : `faltan ${next.months - streak.months} meses`} para pagar ${money(next.price)} (${next.discount} % menos). `
+          : 'Llegaste al descuento máximo. '}
+        Cada mes pago suma a la racha. Se pierde si el abono queda vencido más allá de los días de gracia; si pagás dentro de la gracia, la conservás.
+      </p>
+    </div>
+  )
 }
 
 /** Configuración → Licencia. */
@@ -369,6 +454,7 @@ export function LicenseSection() {
             </>
           )}
         </dl>
+        {view.streak && view.state !== 'suspended' && <StreakPanel streak={view.streak} />}
         <div className="flex flex-wrap gap-2">
           <Button onClick={run(() => api.licensePay())} disabled={busy}>
             <CreditCardIcon /> Pagar o cambiar la tarjeta

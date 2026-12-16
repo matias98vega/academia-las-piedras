@@ -16,9 +16,15 @@ CREATE TABLE IF NOT EXISTS academies (
   suspended INTEGER NOT NULL DEFAULT 0, -- suspensión a mano (pisa todo lo demás)
   mp_preapproval_id TEXT,              -- suscripción de Mercado Pago
   mp_status TEXT,                      -- pending | authorized | paused | cancelled
+  mp_amount REAL,                      -- último monto que se le puso a la suscripción (cambia con la racha)
+  streak_from TEXT,                    -- ISO: la racha cuenta los cobros registrados desde acá (se reinicia al suspender a mano)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Si la base ya estaba creada antes de la racha, agregar las columnas una vez:
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN mp_amount REAL"
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN streak_from TEXT"
 
 CREATE TABLE IF NOT EXISTS devices (
   academy_id TEXT NOT NULL REFERENCES academies(id) ON DELETE CASCADE,

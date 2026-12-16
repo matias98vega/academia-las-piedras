@@ -19,4 +19,11 @@ GRACE_DAYS = "7"            # días de gracia si falla un cobro, antes de suspen
 DEFAULT_MAX_DEVICES = "1"   # computadoras por academia (1: la base es local; se puede cambiar por academia desde el panel)
 OFFLINE_DAYS = "30"         # días que vale la licencia sin conectarse
 CURRENCY = "UYU"            # moneda del abono en Mercado Pago
-DEFAULT_PRICE = "1800"      # abono mensual si no se indica otro al crear la academia
+DEFAULT_PRICE = "2100"      # abono mensual sin descuento, si no se indica otro al crear la academia
+# Racha de suscripción: "meses seguidos:descuento %". Con 2100: 1995 desde 3 meses, 1890 desde 6, 1785 desde 12 (tope).
+STREAK_TIERS = "3:5,6:10,12:15"
+
+# Todos los días a las 06:00 de Uruguay (09:00 UTC): corrige el monto de las suscripciones de
+# Mercado Pago si una racha se perdió.
+[triggers]
+crons = ["0 9 * * *"]
