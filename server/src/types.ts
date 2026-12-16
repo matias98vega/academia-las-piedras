@@ -59,6 +59,8 @@ export interface AcademyRow {
   suspended: number
   mp_preapproval_id: string | null
   mp_status: string | null
+  /** 1 = con racha de suscripción; 0 = paga siempre `price` (precio fijo). */
+  streak_enabled: number
   /** Último monto que se le puso a la suscripción de Mercado Pago. */
   mp_amount: number | null
   /** Desde cuándo cuenta la racha (ISO); los cobros registrados antes no suman. null = desde siempre. */

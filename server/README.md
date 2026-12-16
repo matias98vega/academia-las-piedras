@@ -59,6 +59,8 @@ Cuantos más meses seguidos pagos, menos cuesta el abono. Con los valores de par
 - Pagar dentro de los días de gracia conserva la racha. Si la academia queda suspendida (pasó la
   gracia sin pagar) o se suspende a mano desde el panel, la racha vuelve a 0.
 - `"resetStreak": true` en el PATCH del panel la reinicia a mano.
+- **Precio fijo, sin racha** para una academia en particular: `"price": 1200, "streak": false` al
+  darla de alta (o en un PATCH). Paga siempre ese monto y la app no le muestra la racha.
 - Los descuentos se aplican sobre el precio de cada academia (`price`), redondeados a pesos.
 - Cuando el precio cambia, el servidor actualiza el monto de la suscripción de Mercado Pago
   (`PUT /preapproval/{id}`), después de cada cobro y en un cron diario (`[triggers]` de
@@ -110,7 +112,8 @@ A="Authorization: Bearer $ADMIN_TOKEN"
 # Alta de una academia: devuelve su código de activación. Arranca con 30 días de prueba, sin tarjeta.
 curl -s -X POST $S/admin/academies -H "$A" -H 'content-type: application/json' \
   -d '{"name":"Academia del Centro","phone":"099 123 456","email":"centro@example.com"}'
-# opcionales: "rut", "billing": "mercadopago" | "manual" | "free", "price": 1800,
+# opcionales: "rut", "billing": "mercadopago" | "manual" | "free", "price": 2100,
+#             "streak": false (precio fijo, sin racha),
 #             "maxDevices": 2, "trialDays": 30 (días de prueba antes del primer cobro)
 # Una prueba por academia: si ya hay una con el mismo celular, RUT o nombre, responde 409 y
 # dice cuál. Si ya tuvo la prueba, mandá "trialDays": 0; si es otra academia, "force": true.
@@ -129,7 +132,7 @@ curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/j
 curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
   -d '{"suspended":true}'
 #   campos: name, email, plan, price, maxDevices, billing, paidUntil, suspended (true/false), newCode (true),
-#           resetStreak (true: la racha vuelve a 0). Suspender a mano también la reinicia.
+#           streak (false: precio fijo, sin racha), resetStreak (true: la racha vuelve a 0). Suspender a mano también la reinicia.
 #   El detalle y la lista traen "streak": meses seguidos, descuento y precio actual.
 
 # Liberar una computadora (por ejemplo, si se rompió la notebook)
@@ -142,7 +145,9 @@ No hay plazo para activarla: sin licencia la app pide el código al abrir, aunqu
 (los datos quedan como estaban y se pueden exportar desde esa pantalla). Por eso, **antes** de
 publicar la versión que trae las licencias:
 
-1. Dar de alta Las Piedras en el panel, con `"billing":"free"` o con el abono que corresponda.
+1. Dar de alta Las Piedras en el panel con su precio fijo y sin racha:
+   `{"name":"Academia Las Piedras","phone":"…","email":"<email de su cuenta de Mercado Pago>","price":1200,"streak":false,"trialDays":0}`
+   (con `"billing":"manual"` si paga por transferencia; `trialDays` según cuándo querés que empiece a pagar).
 2. Pasarle el código a la coordinadora, para que lo cargue cuando la app se lo pida al actualizarse.
 
 ## Mercado Pago: lo verificado y lo que falta

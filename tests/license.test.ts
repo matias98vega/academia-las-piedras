@@ -505,6 +505,31 @@ describe('servidor de licencias con la app', () => {
       expect(puts()).toEqual([1995, 2100])
     })
 
+    it('una academia con precio fijo paga siempre lo mismo, sin racha', async () => {
+      const a = await newAcademy({ trialDays: 0, price: 1200, streak: false })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      expect(pc.view().streak).toBeNull()
+      mpResponses['POST /preapproval'] = { id: 'pre123', status: 'pending', init_point: 'https://www.mercadopago.com.uy/x' }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      mpResponses['PUT /preapproval/pre123'] = { id: 'pre123', status: 'authorized' }
+      await pc.payLink()
+      expect((mpCalls[0].body as any).auto_recurring.transaction_amount).toBe(1200)
+      for (let i = 0; i < 12; i++) {
+        const date = addMonths('2026-12-10', i)
+        now = new Date(`${date}T15:00:00Z`)
+        mpResponses[`GET /authorized_payments/${300 + i}`] = { id: 300 + i, preapproval_id: 'pre123', debit_date: `${date}T10:00:00Z`, payment: { status: 'approved' } }
+        await notify('subscription_authorized_payment', String(300 + i))
+      }
+      // un año seguido pagando y el monto nunca cambió
+      expect(mpCalls.filter((c) => c.method === 'PUT')).toHaveLength(0)
+      const detail = (await adminCall('GET', `/admin/academies/${a.id}`)).data.academy
+      expect(detail).toMatchObject({ streak: null, streak_enabled: false, monthlyPrice: 1200, paid_until: '2027-12-10' })
+      // si después se le activa la racha, el monto pasa al del escalón (12 meses: 15 % menos de 1200)
+      await adminCall('PATCH', `/admin/academies/${a.id}`, { streak: true })
+      expect(mpCalls.filter((c) => c.method === 'PUT').map((c) => (c.body as any).auto_recurring.transaction_amount)).toEqual([1020])
+    })
+
     it('suspender a mano hace perder la racha; sin cargo no tiene racha', async () => {
       const a = await newAcademy({ billing: 'manual', trialDays: 0 })
       for (let i = 0; i < 6; i++) {

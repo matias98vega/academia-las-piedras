@@ -11,10 +11,10 @@
 //   GET  /gracias          adonde vuelve la academia después de pagar
 // Panel (encabezado Authorization: Bearer <ADMIN_TOKEN>):
 //   GET    /admin/academies
-//   POST   /admin/academies            { name, phone?, rut?, email?, plan?, price?, maxDevices?, billing?, trialDays?, force? }
+//   POST   /admin/academies            { name, phone?, rut?, email?, plan?, price?, streak? (false = precio fijo, sin racha), maxDevices?, billing?, trialDays?, force? }
 //                                        (si ya hay una con el mismo celular, RUT o nombre, responde 409: ¿ya tuvo la prueba?)
 //   GET    /admin/academies/:id
-//   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
+//   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, streak?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
 //                                        resetStreak?, registerPayment?: { months?, date?, note? } }  (pago por transferencia)
 //   DELETE /admin/academies/:id/devices/:deviceId
 // Todos los días (cron de wrangler.toml): pone al día el monto de las suscripciones según la racha.
@@ -141,15 +141,20 @@ function logEvent(env: Env, deps: Deps, academyId: string, kind: string, detail 
 
 // ---------------- Licencia ----------------
 
-/** Racha y precio del abono de una academia (null si es sin cargo). */
+/** Racha y precio del abono de una academia (null si es sin cargo o tiene precio fijo, sin racha). */
 async function academyStreak(env: Env, deps: Deps, a: AcademyRow): Promise<LicenseStreak | null> {
-  if (a.billing === 'free') return null
+  if (a.billing === 'free' || !a.streak_enabled) return null
   const cfg = config(env)
   const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
   const payments = (await env.DB.prepare('SELECT payment_date, months, paid_until_after, at FROM payments WHERE academy_id = ?').bind(a.id).all<StreakPayment>()).results
   // suspendida (por no pagar o a mano): la racha se perdió
   const months = st.status === 'suspended' ? 0 : streakMonths(payments, cfg.graceDays, a.streak_from)
   return streakPricing(a.price || cfg.price, months, cfg.streakTiers, cfg.currency)
+}
+
+/** Lo que paga por mes: con la racha, o el precio fijo de la academia si no tiene racha. */
+async function academyPrice(env: Env, deps: Deps, a: AcademyRow): Promise<number> {
+  return (await academyStreak(env, deps, a))?.price ?? (a.price || config(env).price)
 }
 
 async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Promise<{ token: string }> {
@@ -243,7 +248,7 @@ async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
   if (!a.email) throw new HttpError(409, 'Falta el email de la academia para crear la suscripción. Pedí que carguen el de su cuenta de Mercado Pago.')
   const cfg = config(env)
   // con la racha que tenga (si vuelve después de cancelar sin quedar suspendida, la conserva)
-  const amount = (await academyStreak(env, deps, a))?.price ?? (a.price || cfg.price)
+  const amount = await academyPrice(env, deps, a)
   const pre = await createPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, {
     academyId: a.id,
     academyName: a.name,
@@ -296,11 +301,13 @@ async function syncMpAmount(env: Env, deps: Deps, academyId: string): Promise<vo
   const a = await getAcademy(env, academyId)
   if (!a || a.billing !== 'mercadopago' || !a.mp_preapproval_id || a.mp_status === 'cancelled' || !env.MP_ACCESS_TOKEN) return
   const streak = await academyStreak(env, deps, a)
-  if (!streak || a.mp_amount === streak.price) return
+  const price = await academyPrice(env, deps, a)
+  if (a.mp_amount === price) return
   try {
-    await updatePreapprovalAmount(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id, streak.price, streak.currency)
-    await env.DB.prepare('UPDATE academies SET mp_amount = ?, updated_at = ? WHERE id = ?').bind(streak.price, deps.now().toISOString(), a.id).run()
-    await logEvent(env, deps, a.id, 'mp_amount', `${a.mp_amount ?? '—'} → ${streak.price} (racha de ${streak.months} meses, ${streak.discount} % de descuento)`)
+    await updatePreapprovalAmount(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id, price, config(env).currency)
+    await env.DB.prepare('UPDATE academies SET mp_amount = ?, updated_at = ? WHERE id = ?').bind(price, deps.now().toISOString(), a.id).run()
+    const why = streak ? `racha de ${streak.months} meses, ${streak.discount} % de descuento` : 'precio fijo, sin racha'
+    await logEvent(env, deps, a.id, 'mp_amount', `${a.mp_amount ?? '—'} → ${price} (${why})`)
   } catch (e) {
     await logEvent(env, deps, a.id, 'mp_amount_error', e instanceof Error ? e.message : String(e))
   }
@@ -371,7 +378,7 @@ async function academyView(env: Env, deps: Deps, a: AcademyRow) {
   const cfg = config(env)
   const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
   const devices = (await env.DB.prepare('SELECT * FROM devices WHERE academy_id = ? ORDER BY activated_at').bind(a.id).all<DeviceRow>()).results
-  return { ...a, suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak: await academyStreak(env, deps, a), devices }
+  return { ...a, suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak_enabled: Boolean(a.streak_enabled), monthlyPrice: a.billing === 'free' ? 0 : await academyPrice(env, deps, a), streak: await academyStreak(env, deps, a), devices }
 }
 
 async function admin(req: Request, url: URL, env: Env, deps: Deps) {
@@ -413,7 +420,7 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
       paid_until: billing === 'free' ? null : addDays(todayUy(deps.now()), trialDays)
     }
     await env.DB.prepare(
-      'INSERT INTO academies (id, name, phone, rut, email, plan, code, max_devices, billing, price, paid_until, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+      'INSERT INTO academies (id, name, phone, rut, email, plan, code, max_devices, billing, price, streak_enabled, paid_until, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
     )
       .bind(
         academy.id,
@@ -426,6 +433,7 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
         typeof b.maxDevices === 'number' && b.maxDevices >= 1 ? Math.floor(b.maxDevices) : cfg.maxDevices,
         billing,
         typeof b.price === 'number' && b.price >= 0 ? b.price : cfg.price,
+        b.streak === false ? 0 : 1,
         academy.paid_until,
         now,
         now
@@ -452,6 +460,7 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     if (typeof b.rut === 'string') next.rut = digits(b.rut)
     if (typeof b.plan === 'string' && str(b.plan, 60)) next.plan = str(b.plan, 60)
     if (typeof b.price === 'number' && b.price >= 0) next.price = b.price
+    if (typeof b.streak === 'boolean') next.streak_enabled = b.streak ? 1 : 0
     if (typeof b.maxDevices === 'number' && b.maxDevices >= 1) next.max_devices = Math.floor(b.maxDevices)
     if (b.billing === 'mercadopago' || b.billing === 'manual' || b.billing === 'free') next.billing = b.billing
     if (b.paidUntil === null || (typeof b.paidUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.paidUntil))) next.paid_until = b.paidUntil as string | null
@@ -461,9 +470,9 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     if (b.newCode === true) next.code = newCode()
     const pay = b.registerPayment as { months?: unknown; date?: unknown; note?: unknown } | undefined
     await env.DB.prepare(
-      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, updated_at = ? WHERE id = ?'
+      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, streak_enabled = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, updated_at = ? WHERE id = ?'
     )
-      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, now, a.id)
+      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.streak_enabled, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, now, a.id)
       .run()
     await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
     if (pay && typeof pay === 'object') {
