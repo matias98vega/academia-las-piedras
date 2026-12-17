@@ -570,8 +570,8 @@ describe('servidor de licencias con la app', () => {
       await pc.payLink()
       // pagó, pero Mercado Pago nunca avisó (webhook mal configurado)
       mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
-      mpResponses['GET /authorized_payments/search?preapproval_id=pre123&offset=0&limit=50'] = {
-        paging: { total: 2, offset: 0, limit: 50 },
+      mpResponses['GET /authorized_payments/search?preapproval_id=pre123'] = {
+        paging: { total: 2, offset: 0, limit: 12 },
         results: [
           { id: 501, preapproval_id: 'pre123', status: 'processed', debit_date: '2026-12-10T12:00:00Z', payment: { id: 9, status: 'approved' } },
           { id: 502, preapproval_id: 'pre123', status: 'scheduled', debit_date: '2027-01-10T12:00:00Z' }

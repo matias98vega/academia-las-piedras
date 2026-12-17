@@ -84,14 +84,19 @@ export function getAuthorizedPayment(fetcher: MpFetch, token: string, id: string
   return mp<AuthorizedPayment>(fetcher, token, 'GET', `/authorized_payments/${encodeURIComponent(id)}`)
 }
 
-/** Los cobros de una suscripción (de a 50, paginados con offset). */
+/**
+ * Los cobros de una suscripción, paginados con offset. No se manda limit: Mercado Pago rechaza
+ * valores que no le gustan ("Invalid value for limit") y la documentación no dice el máximo, así
+ * que se usa su tamaño de página.
+ */
 export function searchAuthorizedPayments(
   fetcher: MpFetch,
   token: string,
   preapprovalId: string,
   offset = 0
 ): Promise<{ paging?: { total?: number; offset?: number; limit?: number }; results?: AuthorizedPayment[] }> {
-  const q = new URLSearchParams({ preapproval_id: preapprovalId, offset: String(offset), limit: '50' })
+  const q = new URLSearchParams({ preapproval_id: preapprovalId })
+  if (offset) q.set('offset', String(offset))
   return mp(fetcher, token, 'GET', `/authorized_payments/search?${q}`)
 }
 
