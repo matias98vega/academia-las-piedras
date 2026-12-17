@@ -397,11 +397,51 @@ describe('servidor de licencias con la app', () => {
       expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.mp_preapproval_id).toBe('pre123')
     })
 
-    it('sin email no se puede crear la suscripción', async () => {
+    it('el email de Mercado Pago se pide al pagar, no al dar de alta', async () => {
       const a = await newAcademy({ email: '' })
       const pc = app('pc')
       await pc.activate(a.code)
-      await expect(pc.payLink()).rejects.toThrow(/Falta el email/)
+      expect(pc.view()).toMatchObject({ billing: 'mercadopago', payerEmail: null })
+      await expect(pc.payLink()).rejects.toThrow(/Falta el email de tu cuenta de Mercado Pago/)
+      await expect(pc.payLink('no-es-un-email')).rejects.toThrow(/no es válido/)
+      mpResponses['POST /preapproval'] = { id: 'pre1', status: 'pending', init_point: 'https://www.mercadopago.com.uy/1' }
+      expect(await pc.payLink('Centro@Example.com')).toBe('https://www.mercadopago.com.uy/1')
+      expect((mpCalls.at(-1)!.body as any).payer_email).toBe('centro@example.com')
+      // la app se entera del email (para que la próxima vez aparezca cargado)
+      expect((await pc.refresh()).payerEmail).toBe('centro@example.com')
+
+      // vuelve a tocar "Pagar" con el mismo email: la misma suscripción pendiente
+      mpResponses['GET /preapproval/pre1'] = { id: 'pre1', status: 'pending', init_point: 'https://www.mercadopago.com.uy/1', external_reference: a.id }
+      expect(await pc.payLink('centro@example.com')).toBe('https://www.mercadopago.com.uy/1')
+
+      // estaba mal el email: se cancela la pendiente y se arma otra con el nuevo
+      mpResponses['PUT /preapproval/pre1'] = { id: 'pre1', status: 'cancelled' }
+      mpResponses['POST /preapproval'] = { id: 'pre2', status: 'pending', init_point: 'https://www.mercadopago.com.uy/2' }
+      expect(await pc.payLink('otro@example.com')).toBe('https://www.mercadopago.com.uy/2')
+      const put = mpCalls.find((c) => c.method === 'PUT')!
+      expect(put.body).toEqual({ status: 'cancelled' })
+      expect((mpCalls.at(-1)!.body as any).payer_email).toBe('otro@example.com')
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy).toMatchObject({ email: 'otro@example.com', mp_preapproval_id: 'pre2' })
+    })
+
+    it('con la suscripción ya autorizada, cambiar el email no arma otra (solo cambia la tarjeta)', async () => {
+      const a = await newAcademy({ email: 'centro@example.com' })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      mpResponses['POST /preapproval'] = { id: 'pre1', status: 'pending', init_point: 'https://www.mercadopago.com.uy/1' }
+      await pc.payLink()
+      mpResponses['GET /preapproval/pre1'] = { id: 'pre1', status: 'authorized', init_point: 'https://www.mercadopago.com.uy/1', external_reference: a.id }
+      expect(await pc.payLink('otro@example.com')).toBe('https://www.mercadopago.com.uy/1')
+      expect(mpCalls.filter((c) => c.method === 'POST')).toHaveLength(1)
+      expect(mpCalls.filter((c) => c.method === 'PUT')).toHaveLength(0)
+    })
+
+    it('por transferencia no hay link de pago ni se pide email', async () => {
+      const a = await newAcademy({ billing: 'manual' })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      expect(pc.view()).toMatchObject({ billing: 'manual', payerEmail: null })
+      await expect(pc.payLink('x@example.com')).rejects.toThrow(/transferencia/)
     })
 
     async function notify(type: string, id: string, secret = MP_SECRET) {

@@ -76,6 +76,11 @@ export function updatePreapprovalAmount(fetcher: MpFetch, token: string, id: str
   })
 }
 
+/** Cancela una suscripción (no tiene vuelta atrás). Se usa con las que quedaron pendientes con un email equivocado. */
+export function cancelPreapproval(fetcher: MpFetch, token: string, id: string): Promise<Preapproval> {
+  return mp<Preapproval>(fetcher, token, 'PUT', `/preapproval/${encodeURIComponent(id)}`, { status: 'cancelled' })
+}
+
 export function getPreapproval(fetcher: MpFetch, token: string, id: string): Promise<Preapproval> {
   return mp<Preapproval>(fetcher, token, 'GET', `/preapproval/${encodeURIComponent(id)}`)
 }

@@ -150,7 +150,8 @@ No hay plazo para activarla: sin licencia la app pide el código al abrir, aunqu
 publicar la versión que trae las licencias:
 
 1. Dar de alta Las Piedras en el panel con su precio fijo y sin racha:
-   `{"name":"Academia Las Piedras","phone":"…","email":"<email de su cuenta de Mercado Pago>","price":1200,"streak":false,"trialDays":0}`
+   `{"name":"Academia Las Piedras","phone":"…","price":1200,"streak":false,"trialDays":0}`
+   (el email de Mercado Pago lo ponen ellos en la app al pagar)
    (con `"billing":"manual"` si paga por transferencia; `trialDays` según cuándo querés que empiece a pagar).
 2. Pasarle el código a la coordinadora, para que lo cargue cuando la app se lo pida al actualizarse.
 
@@ -161,8 +162,10 @@ publicar la versión que trae las licencias:
 
 - `POST /preapproval` sin plan y con `status: "pending"`: la academia elige la tarjeta en el
   checkout (`init_point`). `reason` admite hasta 60 caracteres (se recorta). `UYU` es la moneda.
-- **El email de la academia tiene que ser el de su cuenta de Mercado Pago**: Mercado Pago rechaza
-  el pago si `payer_email` no coincide con quien paga. Pediselo así al darla de alta.
+- **El email tiene que ser el de la cuenta de Mercado Pago de la academia**: Mercado Pago rechaza
+  el pago si `payer_email` no coincide con quien paga. No hace falta pedirlo al darla de alta: la
+  app lo pregunta al tocar "Pagar" (`/v1/checkout` con `email`) y queda guardado. Si lo cambian
+  antes de completar el pago, la suscripción pendiente se cancela y se arma otra.
 - `PUT /preapproval/{id}` con `auto_recurring.transaction_amount` cambia el monto de los próximos
   cobros (la racha).
 - Un cobro cuenta solo si `payment.status` es `approved`. El `status: "processed"` del cobro

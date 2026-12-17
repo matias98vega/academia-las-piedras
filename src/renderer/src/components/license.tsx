@@ -19,6 +19,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useConfirm } from '@/components/confirm'
 import { AcademyLogo } from '@/components/academy-logo'
 import { RollingNumber } from '@/components/ui/rolling-number'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
 
 const EMPTY: LicenseView = {
   state: 'disabled',
@@ -30,7 +32,9 @@ const EMPTY: LicenseView = {
   graceUntil: null,
   lastCheck: null,
   lastError: null,
-  streak: null
+  streak: null,
+  billing: null,
+  payerEmail: null
 }
 
 const monthsLabel = (n: number) => (n === 1 ? '1 mes' : `${n} meses`)
@@ -53,6 +57,78 @@ export function useLicense(): { view: LicenseView; loaded: boolean } {
 function formatCodeInput(raw: string): string {
   const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH)
   return clean.match(/.{1,4}/g)?.join('-') ?? ''
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * "Pagar el abono": con Mercado Pago, la primera vez pregunta el email de su cuenta de Mercado Pago
+ * (Mercado Pago lo exige y rechaza el pago si no es el de quien paga); después ya aparece cargado
+ * y se puede corregir. Devuelve la función para pagar y el cuadro, que hay que dibujar.
+ */
+export function usePayAction(view: LicenseView): { pay: () => void; dialog: React.ReactNode } {
+  const [open, setOpen] = React.useState(false)
+  const [email, setEmail] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const askEmail = view.billing === 'mercadopago' || view.billing === null
+
+  const pay = () => {
+    if (!askEmail) {
+      // por transferencia o sin cargo: el servidor explica qué hacer
+      api.licensePay().catch((e) => toast.error(errorMessage(e)))
+      return
+    }
+    setEmail(view.payerEmail ?? '')
+    setError(null)
+    setOpen(true)
+  }
+
+  const valid = EMAIL.test(email.trim())
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!valid || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.licensePay(email.trim())
+      setOpen(false)
+      toast.success('Se abrió Mercado Pago en el navegador', { description: 'Cuando termines, volvé a la app: el abono aparece al día en unos minutos.' })
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const dialog = (
+    <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <DialogHeader>
+            <DialogTitle>Pagar el abono con Mercado Pago</DialogTitle>
+            <DialogDescription>
+              Ingresá el email con el que entrás a Mercado Pago. Tiene que ser el de tu cuenta: si es otro, Mercado Pago rechaza el pago.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mp-email">Email de tu cuenta de Mercado Pago</Label>
+            <Input id="mp-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nombre@ejemplo.com" autoFocus spellCheck={false} />
+            {error && <p className="text-sm text-destructive">{error}</p>}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={!valid || busy}>
+              {busy ? <RefreshCwIcon className="animate-spin" /> : <CreditCardIcon />} Continuar a Mercado Pago
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+  return { pay, dialog }
 }
 
 function ActivationForm({ autoFocus, onDone }: { autoFocus?: boolean; onDone?: (v: LicenseView) => void }) {
@@ -155,6 +231,7 @@ function ExportBackupLink() {
 /** App bloqueada: abono vencido, sin verificar hace mucho, reloj atrasado o sin activar pasado el plazo. */
 export function LockScreen({ view }: { view: LicenseView }) {
   const [busy, setBusy] = React.useState(false)
+  const payAction = usePayAction(view)
   const run = (fn: () => Promise<LicenseView | void>, after?: (v: LicenseView | void) => void) => async () => {
     setBusy(true)
     try {
@@ -184,12 +261,13 @@ export function LockScreen({ view }: { view: LicenseView }) {
         description={`${view.academyName ? `La licencia de ${view.academyName}` : 'La licencia'} venció${view.paidUntil ? ` el ${formatDate(view.paidUntil)}` : ''} y pasaron los días de gracia. Para volver a usar la app, pagá el abono.${view.streak ? ' La racha de descuento empieza de nuevo.' : ''}`}
       >
         <div className="flex flex-col gap-2">
-          <Button onClick={run(() => api.licensePay())} disabled={busy}>
+          <Button onClick={payAction.pay} disabled={busy}>
             <CreditCardIcon /> Pagar el abono
           </Button>
           {verifyButton()}
         </div>
         <ExportBackupLink />
+        {payAction.dialog}
       </FullScreen>
     )
   }
@@ -228,7 +306,7 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
 /** Aviso arriba del panel antes de que la app se bloquee. */
 export function LicenseBanner({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { view } = useLicense()
-  const pay = () => api.licensePay().catch((e) => toast.error(errorMessage(e)))
+  const { pay, dialog } = usePayAction(view)
   if (view.blocked) return null
 
   let icon = <AlertTriangleIcon />
@@ -275,6 +353,7 @@ export function LicenseBanner({ onOpenSettings }: { onOpenSettings: () => void }
       {icon}
       <span className="min-w-0 flex-1">{text}</span>
       {action}
+      {dialog}
     </div>
   )
 }
@@ -371,6 +450,7 @@ export function StreakPanel({ streak }: { streak: LicenseStreak }) {
 export function LicenseSection() {
   const { view } = useLicense()
   const [confirm, confirmElement] = useConfirm()
+  const payAction = usePayAction(view)
   const [busy, setBusy] = React.useState(false)
   const run = (fn: () => Promise<unknown>, ok?: string) => async () => {
     setBusy(true)
@@ -437,6 +517,22 @@ export function LicenseSection() {
           <dd className="font-medium">{view.academyName}</dd>
           <dt className="text-muted-foreground">Plan</dt>
           <dd>{view.plan || '—'}</dd>
+          {view.billing && (
+            <>
+              <dt className="text-muted-foreground">Forma de pago</dt>
+              <dd>
+                {view.billing === 'mercadopago' ? (
+                  <>
+                    Mercado Pago{view.payerEmail && <span className="text-muted-foreground"> · {view.payerEmail}</span>}
+                  </>
+                ) : view.billing === 'manual' ? (
+                  'Transferencia'
+                ) : (
+                  'Sin cargo'
+                )}
+              </dd>
+            </>
+          )}
           <dt className="text-muted-foreground">Pagado hasta</dt>
           <dd>{view.paidUntil ? formatDate(view.paidUntil) : 'Sin vencimiento'}</dd>
           {view.state === 'payment_issue' && view.graceUntil && (
@@ -456,9 +552,11 @@ export function LicenseSection() {
         </dl>
         {view.streak && view.state !== 'suspended' && <StreakPanel streak={view.streak} />}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={run(() => api.licensePay())} disabled={busy}>
-            <CreditCardIcon /> Pagar o cambiar la tarjeta
-          </Button>
+          {(view.billing === 'mercadopago' || view.billing === null) && (
+            <Button onClick={payAction.pay} disabled={busy}>
+              <CreditCardIcon /> {view.payerEmail ? 'Pagar o cambiar la tarjeta' : 'Pagar con Mercado Pago'}
+            </Button>
+          )}
           <Button variant="outline" onClick={run(() => api.licenseRefresh(), 'Licencia verificada')} disabled={busy}>
             <RefreshCwIcon /> Verificar ahora
           </Button>
@@ -468,6 +566,7 @@ export function LicenseSection() {
         </div>
       </CardContent>
       {confirmElement}
+      {payAction.dialog}
     </Card>
   )
 }

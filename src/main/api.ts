@@ -444,8 +444,8 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
     async licenseRelease() {
       return license.release()
     },
-    async licensePay() {
-      await shell.openExternal(await license.payLink())
+    async licensePay(email?: string) {
+      await shell.openExternal(await license.payLink(typeof email === 'string' ? email : undefined))
     }
   }
 }

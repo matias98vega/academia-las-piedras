@@ -5,7 +5,7 @@
 //   POST /v1/activate   { code, deviceId, deviceName, appVersion } → { token }
 //   POST /v1/refresh    { academyId, deviceId, appVersion }        → { token }
 //   POST /v1/release    { academyId, deviceId }                    → { ok }
-//   POST /v1/checkout   { academyId, deviceId }                    → { url }  (Mercado Pago)
+//   POST /v1/checkout   { academyId, deviceId, email? }            → { url }  (Mercado Pago; sin email guardado → 409 needsEmail)
 // Mercado Pago:
 //   POST /v1/mercadopago   notificaciones (webhook)
 //   GET  /gracias          adonde vuelve la academia después de pagar
@@ -35,6 +35,7 @@ import {
   getAuthorizedPayment,
   getPreapproval,
   notificationTarget,
+  cancelPreapproval,
   searchAuthorizedPayments,
   updatePreapprovalAmount,
   verifyWebhookSignature,
@@ -176,6 +177,8 @@ async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Pro
     graceUntil: st.graceUntil,
     graceDays: cfg.graceDays,
     streak,
+    billing: a.billing,
+    payerEmail: a.billing === 'mercadopago' && a.email ? a.email : null,
     deviceId,
     issuedAt: now.toISOString(),
     validUntil: new Date(now.getTime() + cfg.offlineDays * 24 * 60 * 60 * 1000).toISOString()
@@ -245,17 +248,39 @@ async function release(env: Env, deps: Deps, b: Record<string, unknown>) {
 
 // ---------------- Mercado Pago ----------------
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * Link para pagar con Mercado Pago. El email de la cuenta de Mercado Pago de la academia se pide
+ * recién acá (la app lo pregunta al tocar "Pagar"), no al darla de alta: Mercado Pago lo exige
+ * para crear la suscripción y rechaza el pago si no es el de quien paga.
+ */
 async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
   const { a } = await known(env, b)
   if (a.billing !== 'mercadopago') throw new HttpError(409, a.billing === 'free' ? 'Esta academia no paga abono.' : 'Esta academia paga por transferencia, no por Mercado Pago.')
   if (!env.MP_ACCESS_TOKEN) throw new HttpError(503, 'El cobro por Mercado Pago todavía no está configurado.')
 
-  // si ya tiene una suscripción viva, se manda a esa (para cambiar la tarjeta o ver los pagos)
+  const email = str(b.email, 120).toLowerCase()
+  if (email && !EMAIL.test(email)) throw new HttpError(400, 'Ese email no es válido.')
+  const emailChanged = Boolean(email && email !== a.email.toLowerCase())
+  if (emailChanged) {
+    await env.DB.prepare('UPDATE academies SET email = ?, updated_at = ? WHERE id = ?').bind(email, deps.now().toISOString(), a.id).run()
+    await logEvent(env, deps, a.id, 'email', email)
+    a.email = email
+  }
+
+  // si ya tiene una suscripción viva, se manda a esa (para cambiar la tarjeta o ver los pagos).
+  // Si todavía no la completó y cambió el email (el anterior estaba mal), se cancela y se hace otra.
   if (a.mp_preapproval_id && a.mp_status !== 'cancelled') {
     const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id).catch(() => null)
-    if (pre?.init_point && pre.status !== 'cancelled') return { url: pre.init_point }
+    if (pre && pre.status !== 'cancelled') {
+      if (pre.status === 'pending' && emailChanged) {
+        await cancelPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, pre.id).catch(() => null)
+        await logEvent(env, deps, a.id, 'mp_cancel', `${pre.id} (cambió el email)`)
+      } else if (pre.init_point) return { url: pre.init_point }
+    }
   }
-  if (!a.email) throw new HttpError(409, 'Falta el email de la academia para crear la suscripción. Pedí que carguen el de su cuenta de Mercado Pago.')
+  if (!a.email) throw new HttpError(409, 'Falta el email de tu cuenta de Mercado Pago.', { needsEmail: true })
   const cfg = config(env)
   // con la racha que tenga (si vuelve después de cancelar sin quedar suspendida, la conserva)
   const amount = await academyPrice(env, deps, a)
