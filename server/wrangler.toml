@@ -9,11 +9,11 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "licencias"
-database_id = "COMPLETAR-al-crear-la-base"   # lo da `npx wrangler d1 create licencias`
+database_id = "6da85628-9f7c-469c-b96d-33f8fa1a3390"   # lo dio `npx wrangler d1 create licencias`
 
 [vars]
 # Dirección pública del servidor (la da Cloudflare al subirlo), sin barra al final.
-PUBLIC_URL = "https://academia-licencias.COMPLETAR.workers.dev"
+PUBLIC_URL = "https://academia-licencias.matias98vega.workers.dev"
 # Lo que falta decidir, con un valor de partida. Se cambia acá y se vuelve a subir; no hay que tocar código.
 GRACE_DAYS = "7"            # días de gracia si falla un cobro, antes de suspender
 DEFAULT_MAX_DEVICES = "1"   # computadoras por academia (1: la base es local; se puede cambiar por academia desde el panel)
