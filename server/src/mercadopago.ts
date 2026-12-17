@@ -84,6 +84,17 @@ export function getAuthorizedPayment(fetcher: MpFetch, token: string, id: string
   return mp<AuthorizedPayment>(fetcher, token, 'GET', `/authorized_payments/${encodeURIComponent(id)}`)
 }
 
+/** Los cobros de una suscripción (de a 50, paginados con offset). */
+export function searchAuthorizedPayments(
+  fetcher: MpFetch,
+  token: string,
+  preapprovalId: string,
+  offset = 0
+): Promise<{ paging?: { total?: number; offset?: number; limit?: number }; results?: AuthorizedPayment[] }> {
+  const q = new URLSearchParams({ preapproval_id: preapprovalId, offset: String(offset), limit: '50' })
+  return mp(fetcher, token, 'GET', `/authorized_payments/search?${q}`)
+}
+
 /**
  * Valida que la notificación venga de Mercado Pago, como WebhookSignatureValidator del SDK
  * oficial: encabezado x-signature "ts=…,v1=…" y HMAC-SHA256 (hex) con la clave secreta de los

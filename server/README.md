@@ -135,6 +135,10 @@ curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/j
 #           streak (false: precio fijo, sin racha), resetStreak (true: la racha vuelve a 0). Suspender a mano también la reinicia.
 #   El detalle y la lista traen "streak": meses seguidos, descuento y precio actual.
 
+# Si un cobro de Mercado Pago no aparece (el aviso no llegó): preguntarle a Mercado Pago y registrar lo que falte
+curl -s -X POST $S/admin/academies/<id>/mercadopago -H "$A"
+# (también lo hace solo el cron diario, y la app al tocar "Verificar" cuando no figura al día)
+
 # Liberar una computadora (por ejemplo, si se rompió la notebook)
 curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"
 ```
@@ -166,6 +170,12 @@ publicar la versión que trae las licencias:
 - Notificaciones: tópicos `subscription_preapproval` y `subscription_authorized_payment`; firma
   `x-signature` (`ts=…,v1=…`), HMAC-SHA256 en hex sobre `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`.
   Hay que responder 200 en menos de 22 segundos; si no, Mercado Pago reintenta.
+- Si un aviso no llega, el servidor lo recupera consultando `GET /authorized_payments/search?preapproval_id=…`
+  (cron diario, "Verificar" en la app cuando no está al día, o `POST /admin/academies/<id>/mercadopago`).
+- **Para probar:** Suscripciones no tiene credenciales de prueba. Se usan dos cuentas de prueba
+  (vendedor y comprador, de Uruguay): el Access Token de **producción** de una aplicación creada
+  dentro del vendedor de prueba, el webhook configurado en esa aplicación (modo productivo) y el
+  email del comprador de prueba (`test_user_<User ID>@testuser.com`).
 
 Lo que falta: una prueba completa con las credenciales y las tarjetas de prueba de Mercado Pago
 (crear la suscripción, pagarla, ver que la academia quede al día y que el monto cambie con la racha).

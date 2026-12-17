@@ -562,6 +562,35 @@ describe('servidor de licencias con la app', () => {
       expect(long.endsWith('…')).toBe(true)
     })
 
+    it('si el aviso no llega, "verificar" le pregunta a Mercado Pago y registra el cobro (una sola vez)', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      mpResponses['POST /preapproval'] = { id: 'pre123', status: 'pending', init_point: 'https://www.mercadopago.com.uy/x' }
+      await pc.payLink()
+      // pagó, pero Mercado Pago nunca avisó (webhook mal configurado)
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      mpResponses['GET /authorized_payments/search?preapproval_id=pre123&offset=0&limit=50'] = {
+        paging: { total: 2, offset: 0, limit: 50 },
+        results: [
+          { id: 501, preapproval_id: 'pre123', status: 'processed', debit_date: '2026-12-10T12:00:00Z', payment: { id: 9, status: 'approved' } },
+          { id: 502, preapproval_id: 'pre123', status: 'scheduled', debit_date: '2027-01-10T12:00:00Z' }
+        ]
+      }
+      const v = await pc.refresh()
+      expect(v).toMatchObject({ state: 'active', paidUntil: '2027-01-10' })
+      const detail = (await adminCall('GET', `/admin/academies/${a.id}`)).data
+      expect(detail.academy.mp_status).toBe('authorized')
+      expect(detail.events.some((e: { kind: string }) => e.kind === 'mp_reconcile')).toBe(true)
+      // ya al día: verificar de nuevo no vuelve a preguntar; y el panel no lo cuenta dos veces
+      const calls = mpCalls.length
+      await pc.refresh()
+      expect(mpCalls.length).toBe(calls)
+      const again = await adminCall('POST', `/admin/academies/${a.id}/mercadopago`)
+      expect(again.status).toBe(200)
+      expect(again.data.academy.paid_until).toBe('2027-01-10')
+    })
+
     it('un cobro rechazado no extiende el pago', async () => {
       const a = await newAcademy({ trialDays: 0 })
       mpResponses['GET /authorized_payments/778'] = { id: 778, preapproval_id: 'pre123', payment: { status: 'rejected' } }

@@ -17,7 +17,9 @@
 //   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, streak?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
 //                                        resetStreak?, registerPayment?: { months?, date?, note? } }  (pago por transferencia)
 //   DELETE /admin/academies/:id/devices/:deviceId
-// Todos los días (cron de wrangler.toml): pone al día el monto de las suscripciones según la racha.
+//   POST   /admin/academies/:id/mercadopago   consulta a Mercado Pago la suscripción y sus cobros, y registra los que falten
+// Todos los días (cron de wrangler.toml): registra cobros que no llegaron por aviso y pone al día
+// el monto de las suscripciones según la racha.
 //
 // Racha de suscripción: cuantos más meses seguidos pagos, menos cuesta el abono (STREAK_TIERS, ver
 // streakPricing en rules.ts). Se pierde si la academia queda suspendida o se suspende a mano.
@@ -33,8 +35,10 @@ import {
   getAuthorizedPayment,
   getPreapproval,
   notificationTarget,
+  searchAuthorizedPayments,
   updatePreapprovalAmount,
   verifyWebhookSignature,
+  type AuthorizedPayment,
   type MpFetch,
   type Preapproval
 } from './mercadopago'
@@ -54,7 +58,7 @@ export default {
   },
   /** Cron diario: si una racha se perdió (o subió de escalón sin aviso), corrige el monto en Mercado Pago. */
   async scheduled(_event: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
-    ctx.waitUntil(syncAllAmounts(env, realDeps()))
+    ctx.waitUntil(dailyJob(env, realDeps()))
   }
 }
 
@@ -223,6 +227,12 @@ async function refresh(env: Env, deps: Deps, b: Record<string, unknown>) {
   await env.DB.prepare('UPDATE devices SET last_seen = ?, app_version = ? WHERE academy_id = ? AND device_id = ?')
     .bind(deps.now().toISOString(), str(b.appVersion, 40), a.id, deviceId)
     .run()
+  // "Ya pagué: verificar": si no figura al día, se le pregunta a Mercado Pago por si un aviso no llegó
+  const st = academyStatus(a, todayUy(deps.now()), config(env).graceDays)
+  if (a.billing === 'mercadopago' && a.mp_preapproval_id && (st.status !== 'active' || a.mp_status !== 'authorized')) {
+    await reconcileMp(env, deps, a.id).catch((e) => logEvent(env, deps, a.id, 'mp_reconcile_error', e instanceof Error ? e.message : String(e)))
+    return issue(env, deps, (await getAcademy(env, a.id))!, deviceId)
+  }
   return issue(env, deps, a, deviceId)
 }
 
@@ -319,6 +329,15 @@ export async function syncAllAmounts(env: Env, deps: Deps): Promise<void> {
   for (const r of rows) await syncMpAmount(env, deps, r.id)
 }
 
+/** Cron diario: cobros que no llegaron por aviso y montos según la racha. */
+export async function dailyJob(env: Env, deps: Deps): Promise<void> {
+  const rows = (await env.DB.prepare("SELECT id FROM academies WHERE billing = 'mercadopago' AND mp_preapproval_id IS NOT NULL").all<{ id: string }>()).results
+  for (const r of rows) {
+    await reconcileMp(env, deps, r.id).catch((e) => logEvent(env, deps, r.id, 'mp_reconcile_error', e instanceof Error ? e.message : String(e)))
+  }
+  await syncAllAmounts(env, deps)
+}
+
 /** Aplica lo que dice Mercado Pago de una suscripción (y de un cobro, si lo hubo) a su academia. */
 async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment: { id: string; date: string } | null) {
   const academyId = pre.external_reference
@@ -328,7 +347,43 @@ async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment:
   await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, updated_at = ? WHERE id = ?').bind(pre.id, pre.status, deps.now().toISOString(), a.id).run()
   if (payment) {
     if (await registerPayment(env, deps, a, { id: `mp-${payment.id}`, source: 'mercadopago', months: 1, date: payment.date.slice(0, 10) })) await syncMpAmount(env, deps, a.id)
-  } else await logEvent(env, deps, a.id, 'mp_status', pre.status)
+  } else if (pre.status !== a.mp_status) await logEvent(env, deps, a.id, 'mp_status', pre.status)
+}
+
+/** El día (en Uruguay) de un cobro de Mercado Pago. */
+const debitDay = (deps: Deps, debitDate: string | undefined) => todayUy(debitDate ? new Date(debitDate) : deps.now())
+
+/**
+ * Respaldo de las notificaciones: le pregunta a Mercado Pago el estado de la suscripción y todos
+ * sus cobros, y registra los aprobados que falten (cada uno una sola vez). Sirve si un aviso no
+ * llegó (webhook mal configurado, servidor caído). Lo usan la verificación de la app cuando no está
+ * al día, el cron diario y el panel.
+ */
+async function reconcileMp(env: Env, deps: Deps, academyId: string): Promise<void> {
+  const a = await getAcademy(env, academyId)
+  if (!a || a.billing !== 'mercadopago' || !a.mp_preapproval_id || !env.MP_ACCESS_TOKEN) return
+  const token = env.MP_ACCESS_TOKEN
+  const pre = await getPreapproval(deps.fetch, token, a.mp_preapproval_id)
+  if (pre.external_reference && pre.external_reference !== a.id) return // no es de esta academia
+  await applyPreapproval(env, deps, { ...pre, external_reference: a.id }, null)
+
+  const found: AuthorizedPayment[] = []
+  for (let offset = 0, page = 0; page < 20; page++) {
+    const r = await searchAuthorizedPayments(deps.fetch, token, a.mp_preapproval_id, offset)
+    const results = r.results ?? []
+    found.push(...results)
+    offset += results.length
+    if (!results.length || offset >= (r.paging?.total ?? 0)) break
+  }
+  // en orden, para que cada cobro extienda desde el anterior
+  const approved = found.filter((p) => p.payment?.status === 'approved').sort((x, y) => String(x.debit_date ?? '').localeCompare(String(y.debit_date ?? '')))
+  let added = 0
+  for (const p of approved) {
+    const current = (await getAcademy(env, a.id))!
+    if (await registerPayment(env, deps, current, { id: `mp-${p.id}`, source: 'mercadopago', months: 1, date: debitDay(deps, p.debit_date) })) added++
+  }
+  if (added) await logEvent(env, deps, a.id, 'mp_reconcile', `${added} cobro(s) que no habían llegado por aviso`)
+  await syncMpAmount(env, deps, a.id)
 }
 
 async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) {
@@ -353,7 +408,7 @@ async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) 
     const pre = await getPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, pay.preapproval_id)
     // solo payment.status dice si se cobró ("processed" también es "excedió los reintentos")
     const approved = pay.payment?.status === 'approved'
-    const date = todayUy(pay.debit_date ? new Date(pay.debit_date) : deps.now())
+    const date = debitDay(deps, pay.debit_date)
     await applyPreapproval(env, deps, pre, approved ? { id: String(pay.id), date } : null)
   }
   return { ok: true }
@@ -483,6 +538,16 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     // el precio, la suspensión o un pago pueden cambiar el monto de la suscripción
     await syncMpAmount(env, deps, a.id)
     return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
+  }
+
+  if (parts.length === 4 && parts[3] === 'mercadopago' && req.method === 'POST') {
+    try {
+      await reconcileMp(env, deps, a.id)
+    } catch (e) {
+      throw new HttpError(502, `Mercado Pago: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    const events = (await env.DB.prepare('SELECT kind, detail, at FROM events WHERE academy_id = ? ORDER BY id DESC LIMIT 20').bind(a.id).all()).results
+    return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!), events }
   }
 
   if (parts.length === 5 && parts[3] === 'devices' && req.method === 'DELETE') {
