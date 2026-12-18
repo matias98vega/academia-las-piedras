@@ -800,3 +800,42 @@ describe('lo que pide la contadora', () => {
     expect(strFromU8(files['xl/workbook.xml'])).toContain('name="Depósitos y retiros"')
   })
 })
+
+describe('PIN', () => {
+  it('viene apagado, con las partes sensibles marcadas', () => {
+    const s = repo.settingsGet()
+    expect(s.pinEnabled).toBe(false)
+    expect(s.pinAreas).toMatchObject({ payments: true, accounting: true, stats: true, settings: true, students: false })
+  })
+
+  it('se activa con pinSet, se revisa y no se puede prender con settingsSet', () => {
+    expect(repo.settingsSet({ pinEnabled: true }).pinEnabled).toBe(false)
+    expect(() => repo.pinSet('12a4')).toThrow('4 números')
+    expect(repo.pinSet('1234').pinEnabled).toBe(true)
+    expect(JSON.stringify(repo.settingsGet())).not.toContain('pinHash')
+    expect(repo.pinCheck('1234')).toBe(true)
+    expect(repo.pinCheck('4321')).toBe(false)
+    // cambiarlo pide el actual
+    expect(() => repo.pinSet('5555', '0000')).toThrow('actual')
+    repo.pinSet('5555', '1234')
+    expect(repo.pinCheck('5555')).toBe(true)
+    // apagarlo también
+    expect(() => repo.pinDisable('1234')).toThrow()
+    expect(repo.pinDisable('5555').pinEnabled).toBe(false)
+    expect(repo.pinCheck('9999')).toBe(true) // sin PIN no hay nada que pedir
+  })
+
+  it('después de 5 errores hace esperar', () => {
+    repo.pinSet('1234')
+    const t = 1_000_000
+    for (let i = 0; i < 5; i++) expect(repo.pinCheck('0000', t)).toBe(false)
+    expect(() => repo.pinCheck('1234', t + 1000)).toThrow('Esperá 29 segundos')
+    expect(repo.pinCheck('1234', t + 31_000)).toBe(true)
+  })
+
+  it('pinClear lo quita (me olvidé el PIN)', () => {
+    repo.pinSet('1234')
+    repo.pinClear()
+    expect(repo.settingsGet().pinEnabled).toBe(false)
+  })
+})

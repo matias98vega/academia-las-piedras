@@ -429,6 +429,26 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
       installUpdate()
     },
 
+    async pinCheck(pin) {
+      return repo.pinCheck(pin)
+    },
+    async pinSet(pin, current) {
+      return repo.pinSet(pin, current)
+    },
+    async pinDisable(current) {
+      return repo.pinDisable(current)
+    },
+    async pinReset(code) {
+      if (license.view().state !== 'disabled') {
+        // el código se canjea de nuevo en esta misma computadora (no ocupa otra) y tiene que ser de esta academia
+        const before = license.payload()?.academyId
+        await license.activate(code)
+        if (before && license.payload()?.academyId !== before) throw new Error('Ese código es de otra academia.')
+      }
+      repo.pinClear()
+      return repo.settingsGet()
+    },
+
     async licenseStatus() {
       return license.view()
     },

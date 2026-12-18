@@ -73,6 +73,22 @@ export const MODULE_INFO: Record<ModuleId, { name: string; description: string }
   stats: { name: 'Estadísticas', description: 'Resumen del mes, del año y general, con gráficos.' }
 }
 
+/** Partes de la app que se pueden proteger con el PIN (Configuración → Seguridad), en el orden del menú. */
+export const PIN_AREAS = ['todo', 'students', 'agenda', 'permits', 'payments', 'accounting', 'sends', 'stats', 'settings'] as const
+export type PinArea = (typeof PIN_AREAS)[number]
+
+export const PIN_AREA_INFO: Record<PinArea, { name: string; description: string; module?: ModuleId }> = {
+  todo: { name: 'Pendientes', description: 'La lista de cosas por hacer.' },
+  students: { name: 'Alumnos', description: 'La lista, las fichas y la carga de clases.' },
+  agenda: { name: 'Agenda y Pruebas', description: 'El calendario de clases y la pizarra de pruebas.', module: 'agenda' },
+  permits: { name: 'Permisos', description: 'Los vencimientos de los permisos de práctica.', module: 'permits' },
+  payments: { name: 'Pagos', description: 'Cobros, saldos y deudores (también la tarjeta de pagos en la ficha).', module: 'payments' },
+  accounting: { name: 'Contabilidad', description: 'Gastos, ingresos y el informe para la contadora.', module: 'accounting' },
+  sends: { name: 'Envíos pendientes', description: 'Las clases que falta mandarle al alumno.', module: 'sends' },
+  stats: { name: 'Estadísticas', description: 'Resúmenes del mes, del año y general (incluye lo cobrado).', module: 'stats' },
+  settings: { name: 'Configuración', description: 'Para que nadie cambie la configuración, restaure un respaldo ni borre los datos de prueba.' }
+}
+
 /** Horario de un día de la semana (lunes = posición 0). */
 export interface WorkDay {
   open: boolean
@@ -134,6 +150,14 @@ export interface Settings {
   shortcuts: Record<string, string | null>
   /** Nº del alumno (el de las planillas de papel) al registrarlo, en la lista y en la contabilidad. */
   studentNumbers: boolean
+  /** PIN de 4 números (Configuración → Seguridad). Se prende con `pinSet` y se apaga con `pinDisable`, nunca con settingsSet. */
+  pinEnabled: boolean
+  /** Pedir el PIN al abrir la app. */
+  pinOnOpen: boolean
+  /** En qué partes se pide. */
+  pinAreas: Record<PinArea, boolean>
+  /** Minutos sin usar la app para volver a pedirlo (0 = hasta cerrarla). */
+  pinRelockMinutes: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -173,7 +197,11 @@ export const DEFAULT_SETTINGS: Settings = {
   classPrice: 0,
   todoSections: TODO_SECTION_IDS.map((id) => ({ id, highlight: id === 'reschedule' || id === 'examResults' })),
   shortcuts: {},
-  studentNumbers: false
+  studentNumbers: false,
+  pinEnabled: false,
+  pinOnOpen: false,
+  pinAreas: { todo: false, students: false, agenda: false, permits: false, payments: true, accounting: true, sends: false, stats: true, settings: true },
+  pinRelockMinutes: 5
 }
 
 /** El orden guardado, sin repetidos ni secciones que ya no existen, y con las nuevas al final. */

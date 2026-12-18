@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { usePinLocked } from '@/components/pin'
 import { Link } from 'react-router-dom'
 import { CalendarCheckIcon, CalendarPlusIcon } from 'lucide-react'
 import type { Appointment, TodoSectionId } from '@shared/types'
@@ -85,6 +86,8 @@ export function TodoPage() {
   React.useEffect(reload, [reload, dataVersion])
   const dialogs = useAgendaDialogs(reload)
   const today = todayIso()
+  // con Pagos protegido por el PIN, los saldos no se muestran acá hasta ingresarlo
+  const debtsLocked = usePinLocked('payments')
 
   if (!data) return <PageSkeleton />
   const total = todoCount(data)
@@ -271,7 +274,7 @@ export function TodoPage() {
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           {order
-            .filter((s) => sections[s.id].count > 0)
+            .filter((s) => sections[s.id].count > 0 && !(s.id === 'debts' && debtsLocked))
             .map((s) => (
               <Section key={s.id} id={s.id} count={sections[s.id].count} highlight={s.highlight}>
                 {sections[s.id].rows()}

@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { PinSection, pinAreaForModule } from '@/components/pin'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { CalendarPlusIcon, ClipboardCheckIcon, FileDownIcon, ListChecksIcon, MoreHorizontalIcon, UserXIcon, PencilIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react'
@@ -561,9 +562,15 @@ export function StudentPage() {
         />
       </Card>
 
-      {modules.flatMap((m) => m.studentSections ?? []).map((Section, i) => (
-        <Section key={i} detail={detail} course={course} reload={reload} />
-      ))}
+      {modules.flatMap((m) => (m.studentSections ?? []).map((Section) => ({ Section, area: pinAreaForModule(m.id) }))).map(({ Section, area }, i) =>
+        area ? (
+          <PinSection key={i} area={area}>
+            <Section detail={detail} course={course} reload={reload} />
+          </PinSection>
+        ) : (
+          <Section key={i} detail={detail} course={course} reload={reload} />
+        )
+      )}
 
       <Card className="gap-2">
         <CardHeader>

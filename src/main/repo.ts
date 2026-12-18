@@ -1,5 +1,6 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { METHOD_KINDS, parseMethodKinds, type ExamMode, type InstructorAbsence, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
@@ -135,13 +136,16 @@ export class Repo {
         /* valor corrupto: se ignora y queda el predeterminado */
       }
     }
+    // el PIN se guarda aparte (`pinHash`, fuera de Settings); sin él no hay PIN que pedir
+    if (out.pinEnabled && !this.pinHash()) out.pinEnabled = false
     return out
   }
 
   settingsSet(patch: Partial<Settings>): Settings {
     this.s.transaction(() => {
       for (const [key, value] of Object.entries(patch)) {
-        if (!(key in DEFAULT_SETTINGS) || value === undefined) continue
+        if (!(key in DEFAULT_SETTINGS) || value === undefined || key === 'pinEnabled') continue
+        if (key === 'pinRelockMinutes' && !(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 240)) continue
         if (key === 'academyLogo' && !validLogo(value)) throw new Error('El logo tiene que ser una imagen PNG o JPG de hasta 500 KB.')
         this.s.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
           key,
@@ -150,6 +154,72 @@ export class Repo {
       }
     })
     return this.settingsGet()
+  }
+
+  // ---------- PIN (Configuración → Seguridad) ----------
+  // Se guarda como "sal:hash" (scrypt) en la tabla settings, con la clave `pinHash`, que no es parte
+  // de Settings: así nunca viaja a la interfaz. Viaja en los respaldos, como el resto de la configuración.
+
+  private pinFails = { count: 0, until: 0 }
+
+  private pinHash(): string | null {
+    const row = this.s.get<{ value: string }>("SELECT value FROM settings WHERE key = 'pinHash'")
+    try {
+      const v = row ? JSON.parse(row.value) : null
+      return typeof v === 'string' && /^[0-9a-f]{32}:[0-9a-f]{64}$/.test(v) ? v : null
+    } catch {
+      return null
+    }
+  }
+
+  private pinMatches(pin: string): boolean {
+    const stored = this.pinHash()
+    if (!stored || typeof pin !== 'string' || !/^\d{4}$/.test(pin)) return false
+    const [salt, hash] = stored.split(':')
+    return timingSafeEqual(scryptSync(pin, Buffer.from(salt, 'hex'), 32), Buffer.from(hash, 'hex'))
+  }
+
+  /** Revisa el PIN. Después de 5 errores seguidos hay que esperar 30 segundos por cada intento. */
+  pinCheck(pin: string, now = Date.now()): boolean {
+    if (!this.pinHash()) return true
+    if (this.pinFails.until > now) throw new Error(`Demasiados intentos. Esperá ${Math.ceil((this.pinFails.until - now) / 1000)} segundos.`)
+    if (this.pinMatches(pin)) {
+      this.pinFails = { count: 0, until: 0 }
+      return true
+    }
+    this.pinFails.count++
+    if (this.pinFails.count >= 5) this.pinFails.until = now + 30_000
+    return false
+  }
+
+  /** Pone (o cambia) el PIN y lo activa. Si ya había uno, hay que dar el actual. */
+  pinSet(pin: string, current?: string): Settings {
+    if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) throw new Error('El PIN tiene que ser de 4 números.')
+    if (this.pinHash() && !this.pinCheck(current ?? '')) throw new Error('El PIN actual no es correcto.')
+    const salt = randomBytes(16)
+    const value = `${salt.toString('hex')}:${scryptSync(pin, salt, 32).toString('hex')}`
+    this.s.transaction(() => {
+      for (const [key, v] of [['pinHash', value], ['pinEnabled', true]] as const) {
+        this.s.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, JSON.stringify(v)])
+      }
+    })
+    return this.settingsGet()
+  }
+
+  /** Apaga el PIN (y lo borra). Hay que dar el actual. */
+  pinDisable(current: string): Settings {
+    if (this.pinHash() && !this.pinCheck(current)) throw new Error('El PIN no es correcto.')
+    this.pinClear()
+    return this.settingsGet()
+  }
+
+  /** Borra el PIN sin pedirlo (lo usa "Me olvidé el PIN", después de comprobar el código de activación). */
+  pinClear(): void {
+    this.s.transaction(() => {
+      this.s.run("DELETE FROM settings WHERE key = 'pinHash'")
+      this.s.run("INSERT INTO settings (key, value) VALUES ('pinEnabled', 'false') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    })
+    this.pinFails = { count: 0, until: 0 }
   }
 
   // ---------- listas configurables ----------

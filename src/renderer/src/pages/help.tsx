@@ -603,6 +603,35 @@ const SECTIONS: HelpSection[] = [
     )
   },
   {
+    id: 'seguridad',
+    label: 'Seguridad (PIN)',
+    body: (
+      <Section title="Seguridad (PIN)">
+        <p>
+          Un PIN de 4 números para que nadie más entre a las partes que elijas, por ejemplo si la computadora queda sola en la recepción. Viene apagado.
+        </p>
+        <H>Activarlo</H>
+        <Steps>
+          <li>
+            Andá a <b>Configuración → Seguridad</b> y prendé <b>Activar uso de PIN</b>.
+          </li>
+          <li>Escribí los 4 números dos veces. Anotalo en un lugar seguro.</li>
+          <li>
+            Elegí dónde se pide: <b>al abrir la app</b> y en cada parte (de entrada: Pagos, Contabilidad, Estadísticas y Configuración).
+          </li>
+        </Steps>
+        <p>
+          Con el PIN puesto una vez, todo queda abierto hasta que pase un rato sin usar la app (se elige en <b>Volver a pedirlo después de</b>) o hasta que toques el{' '}
+          <b>candado</b> de arriba, al lado del buscador. Con Pagos protegido, tampoco se ven los saldos en Alumnos, en Pendientes ni en la ficha.
+        </p>
+        <Tip>
+          ¿Se olvidaron el PIN? En la pantalla donde se pide, tocá <b>Me olvidé el PIN</b> e ingresá el código de activación de la licencia: se comprueba por internet y se quita el
+          PIN.
+        </Tip>
+      </Section>
+    )
+  },
+  {
     id: 'datos',
     label: 'Datos personales',
     body: <PersonalDataHelp />

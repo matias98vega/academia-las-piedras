@@ -52,6 +52,12 @@ export interface Api {
 
   settingsGet(): Promise<Settings>
   settingsSet(patch: Partial<Settings>): Promise<Settings>
+  /** PIN (Configuración → Seguridad): revisarlo, ponerlo o cambiarlo (lo activa), apagarlo. */
+  pinCheck(pin: string): Promise<boolean>
+  pinSet(pin: string, current?: string): Promise<Settings>
+  pinDisable(current: string): Promise<Settings>
+  /** "Me olvidé el PIN": con el código de activación de la licencia (se comprueba en el servidor) se quita el PIN. */
+  pinReset(code: string): Promise<Settings>
 
   catalogList(kind: CatalogKind, includeInactive?: boolean): Promise<CatalogItem[]>
   catalogSave(
@@ -196,6 +202,10 @@ export const API_METHODS: ApiMethod[] = [
   'setNativeTheme',
   'settingsGet',
   'settingsSet',
+  'pinCheck',
+  'pinSet',
+  'pinDisable',
+  'pinReset',
   'catalogList',
   'catalogSave',
   'catalogReorder',

@@ -7,6 +7,7 @@ import './index.css'
 import { AppProvider, useApp } from '@/hooks/app-context'
 import { Layout } from '@/components/layout'
 import { LicenseGate } from '@/components/license'
+import { AppPinLock, PinGate, PinProvider } from '@/components/pin'
 import { StudentsPage } from '@/pages/students'
 import { StudentPage } from '@/pages/student'
 import { LessonFormPage } from '@/pages/lesson-form'
@@ -19,7 +20,7 @@ import { SummaryPage } from '@/pages/summary'
 import { StatsYearPage } from '@/pages/stats-year'
 import { StatsOverallPage } from '@/pages/stats-overall'
 import { useModules, useModuleEnabled } from '@/modules'
-import type { ModuleId } from '@shared/types'
+import type { ModuleId, PinArea } from '@shared/types'
 
 /**
  * Avisos con el estilo del Sonner de shadcn/ui: tarjeta neutra con borde, ícono, título y
@@ -62,6 +63,12 @@ function OnlyIf({ module, children }: { module: ModuleId; children: React.ReactN
   return useModuleEnabled(module) ? children : <Navigate to="/" replace />
 }
 
+/** Qué parte protegida por el PIN es cada pantalla de un módulo. */
+const MODULE_ROUTE_AREA: Record<string, PinArea> = { agenda: 'agenda', pruebas: 'agenda', permisos: 'permits', pagos: 'payments', contabilidad: 'accounting' }
+
+/** Atajo: la pantalla, detrás del PIN si esa parte lo pide. */
+const pin = (area: PinArea | null, el: React.ReactNode) => <PinGate area={area}>{el}</PinGate>
+
 function App() {
   const { ready } = useApp()
   const modules = useModules()
@@ -69,18 +76,19 @@ function App() {
   return (
     <HashRouter>
       <LicenseGate>
+      <AppPinLock>
       <Routes>
         <Route element={<Layout />}>
-          <Route index element={<StudentsPage />} />
-          <Route path="alumnos/:ci" element={<StudentPage />} />
-          <Route path="alumnos/:ci/clases/nueva" element={<LessonFormPage />} />
-          <Route path="clases/:id/editar" element={<LessonFormPage />} />
-          <Route path="clases/:id/enviar" element={<SendPage />} />
-          <Route path="envios" element={<OnlyIf module="sends"><PendingPage /></OnlyIf>} />
+          <Route index element={pin('students', <StudentsPage />)} />
+          <Route path="alumnos/:ci" element={pin('students', <StudentPage />)} />
+          <Route path="alumnos/:ci/clases/nueva" element={pin('students', <LessonFormPage />)} />
+          <Route path="clases/:id/editar" element={pin('students', <LessonFormPage />)} />
+          <Route path="clases/:id/enviar" element={pin('students', <SendPage />)} />
+          <Route path="envios" element={<OnlyIf module="sends">{pin('sends', <PendingPage />)}</OnlyIf>} />
           {modules.flatMap((m) => m.routes ?? []).map((r) => (
-            <Route key={r.path} path={r.path} element={r.element} />
+            <Route key={r.path} path={r.path} element={pin(MODULE_ROUTE_AREA[r.path] ?? null, r.element)} />
           ))}
-          <Route path="estadisticas" element={<OnlyIf module="stats"><Outlet /></OnlyIf>}>
+          <Route path="estadisticas" element={<OnlyIf module="stats">{pin('stats', <Outlet />)}</OnlyIf>}>
             <Route index element={<Navigate to="mes" replace />} />
             <Route path="mes" element={<SummaryPage />} />
             <Route path="anio" element={<StatsYearPage />} />
@@ -88,11 +96,12 @@ function App() {
           </Route>
           {/* la ruta vieja del resumen del mes */}
           <Route path="resumen" element={<Navigate to="/estadisticas/mes" replace />} />
-          <Route path="para-hacer" element={<TodoPage />} />
-          <Route path="configuracion" element={<SettingsPage />} />
+          <Route path="para-hacer" element={pin('todo', <TodoPage />)} />
+          <Route path="configuracion" element={pin('settings', <SettingsPage />)} />
           <Route path="ayuda" element={<HelpPage />} />
         </Route>
       </Routes>
+      </AppPinLock>
       </LicenseGate>
       <ThemedToaster />
     </HashRouter>
@@ -102,7 +111,9 @@ function App() {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppProvider>
-      <App />
+      <PinProvider>
+        <App />
+      </PinProvider>
     </AppProvider>
   </React.StrictMode>
 )
