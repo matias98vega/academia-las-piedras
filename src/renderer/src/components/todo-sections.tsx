@@ -23,7 +23,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
-/** Nombre, explicación e ícono de cada sección de "Para hacer" (pantalla y configuración). */
+/** Nombre, explicación e ícono de cada sección de "Pendientes" (pantalla y configuración). */
 export const TODO_SECTION_META: Record<TodoSectionId, { title: string; description: string; icon: React.ElementType; module: ModuleId | null }> = {
   reschedule: {
     title: 'Clases para reagendar',
@@ -97,7 +97,7 @@ function SectionRow({ s, onHighlight }: { s: TodoSectionSetting; onHighlight: (v
   )
 }
 
-/** Configuración → Para hacer: el orden de las secciones (arrastrando) y cuáles se destacan. */
+/** Configuración → Pendientes: el orden de las secciones (arrastrando) y cuáles se destacan. */
 export function TodoSettings() {
   const { saveSettings } = useApp()
   const saved = useTodoSections()
@@ -125,7 +125,7 @@ export function TodoSettings() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Para hacer</CardTitle>
+        <CardTitle>Pendientes</CardTitle>
         <CardDescription>El orden en que aparecen los pendientes. Las destacadas se marcan en naranja: son las que conviene resolver primero.</CardDescription>
       </CardHeader>
       <CardContent>

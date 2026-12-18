@@ -13,8 +13,8 @@ export function tourSteps(academyName: string): TourStep[] {
     },
     {
       target: 'nav:/para-hacer',
-      title: 'Para hacer',
-      body: 'Todo lo pendiente en un solo lugar: recordatorios, clases para reagendar, resultados de pruebas, pagos por recordar… Cada cosa tiene su botón para resolverla. El número es cuántas quedan.'
+      title: 'Pendientes',
+      body: 'Todo lo pendiente en un solo lugar: recordatorios, clases para reagendar, resultados de pruebas, pagos por recordar… Cada cosa tiene su botón para resolverla. El número representa la cantidad de pendientes.'
     },
     {
       target: 'nav:/',

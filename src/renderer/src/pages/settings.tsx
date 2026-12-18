@@ -48,7 +48,7 @@ import {
 const CORE_SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'modules', label: 'Módulos' },
-  { id: 'todo', label: 'Para hacer' },
+  { id: 'todo', label: 'Pendientes' },
   { id: 'templates', label: 'Plantillas de mensaje' },
   { id: 'eval_items', label: 'Ítems de evaluación' },
   { id: 'instructors', label: 'Instructores' },

@@ -192,7 +192,7 @@ const CrumbSlot = React.createContext<HTMLElement | null>(null)
 /** Nombre de la sección en la que se está, para la cabecera del panel. */
 function sectionTitle(pathname: string, nav: NavEntry[]): string {
   if (pathname === '/' || pathname.startsWith('/alumnos') || pathname.startsWith('/clases')) return 'Alumnos'
-  if (pathname.startsWith('/para-hacer')) return 'Para hacer'
+  if (pathname.startsWith('/para-hacer')) return 'Pendientes'
   if (pathname.startsWith('/envios')) return 'Envíos pendientes'
   if (pathname.startsWith('/estadisticas')) return 'Estadísticas'
   if (pathname.startsWith('/configuracion')) return 'Configuración'
@@ -313,7 +313,7 @@ export function Layout() {
   // buscador general (Ctrl+K): las mismas pantallas del menú, con sus atajos
   const [paletteOpen, setPaletteOpen] = React.useState(false)
   const screens: PaletteScreen[] = [
-    { to: '/para-hacer', label: 'Para hacer', icon: ListTodoIcon },
+    { to: '/para-hacer', label: 'Pendientes', icon: ListTodoIcon },
     { to: '/', label: 'Alumnos', icon: UsersIcon },
     ...modules.flatMap((m) => m.nav ?? []).map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
     ...(sendsOn ? [{ to: '/envios', label: 'Envíos pendientes', icon: SendIcon }] : []),
@@ -348,7 +348,7 @@ export function Layout() {
             </div>
             <div className="mb-1 h-px shrink-0 bg-border" />
             <NavItem to="/para-hacer" icon={ListTodoIcon} count={todo}>
-              Para hacer
+              Pendientes
             </NavItem>
             <NavItem to="/" icon={UsersIcon} end also={['/alumnos', '/clases']}>
               Alumnos

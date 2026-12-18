@@ -2,7 +2,7 @@ import type { Appointment, DebtRow, InstructorAbsence, PendingSend, PermitAlert 
 import type { WaitingCourse } from './agenda'
 
 /**
- * Todo lo que quedó pendiente, para la pantalla "Para hacer" (y su contador en el menú).
+ * Todo lo que quedó pendiente, para la pantalla "Pendientes" (y su contador en el menú).
  * Lo arma `Repo.todoList`; las listas de los módulos apagados vienen vacías.
  */
 export interface TodoList {

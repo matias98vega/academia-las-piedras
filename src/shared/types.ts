@@ -81,7 +81,7 @@ export interface WorkDay {
 }
 export type WhatsAppTarget = 'web' | 'desktop'
 
-/** Secciones de la pantalla "Para hacer" (el orden de fábrica es este). */
+/** Secciones de la pantalla "Pendientes" (el orden de fábrica es este). */
 export const TODO_SECTION_IDS = ['reschedule', 'examResults', 'reminders', 'permits', 'lessonSends', 'confirmations', 'congrats', 'debts', 'waiting'] as const
 export type TodoSectionId = (typeof TODO_SECTION_IDS)[number]
 export interface TodoSectionSetting {
@@ -128,7 +128,7 @@ export interface Settings {
   permitWarnDays: number // avisar cuando falten estos días
   currency: string // símbolo de moneda, ej. "$"
   classPrice: number // precio sugerido por clase (0 = sin sugerencia)
-  /** Pantalla "Para hacer": orden de las secciones y cuáles se destacan en naranja. */
+  /** Pantalla "Pendientes": orden de las secciones y cuáles se destacan en naranja. */
   todoSections: TodoSectionSetting[]
   /** Atajos de teclado cambiados (id de la acción → combinación, null = sin atajo). Ver src/shared/shortcuts.ts. */
   shortcuts: Record<string, string | null>

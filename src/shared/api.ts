@@ -98,7 +98,7 @@ export interface Api {
   absenceClashes(input: InstructorAbsenceInput): Promise<Appointment[]>
   /** Clases agendadas de hoy en adelante que caen en una ausencia de su instructor. */
   appointmentsInAbsences(): Promise<{ appointment: Appointment; absence: InstructorAbsence }[]>
-  /** Todo lo pendiente (pantalla "Para hacer"). */
+  /** Todo lo pendiente (pantalla "Pendientes"). */
   todoList(): Promise<TodoList>
   /** Turno que se repite: uno por fecha, todos o ninguno. */
   appointmentSaveSeries(input: AppointmentInput, dates: string[]): Promise<Appointment[]>

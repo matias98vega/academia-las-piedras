@@ -75,7 +75,7 @@ const whenAt = (a: Appointment, today: string) => (
   </span>
 )
 
-/** Para hacer: todo lo pendiente en un solo lugar, para ponerse al día. El orden y qué se destaca se eligen en Configuración. */
+/** Pendientes: todo lo pendiente en un solo lugar, para ponerse al día. El orden y qué se destaca se eligen en Configuración. */
 export function TodoPage() {
   const { settings, dataVersion } = useApp()
   const order = useTodoSections()
@@ -252,7 +252,7 @@ export function TodoPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <PageHeader
-        title="Para hacer"
+        title="Pendientes"
         description={total ? `${total === 1 ? 'Hay 1 cosa pendiente' : `Hay ${total} cosas pendientes`}.` : 'Todo lo que queda pendiente aparece acá.'}
       />
 
