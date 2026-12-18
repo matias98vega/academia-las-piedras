@@ -1,11 +1,13 @@
 import type { ModuleId } from '@shared/types'
 import * as React from 'react'
-import { LightbulbIcon } from 'lucide-react'
+import { LightbulbIcon, RouteIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcuts'
 import { useShortcuts } from '@/hooks/use-shortcuts'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
+import { useTour } from '@/components/tour'
+import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -236,7 +238,7 @@ const SECTIONS: HelpSection[] = [
             Si lo mandaste por otro lado, <b>Marcar como enviado</b>.
           </li>
           <li>
-            Los resúmenes que faltan mandar quedan en <b>Envíos pendientes</b> y en <b>Para hacer</b>.
+            Los resúmenes que faltan mandar quedan en <b>Envíos pendientes</b> y en <b>Pendientes</b>.
           </li>
         </Points>
       </Section>
@@ -336,7 +338,7 @@ const SECTIONS: HelpSection[] = [
         <H>Después de la prueba</H>
         <Points>
           <li>
-            <b>Cargar el resultado</b>: clic derecho sobre la prueba, en su detalle o desde <b>Para hacer</b>. Al cargarlo, sale de la pantalla Pruebas.
+            <b>Cargar el resultado</b>: clic derecho sobre la prueba, en su detalle o desde <b>Pendientes</b>. Al cargarlo, sale de la pantalla Pruebas.
           </li>
           <li>
             <b>Aprobó</b>: ofrece mandarle la felicitación por WhatsApp y marcarlo como finalizado.
@@ -364,7 +366,7 @@ const SECTIONS: HelpSection[] = [
           <li>Todo el día o solo unas horas, con el motivo.</li>
           <li>En la Agenda se ve como una franja rayada, y en esos horarios no se le puede agendar.</li>
           <li>
-            Si ya tenía clases en ese tiempo, la app avisa. Esas clases quedan marcadas en naranja y aparecen en <b>Clases para reagendar</b> (en la Agenda y en Para hacer), con un
+            Si ya tenía clases en ese tiempo, la app avisa. Esas clases quedan marcadas en naranja y aparecen en <b>Clases para reagendar</b> (en la Agenda y en Pendientes), con un
             botón para cambiarlas.
           </li>
         </Points>
@@ -373,20 +375,20 @@ const SECTIONS: HelpSection[] = [
   },
   {
     id: 'para-hacer',
-    label: 'Para hacer',
+    label: 'Pendientes',
     body: (
-      <Section title="Para hacer">
+      <Section title="Pendientes">
         <p>Todo lo que está pendiente, en un solo lugar. Cada fila tiene su botón para resolverlo; cuando se resuelve, desaparece.</p>
-        <Shot src={paraHacer} alt="La pantalla Para hacer" />
+        <Shot src={paraHacer} alt="La pantalla Pendientes" />
         <p>
           Incluye clases para reagendar, resultados de pruebas por cargar, recordatorios, permisos por vencer, resúmenes de clase sin mandar, confirmaciones, felicitaciones, pagos
           por recordar y alumnos sin próxima clase.
         </p>
         <H>Elegir el orden</H>
         <p>
-          En <b>Configuración → Para hacer</b> se arrastran las secciones desde la manija ⠿ para cambiar el orden. <b>Destacar</b> las marca en naranja.
+          En <b>Configuración → Pendientes</b> se arrastran las secciones desde la manija ⠿ para cambiar el orden. <b>Destacar</b> las marca en naranja.
         </p>
-        <Shot src={paraHacerConfig} alt="Configuración del orden de Para hacer" />
+        <Shot src={paraHacerConfig} alt="Configuración del orden de Pendientes" />
       </Section>
     )
   },
@@ -613,12 +615,21 @@ const SECTIONS: HelpSection[] = [
 /** Ayuda: cómo se hace cada cosa, en secciones (como Configuración), con capturas. */
 export function HelpPage() {
   const { settings } = useApp()
+  const tour = useTour()
   const visible = SECTIONS.filter((s) => !s.module || settings.modules[s.module] !== false)
   const [section, setSection] = React.useState('inicio')
   const active = visible.find((s) => s.id === section) ?? visible[0]
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
-      <PageHeader title="Ayuda" description="Cómo hacer cada cosa en la app. Tocá una captura para verla en grande." />
+      <PageHeader
+        title="Ayuda"
+        description="Cómo hacer cada cosa en la app. Tocá una captura para verla en grande."
+        actions={
+          <Button variant="outline" onClick={tour.start}>
+            <RouteIcon /> Hacer el recorrido
+          </Button>
+        }
+      />
       <div className="flex gap-8">
         <nav className="sticky top-4 flex w-52 shrink-0 flex-col gap-0.5 self-start">
           {visible.map((s) => (

@@ -863,7 +863,7 @@ export class Repo {
   }
 
   /**
-   * Todo lo pendiente para la pantalla "Para hacer". `nowMin` = minutos desde medianoche (lo de
+   * Todo lo pendiente para la pantalla "Pendientes". `nowMin` = minutos desde medianoche (lo de
    * hoy que ya empezó no necesita recordatorio ni confirmación). Respeta los módulos apagados.
    */
   todoList(today = dateToIso(new Date()), nowMin = new Date().getHours() * 60 + new Date().getMinutes()): TodoList {

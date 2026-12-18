@@ -18,7 +18,7 @@ export interface ShortcutAction {
 
 // En el orden del menú: Ctrl+1, Ctrl+2… siguen ese orden.
 export const SHORTCUT_ACTIONS: ShortcutAction[] = [
-  { id: 'nav.todo', label: 'Para hacer', to: '/para-hacer', default: 'Ctrl+1', group: 'Pantallas' },
+  { id: 'nav.todo', label: 'Pendientes', to: '/para-hacer', default: 'Ctrl+1', group: 'Pantallas' },
   { id: 'nav.students', label: 'Alumnos', to: '/', default: 'Ctrl+2', group: 'Pantallas' },
   { id: 'nav.agenda', label: 'Agenda', to: '/agenda', module: 'agenda', default: 'Ctrl+3', group: 'Pantallas' },
   { id: 'nav.exams', label: 'Pruebas', to: '/pruebas', module: 'agenda', default: 'Ctrl+4', group: 'Pantallas' },

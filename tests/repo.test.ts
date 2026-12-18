@@ -224,7 +224,7 @@ describe('repo', () => {
     expect(() => repo.absenceSave({ instructorId: 1, from: '2026-12-10', to: '2026-12-01', weekdays: null, start: null, end: null, reason: '' })).toThrow(/posterior/)
   })
 
-  it('para hacer: junta recordatorios, confirmaciones, pruebas sin resultado, ausencias y módulos apagados', () => {
+  it('pendientes: junta recordatorios, confirmaciones, pruebas sin resultado, ausencias y módulos apagados', () => {
     addStudent() // Lucía, con celular
     const base = { studentCi: '45123370', duration: 60, categoryId: 1, vehicleId: 1, classTypeId: 1, notes: '' }
     // martes 01/12/2026 a las 10:00 (600 min)
@@ -248,7 +248,7 @@ describe('repo', () => {
     expect(off.reminders.length + off.reschedule.length + off.examResults.length + off.confirmations.length + off.waiting.length).toBe(0)
   })
 
-  it('para hacer: el orden guardado se respeta y se completa con las secciones que falten', () => {
+  it('pendientes: el orden guardado se respeta y se completa con las secciones que falten', () => {
     expect(repo.settingsGet().todoSections.slice(0, 2)).toEqual([{ id: 'reschedule', highlight: true }, { id: 'examResults', highlight: true }])
     repo.settingsSet({ todoSections: [{ id: 'debts', highlight: true }, { id: 'debts', highlight: false }, { id: 'nada' as never, highlight: true }, { id: 'reschedule', highlight: false }] })
     const order = todoSectionsOrder(repo.settingsGet().todoSections)
