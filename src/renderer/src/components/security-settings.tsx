@@ -5,7 +5,7 @@ import { PIN_AREA_INFO } from '@shared/types'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
-import { PinInput, PinPad, usePin, useVisiblePinAreas } from '@/components/pin'
+import { PinInput, PinPad, PinWaitText, usePin, useVisiblePinAreas } from '@/components/pin'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -159,14 +159,14 @@ function PinSetupDialog({ mode, onClose }: { mode: PinDialogMode | null; onClose
     const next = { ...values, [kind]: value }
     setValues(next)
     setMessage('')
-    if (kind === 'current' && mode === 'change') {
-      // se revisa antes de pedir el nuevo
+    if (kind === 'current') {
+      // se revisa antes de seguir (así un PIN equivocado no llega a pinSet / pinDisable como error)
       try {
-        if (!(await api.pinCheck(value))) return fail('El PIN no es correcto.', 0, { current: '' })
+        if (!(await pin.check(value))) return fail('El PIN no es correcto.', 0, { current: '' })
       } catch (e) {
         return fail(errorMessage(e), 0, { current: '' })
       }
-      return setStep(step + 1)
+      if (mode === 'change') return setStep(step + 1)
     }
     if (kind === 'new') return setStep(step + 1)
     if (kind === 'repeat' && value !== next.new) return fail('No coinciden. Elegí el PIN de nuevo.', (steps as readonly string[]).indexOf('new'), { new: '', repeat: '' })
@@ -200,8 +200,8 @@ function PinSetupDialog({ mode, onClose }: { mode: PinDialogMode | null; onClose
         </DialogHeader>
         <div className="flex flex-col items-center gap-3 py-2">
           {mode === 'enable' && <p className="text-sm font-medium">{prompt}</p>}
-          <PinInput key={`${kind}-${mode}`} value={values[kind]} onChange={(v) => setValues((s) => ({ ...s, [kind]: v }))} onComplete={complete} error={errors} disabled={busy} />
-          <p className="min-h-5 text-sm text-destructive">{message}</p>
+          <PinInput key={`${kind}-${mode}`} value={values[kind]} onChange={(v) => setValues((s) => ({ ...s, [kind]: v }))} onComplete={complete} error={errors} disabled={busy || (kind === 'current' && pin.waitLeft > 0)} />
+          <p className="min-h-5 text-sm text-destructive">{kind === 'current' && pin.waitLeft > 0 ? <PinWaitText seconds={pin.waitLeft} /> : message}</p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>

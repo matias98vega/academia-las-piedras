@@ -73,6 +73,12 @@ export const MODULE_INFO: Record<ModuleId, { name: string; description: string }
   stats: { name: 'Estadísticas', description: 'Resumen del mes, del año y general, con gráficos.' }
 }
 
+/** Resultado de revisar el PIN. `waitSeconds` > 0: demasiados errores, no se puede probar hasta que pase ese tiempo. */
+export interface PinCheckResult {
+  ok: boolean
+  waitSeconds: number
+}
+
 /** Partes de la app que se pueden proteger con el PIN (Configuración → Seguridad), en el orden del menú. */
 export const PIN_AREAS = ['todo', 'students', 'agenda', 'permits', 'payments', 'accounting', 'sends', 'stats', 'settings'] as const
 export type PinArea = (typeof PIN_AREAS)[number]

@@ -1,7 +1,7 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
-import { METHOD_KINDS, parseMethodKinds, type ExamMode, type InstructorAbsence, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
+import { METHOD_KINDS, parseMethodKinds, type ExamMode, type InstructorAbsence, type PinCheckResult, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
 import {
@@ -180,22 +180,24 @@ export class Repo {
   }
 
   /** Revisa el PIN. Después de 5 errores seguidos hay que esperar 30 segundos por cada intento. */
-  pinCheck(pin: string, now = Date.now()): boolean {
-    if (!this.pinHash()) return true
-    if (this.pinFails.until > now) throw new Error(`Demasiados intentos. Esperá ${Math.ceil((this.pinFails.until - now) / 1000)} segundos.`)
+  // No tira errores: la espera es una respuesta normal y la interfaz la muestra con una cuenta regresiva.
+  pinCheck(pin: string, now = Date.now()): PinCheckResult {
+    const wait = () => ({ ok: false, waitSeconds: Math.max(0, Math.ceil((this.pinFails.until - now) / 1000)) })
+    if (!this.pinHash()) return { ok: true, waitSeconds: 0 }
+    if (this.pinFails.until > now) return wait() // mientras espera, ni se revisa ni cuenta
     if (this.pinMatches(pin)) {
       this.pinFails = { count: 0, until: 0 }
-      return true
+      return { ok: true, waitSeconds: 0 }
     }
     this.pinFails.count++
     if (this.pinFails.count >= 5) this.pinFails.until = now + 30_000
-    return false
+    return wait()
   }
 
   /** Pone (o cambia) el PIN y lo activa. Si ya había uno, hay que dar el actual. */
   pinSet(pin: string, current?: string): Settings {
     if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) throw new Error('El PIN tiene que ser de 4 números.')
-    if (this.pinHash() && !this.pinCheck(current ?? '')) throw new Error('El PIN actual no es correcto.')
+    if (this.pinHash() && !this.pinCheck(current ?? '').ok) throw new Error('El PIN actual no es correcto.')
     const salt = randomBytes(16)
     const value = `${salt.toString('hex')}:${scryptSync(pin, salt, 32).toString('hex')}`
     this.s.transaction(() => {
@@ -208,7 +210,7 @@ export class Repo {
 
   /** Apaga el PIN (y lo borra). Hay que dar el actual. */
   pinDisable(current: string): Settings {
-    if (this.pinHash() && !this.pinCheck(current)) throw new Error('El PIN no es correcto.')
+    if (this.pinHash() && !this.pinCheck(current).ok) throw new Error('El PIN no es correcto.')
     this.pinClear()
     return this.settingsGet()
   }

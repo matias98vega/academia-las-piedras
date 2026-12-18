@@ -26,6 +26,10 @@ interface PinContextValue {
   lock: () => void
   /** Abre el cuadro para ingresar el PIN. */
   requestUnlock: () => void
+  /** Segundos que faltan para poder volver a probar (después de 5 errores); 0 = se puede. */
+  waitLeft: number
+  /** Revisa el PIN; si hay que esperar, lo anota para todos los lugares donde se pide. */
+  check: (pin: string) => Promise<boolean>
 }
 
 const PinContext = React.createContext<PinContextValue | null>(null)
@@ -50,6 +54,26 @@ export function PinProvider({ children }: { children: React.ReactNode }) {
   const [asking, setAsking] = React.useState(false)
   const lastUse = React.useRef(Date.now())
   const enabled = settings.pinEnabled
+  // espera después de 5 errores: la cuenta regresiva se comparte entre todas las pantallas que piden el PIN
+  const [waitUntil, setWaitUntil] = React.useState(0)
+  const [now, setNow] = React.useState(Date.now())
+  React.useEffect(() => {
+    if (waitUntil <= Date.now()) return
+    const timer = window.setInterval(() => {
+      setNow(Date.now())
+      if (Date.now() >= waitUntil) window.clearInterval(timer)
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [waitUntil])
+  const waitLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000))
+  const check = React.useCallback(async (pin: string) => {
+    const res = await api.pinCheck(pin)
+    if (res.waitSeconds > 0) {
+      setWaitUntil(Date.now() + res.waitSeconds * 1000)
+      setNow(Date.now())
+    }
+    return res.ok
+  }, [])
 
   // volver a bloquear después de un rato sin tocar la app
   React.useEffect(() => {
@@ -76,9 +100,11 @@ export function PinProvider({ children }: { children: React.ReactNode }) {
         setOpenDone(true)
       },
       lock: () => setUnlocked(false),
-      requestUnlock: () => setAsking(true)
+      requestUnlock: () => setAsking(true),
+      waitLeft,
+      check
     }),
-    [enabled, unlocked, ready, settings.pinOnOpen, openDone]
+    [enabled, unlocked, ready, settings.pinOnOpen, openDone, waitLeft, check]
   )
 
   return (
@@ -161,6 +187,7 @@ export function PinInput({
 /** Pide el PIN y lo revisa. Abajo, "Me olvidé el PIN": se quita con el código de activación de la licencia. */
 export function PinPad({ onUnlocked }: { onUnlocked: () => void }) {
   const { applySettings } = useApp()
+  const { check: checkPin, waitLeft } = usePin()
   const [pin, setPin] = React.useState('')
   const [errors, setErrors] = React.useState(0)
   const [message, setMessage] = React.useState('')
@@ -171,7 +198,7 @@ export function PinPad({ onUnlocked }: { onUnlocked: () => void }) {
   const check = async (value: string) => {
     setBusy(true)
     try {
-      if (await api.pinCheck(value)) return onUnlocked()
+      if (await checkPin(value)) return onUnlocked()
       setMessage('El PIN no es correcto.')
     } catch (e) {
       setMessage(errorMessage(e))
@@ -217,12 +244,23 @@ export function PinPad({ onUnlocked }: { onUnlocked: () => void }) {
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <PinInput value={pin} onChange={(v) => (setPin(v), setMessage(''))} onComplete={check} error={errors} disabled={busy} />
-      <p className={cn('min-h-5 text-sm', message ? 'text-destructive' : 'text-muted-foreground')}>{message || 'Escribí los 4 números.'}</p>
+      <PinInput value={pin} onChange={(v) => (setPin(v), setMessage(''))} onComplete={check} error={errors} disabled={busy || waitLeft > 0} />
+      <p className={cn('min-h-5 text-center text-sm', message || waitLeft ? 'text-destructive' : 'text-muted-foreground')}>
+        {waitLeft > 0 ? <PinWaitText seconds={waitLeft} /> : message || 'Escribí los 4 números.'}
+      </p>
       <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => setForgot(true)}>
         Me olvidé el PIN
       </button>
     </div>
+  )
+}
+
+/** "Demasiados intentos": cuánto falta para poder probar de nuevo. */
+export function PinWaitText({ seconds }: { seconds: number }) {
+  return (
+    <>
+      Demasiados intentos. Probá de nuevo en <span className="tabular-nums">{seconds}</span> {seconds === 1 ? 'segundo' : 'segundos'}.
+    </>
   )
 }
 

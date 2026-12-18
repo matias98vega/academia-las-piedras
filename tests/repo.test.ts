@@ -813,24 +813,26 @@ describe('PIN', () => {
     expect(() => repo.pinSet('12a4')).toThrow('4 números')
     expect(repo.pinSet('1234').pinEnabled).toBe(true)
     expect(JSON.stringify(repo.settingsGet())).not.toContain('pinHash')
-    expect(repo.pinCheck('1234')).toBe(true)
-    expect(repo.pinCheck('4321')).toBe(false)
+    expect(repo.pinCheck('1234').ok).toBe(true)
+    expect(repo.pinCheck('4321').ok).toBe(false)
     // cambiarlo pide el actual
     expect(() => repo.pinSet('5555', '0000')).toThrow('actual')
     repo.pinSet('5555', '1234')
-    expect(repo.pinCheck('5555')).toBe(true)
+    expect(repo.pinCheck('5555').ok).toBe(true)
     // apagarlo también
     expect(() => repo.pinDisable('1234')).toThrow()
     expect(repo.pinDisable('5555').pinEnabled).toBe(false)
-    expect(repo.pinCheck('9999')).toBe(true) // sin PIN no hay nada que pedir
+    expect(repo.pinCheck('9999').ok).toBe(true) // sin PIN no hay nada que pedir
   })
 
   it('después de 5 errores hace esperar', () => {
     repo.pinSet('1234')
     const t = 1_000_000
-    for (let i = 0; i < 5; i++) expect(repo.pinCheck('0000', t)).toBe(false)
-    expect(() => repo.pinCheck('1234', t + 1000)).toThrow('Esperá 29 segundos')
-    expect(repo.pinCheck('1234', t + 31_000)).toBe(true)
+    for (let i = 0; i < 4; i++) expect(repo.pinCheck('0000', t)).toEqual({ ok: false, waitSeconds: 0 })
+    expect(repo.pinCheck('0000', t)).toEqual({ ok: false, waitSeconds: 30 })
+    // mientras espera, ni el correcto entra (y no tira error)
+    expect(repo.pinCheck('1234', t + 1000)).toEqual({ ok: false, waitSeconds: 29 })
+    expect(repo.pinCheck('1234', t + 31_000)).toEqual({ ok: true, waitSeconds: 0 })
   })
 
   it('pinClear lo quita (me olvidé el PIN)', () => {

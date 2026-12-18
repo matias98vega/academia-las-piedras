@@ -2,6 +2,7 @@ import type { TodoList } from './todo'
 import type { LicenseView } from './license'
 import type { AccountingEntry, AccountingEntryInput, AccountingReport } from './accounting'
 import type {
+  PinCheckResult,
   MethodKind,
   PaymentInput,
   ExamMode,
@@ -53,7 +54,7 @@ export interface Api {
   settingsGet(): Promise<Settings>
   settingsSet(patch: Partial<Settings>): Promise<Settings>
   /** PIN (Configuración → Seguridad): revisarlo, ponerlo o cambiarlo (lo activa), apagarlo. */
-  pinCheck(pin: string): Promise<boolean>
+  pinCheck(pin: string): Promise<PinCheckResult>
   pinSet(pin: string, current?: string): Promise<Settings>
   pinDisable(current: string): Promise<Settings>
   /** "Me olvidé el PIN": con el código de activación de la licencia (se comprueba en el servidor) se quita el PIN. */
