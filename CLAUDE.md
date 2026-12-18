@@ -104,8 +104,8 @@ El instalador de Windows no se arma en Linux (Wine falla); lo arma GitHub Action
 
 1. Typecheck, tests y build en verde.
 2. Desde `main` y sin cambios pendientes: `npm run publicar:parche` (arreglos) o `npm run publicar:menor` (funciones nuevas). El script (`scripts/publicar.mjs`) sube la versión sin tag, hace el commit "Versión X.Y.Z" y el push. (Antes era una línea de `package.json` que en Windows escribía mal el mensaje.)
-3. El workflow **"Publicar versión"** (`.github/workflows/release.yml`, en `windows-latest`) se dispara cuando cambia `package.json`: arma el instalador `Academia-Las-Piedras-Setup-<versión>.exe` y lo sube con `gh release` junto con `latest.yml`.
-4. Comprobar: `https://github.com/matias98vega/academia-las-piedras/releases/latest/download/latest.yml` debe mostrar la versión nueva. La app de la academia se actualiza sola al cerrarla y abrirla.
+3. El workflow **"Publicar versión"** (`.github/workflows/release.yml`, en `windows-latest`) se dispara cuando cambia `package.json`: arma el instalador `Academia-Las-Piedras-Setup-<versión>.exe` y lo sube con `gh release` junto con `latest.yml` al repositorio **público `matias98vega/academia-actualizaciones`** (solo instaladores, sin código; `build.publish` en `package.json` apunta ahí). Usa el secreto `RELEASES_TOKEN` (token de GitHub que solo escribe en ese repositorio). Así el repositorio del código puede ser privado. Mientras haya instalaciones de antes de 0.21.1 (buscan en este repositorio), también se publica acá; ese paso se borra cuando este repositorio pase a privado.
+4. Comprobar: `https://github.com/matias98vega/academia-actualizaciones/releases/latest/download/latest.yml` debe mostrar la versión nueva. La app de la academia se actualiza sola al cerrarla y abrirla.
 
 No se usan tags pusheados a mano (el proxy de las sesiones en la nube los bloquea); la versión en `package.json` es lo que dispara la publicación. El workflow `ci.yml` ("Verificación") corre en cada push.
 
