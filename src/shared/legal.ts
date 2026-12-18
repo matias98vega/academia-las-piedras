@@ -256,11 +256,11 @@ h2{font-size:10.5pt;margin:12px 0 2px}p,li{margin:3px 0}ul{padding-left:18px;mar
 <li>La fecha del certificado médico, para controlar el vencimiento del permiso de práctica (no se guarda el certificado ni su contenido).</li>
 <li>Los pagos realizados y el saldo.</li>
 </ul>
-<p>Se usan para organizar y dar el curso, controlar el avance, los pagos y los permisos, llevar la contabilidad de la academia y comunicarse con usted por WhatsApp (confirmaciones y recordatorios de clases, resúmenes, avisos de pago y de vencimiento del permiso).</p>
+<p>Se usan para organizar y dar el curso, controlar el avance, los pagos y los permisos, llevar la contabilidad de la academia, comunicarse con usted por WhatsApp (confirmaciones y recordatorios de clases, resúmenes, avisos de pago y de vencimiento del permiso) y conservar su historial por si más adelante hace otro curso en la academia (por ejemplo, de otra categoría).</p>
 <h2>Quién los ve</h2>
 <p>El personal de la academia y los instructores, para dar el curso. No se venden ni se comparten con terceros, salvo la información de pagos que corresponda presentar a la contadora y a los organismos públicos, o lo que pida una autoridad cuando la ley lo obligue. Los datos se guardan en la computadora de la academia.</p>
 <h2>Cuánto tiempo</h2>
-<p>Mientras dure el curso y luego por el plazo que exijan las normas contables y tributarias.</p>
+<p>Mientras dure el curso y después, para conservar su historial por si vuelve a hacer otro curso, hasta que usted pida que se borren. Los datos de los pagos se guardan, además, por el plazo que exijan las normas contables y tributarias.</p>
 <h2>Sus derechos</h2>
 <p>Puede pedir en cualquier momento ver sus datos, corregirlos, actualizarlos o que se borren, y retirar este consentimiento, en la academia o escribiendo a ${blank('60mm')}. Si no queda conforme, puede reclamar ante la URCDP (gub.uy). Dar los datos es voluntario, pero sin ellos (salvo el celular para WhatsApp) la academia no puede inscribirlo en el curso.</p>
 <div class="box">
