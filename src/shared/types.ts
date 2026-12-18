@@ -158,6 +158,10 @@ export interface Settings {
   pinAreas: Record<PinArea, boolean>
   /** Minutos sin usar la app para volver a pedirlo (0 = hasta cerrarla). */
   pinRelockMinutes: number
+  /** Nombre del programa en el escritorio y el menú Inicio ('' = "Gestión de la Academia"). Configuración → Escritorio. */
+  desktopName: string
+  /** Ícono del acceso directo y de la barra de tareas: el del programa o el logo de la academia. */
+  desktopIcon: 'app' | 'academy'
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -201,7 +205,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pinEnabled: false,
   pinOnOpen: false,
   pinAreas: { todo: false, students: false, agenda: false, permits: false, payments: true, accounting: true, sends: false, stats: true, settings: true },
-  pinRelockMinutes: 5
+  pinRelockMinutes: 5,
+  desktopName: '',
+  desktopIcon: 'app'
 }
 
 /** El orden guardado, sin repetidos ni secciones que ya no existen, y con las nuevas al final. */

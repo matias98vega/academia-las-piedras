@@ -6,6 +6,7 @@ import { Store } from './db'
 import { Repo } from './repo'
 import { createApi } from './api'
 import { initUpdater } from './updater'
+import { applyWindowIcon, desktopIconFile, desktopSupported, syncShortcuts } from './desktop'
 import { runBackup } from './backup'
 import { LicenseManager } from './license'
 import { LICENSE_IN_DEV, LICENSE_PUBLIC_KEY, LICENSE_SERVER_URL } from './license-config'
@@ -194,6 +195,20 @@ app.whenReady().then(async () => {
     BrowserWindow.fromWebContents(e.sender)?.setTitleBarOverlay({ ...colors, height: TITLEBAR_HEIGHT - 1 })
   })
   createWindow(repo.settingsGet().theme)
+  // nombre e ícono elegidos (Configuración → Escritorio): el instalador vuelve a crear el acceso directo
+  // de fábrica en cada actualización, así que se acomodan cada vez que abre
+  if (desktopSupported()) {
+    const s = repo.settingsGet()
+    const icon = s.desktopIcon === 'academy' ? desktopIconFile(dataDir) : null
+    applyWindowIcon(icon)
+    if (s.desktopName || icon) {
+      try {
+        syncShortcuts({ name: s.desktopName, icon, createDesktop: false, strict: false })
+      } catch (e) {
+        console.error('No se pudieron acomodar los accesos directos', e)
+      }
+    }
+  }
   initUpdater(() => updatesAllowed(license.view()))
   license.start()
 })

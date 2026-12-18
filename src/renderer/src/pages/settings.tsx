@@ -20,6 +20,7 @@ import { TodoSettings } from '@/components/todo-sections'
 import { CatalogEditor } from '@/components/catalog-editor'
 import { ShortcutSettings } from '@/components/shortcut-settings'
 import { SecuritySection } from '@/components/security-settings'
+import { DesktopSection } from '@/components/desktop-settings'
 import { LicenseSection, useLicense } from '@/components/license'
 import { useLocation } from 'react-router-dom'
 import { WhatsAppPreview } from '@/components/whatsapp-preview'
@@ -48,6 +49,7 @@ import {
 
 const CORE_SECTIONS = [
   { id: 'general', label: 'General' },
+  { id: 'desktop', label: 'Nombre e ícono' },
   { id: 'modules', label: 'Módulos' },
   { id: 'todo', label: 'Pendientes' },
   { id: 'templates', label: 'Plantillas de mensaje' },
@@ -773,6 +775,7 @@ export function SettingsPage() {
         </nav>
         <div key={active} className="min-w-0 flex-1 animate-enter">
           {active === 'general' && <GeneralSection />}
+          {active === 'desktop' && <DesktopSection />}
           {active === 'modules' && <ModulesSection />}
           {active === 'todo' && <TodoSettings />}
           {active === 'templates' && <TemplatesSection />}

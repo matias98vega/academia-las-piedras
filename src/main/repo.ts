@@ -1,6 +1,7 @@
 // Acceso a datos. No depende de Electron, así se puede probar con vitest.
 
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { cleanAppName } from '@shared/desktop'
 import { METHOD_KINDS, parseMethodKinds, type ExamMode, type InstructorAbsence, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
@@ -143,8 +144,10 @@ export class Repo {
 
   settingsSet(patch: Partial<Settings>): Settings {
     this.s.transaction(() => {
-      for (const [key, value] of Object.entries(patch)) {
+      for (const [key, raw] of Object.entries(patch)) {
+        const value = key === 'desktopName' ? cleanAppName(String(raw ?? '')) : raw
         if (!(key in DEFAULT_SETTINGS) || value === undefined || key === 'pinEnabled') continue
+        if (key === 'desktopIcon' && value !== 'app' && value !== 'academy') continue
         if (key === 'pinRelockMinutes' && !(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 240)) continue
         if (key === 'academyLogo' && !validLogo(value)) throw new Error('El logo tiene que ser una imagen PNG o JPG de hasta 500 KB.')
         this.s.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [

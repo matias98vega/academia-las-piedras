@@ -56,6 +56,12 @@ export interface Api {
   pinCheck(pin: string): Promise<boolean>
   pinSet(pin: string, current?: string): Promise<Settings>
   pinDisable(current: string): Promise<Settings>
+  /**
+   * Nombre e ícono del programa en el escritorio, el menú Inicio y la barra de tareas. `pngs`: el logo en los
+   * tamaños de DESKTOP_ICON_SIZES (src/shared/desktop.ts), para `icon: 'academy'`. Guarda la elección y, en la
+   * app instalada, cambia los accesos directos (`applied`: false en modo desarrollo).
+   */
+  desktopApply(input: { name: string; icon: 'app' | 'academy'; pngs?: string[] }): Promise<{ settings: Settings; applied: boolean }>
   /** "Me olvidé el PIN": con el código de activación de la licencia (se comprueba en el servidor) se quita el PIN. */
   pinReset(code: string): Promise<Settings>
 
@@ -206,6 +212,7 @@ export const API_METHODS: ApiMethod[] = [
   'pinSet',
   'pinDisable',
   'pinReset',
+  'desktopApply',
   'catalogList',
   'catalogSave',
   'catalogReorder',

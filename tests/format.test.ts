@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatCi, isValidUyCi, normalizePhone, scoreOptions, formatScore, sanitizeCiInput, sanitizePhoneInput, sanitizeNumberInput, validatePhone, formatPhone } from '../src/shared/format'
 import { renderTemplate } from '../src/shared/message'
+import { appDisplayName, buildIco, cleanAppName, DEFAULT_APP_NAME } from '../src/shared/desktop'
 
 describe('format', () => {
   it('cédula', () => {
@@ -37,5 +38,34 @@ describe('format', () => {
   it('bloques opcionales', () => {
     expect(renderTemplate('A\n[[x: {c}]]\nB', { c: '' })).toBe('A\n\nB')
     expect(renderTemplate('A\n[[x: {c}]]\nB', { c: 'hola' })).toBe('A\nx: hola\nB')
+  })
+})
+
+describe('nombre e ícono del escritorio', () => {
+  it('limpia el nombre para que sirva de nombre de archivo', () => {
+    expect(cleanAppName('  Gestión   Academia X  ')).toBe('Gestión Academia X')
+    expect(cleanAppName('Academia "Sur" / Norte...')).toBe('Academia Sur Norte')
+    expect(cleanAppName('con')).toBe('')
+    expect(appDisplayName('')).toBe(DEFAULT_APP_NAME)
+    expect(cleanAppName('x'.repeat(80))).toHaveLength(60)
+  })
+
+  it('arma un .ico con los PNG adentro', () => {
+    const png = (w: number) => {
+      const p = new Uint8Array(40)
+      p.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      new DataView(p.buffer).setUint32(16, w)
+      new DataView(p.buffer).setUint32(20, w)
+      return p
+    }
+    const ico = buildIco([png(16), png(256)])
+    const dv = new DataView(ico.buffer)
+    expect([dv.getUint16(0, true), dv.getUint16(2, true), dv.getUint16(4, true)]).toEqual([0, 1, 2])
+    expect(ico[6]).toBe(16)
+    expect(ico[22]).toBe(0) // 256 se escribe como 0
+    expect(dv.getUint32(6 + 12, true)).toBe(6 + 32) // la primera imagen, después del encabezado
+    expect(dv.getUint32(22 + 12, true)).toBe(6 + 32 + 40)
+    expect(ico.length).toBe(6 + 32 + 80)
+    expect(() => buildIco([new Uint8Array(30)])).toThrow('PNG')
   })
 })
