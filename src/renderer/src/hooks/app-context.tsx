@@ -8,6 +8,8 @@ type Catalogs = Record<CatalogKind, CatalogItem[]>
 interface AppContextValue {
   settings: Settings
   saveSettings: (patch: Partial<Settings>) => Promise<void>
+  /** Para métodos que devuelven la configuración ya guardada (como el PIN). */
+  applySettings: (s: Settings) => void
   /** Listas completas (incluye inactivos, para poder mostrar nombres de datos viejos). */
   catalogs: Catalogs
   refreshCatalogs: () => Promise<void>
@@ -74,7 +76,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   return (
-    <AppContext.Provider value={{ settings, saveSettings, catalogs, refreshCatalogs, dataVersion, resetVersion, bump, ready }}>{children}</AppContext.Provider>
+    <AppContext.Provider value={{ settings, saveSettings, applySettings: setSettings, catalogs, refreshCatalogs, dataVersion, resetVersion, bump, ready }}>{children}</AppContext.Provider>
   )
 }
 

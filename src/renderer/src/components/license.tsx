@@ -185,7 +185,7 @@ function ActivationForm({ autoFocus, onDone }: { autoFocus?: boolean; onDone?: (
 }
 
 /** Pantalla que ocupa toda la ventana (activación o bloqueo), con la zona para arrastrarla. */
-function FullScreen({ title, description, children }: { title: string; description: React.ReactNode; children: React.ReactNode }) {
+export function FullScreen({ title, description, children }: { title: string; description: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex h-full flex-col bg-sidebar">
       {/* zona para arrastrar la ventana; a la derecha quedan los botones de Windows */}

@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { usePinLocked } from '@/components/pin'
 import { Link, useNavigate } from 'react-router-dom'
 import { PlusIcon, SearchIcon, UsersIcon } from 'lucide-react'
 import type { StudentQuery } from '@shared/api'
@@ -95,7 +96,8 @@ export function StudentsPage() {
   const pages = usePagination(students, 'alumnos', `${debounced}|${status}|${category}|${sort.key}|${sort.dir}`)
   const agenda = useAgendaDialogs(reload)
   const agendaOn = useModuleEnabled('agenda')
-  const paymentsOn = useModuleEnabled('payments')
+  // con Pagos protegido por el PIN, la columna "Debe" no se ve hasta ingresarlo
+  const paymentsOn = useModuleEnabled('payments') && !usePinLocked('payments')
   const permitsOn = useModuleEnabled('permits')
   const sendsOn = useModuleEnabled('sends')
   const [payTarget, setPayTarget] = React.useState<PaymentTarget | null>(null)

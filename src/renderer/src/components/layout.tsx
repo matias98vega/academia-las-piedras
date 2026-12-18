@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { PinLockButton } from '@/components/pin'
 import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useResolvedPath } from 'react-router-dom'
 import { ArrowLeftIcon, CalendarDaysIcon, CalendarRangeIcon, ChartNoAxesCombinedIcon, CircleHelpIcon, DownloadIcon, ListTodoIcon, SearchIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RefreshCwIcon, SendIcon, SettingsIcon, UsersIcon } from 'lucide-react'
@@ -456,7 +457,7 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
         <span className={cn('truncate text-sm font-semibold whitespace-nowrap', fade, collapsed && 'opacity-0')}>{name}</span>
       </div>
       {/* a la derecha queda el lugar de los botones de Windows (~140 px) */}
-      <div className="flex min-w-0 flex-1 items-center justify-center pr-[140px] pl-4">
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-2 pr-[140px] pl-4">
         <button
           type="button"
           onClick={onSearch}
@@ -467,6 +468,7 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
           <span className="truncate">Buscar un alumno o una pantalla…</span>
           {searchKey && <Kbd className="ml-auto">{searchKey}</Kbd>}
         </button>
+        <PinLockButton />
       </div>
     </header>
   )
