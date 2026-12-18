@@ -19,9 +19,6 @@ export const LEGAL_CONTACT = {
   country: 'República Oriental del Uruguay'
 }
 
-/** El nombre del producto en los documentos. */
-export const PRODUCT_NAME = 'Academia (app de gestión para academias de manejo)'
-
 export interface LegalSection {
   heading: string
   paragraphs: string[]
