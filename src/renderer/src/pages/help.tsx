@@ -1,11 +1,13 @@
 import type { ModuleId } from '@shared/types'
 import * as React from 'react'
-import { LightbulbIcon } from 'lucide-react'
+import { LightbulbIcon, RouteIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcuts'
 import { useShortcuts } from '@/hooks/use-shortcuts'
 import { useApp } from '@/hooks/app-context'
 import { PageHeader } from '@/components/layout'
+import { useTour } from '@/components/tour'
+import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -613,12 +615,21 @@ const SECTIONS: HelpSection[] = [
 /** Ayuda: cómo se hace cada cosa, en secciones (como Configuración), con capturas. */
 export function HelpPage() {
   const { settings } = useApp()
+  const tour = useTour()
   const visible = SECTIONS.filter((s) => !s.module || settings.modules[s.module] !== false)
   const [section, setSection] = React.useState('inicio')
   const active = visible.find((s) => s.id === section) ?? visible[0]
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
-      <PageHeader title="Ayuda" description="Cómo hacer cada cosa en la app. Tocá una captura para verla en grande." />
+      <PageHeader
+        title="Ayuda"
+        description="Cómo hacer cada cosa en la app. Tocá una captura para verla en grande."
+        actions={
+          <Button variant="outline" onClick={tour.start}>
+            <RouteIcon /> Hacer el recorrido
+          </Button>
+        }
+      />
       <div className="flex gap-8">
         <nav className="sticky top-4 flex w-52 shrink-0 flex-col gap-0.5 self-start">
           {visible.map((s) => (

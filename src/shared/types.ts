@@ -111,6 +111,8 @@ export interface Settings {
   slidingSelection: boolean
   /** Los números grandes ruedan como un cuentakilómetros al cambiar. */
   rollingNumbers: boolean
+  /** Ya vio (o salteó) el recorrido guiado que aparece la primera vez. */
+  tourDone: boolean
   backupFolder: string
   backupKeep: number
   workingHours: WorkDay[]
@@ -147,6 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   smoothScroll: true,
   slidingSelection: true,
   rollingNumbers: true,
+  tourDone: false,
   backupFolder: '',
   backupKeep: 30,
   workingHours: [

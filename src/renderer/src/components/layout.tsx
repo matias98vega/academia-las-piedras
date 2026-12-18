@@ -25,6 +25,8 @@ import { comboFromEvent, SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcu
 import { navShortcutLabel, useShortcuts } from '@/hooks/use-shortcuts'
 import { SlidingIndicator, useSlidingIndicator } from '@/components/ui/sliding-indicator'
 import { RollingNumber } from '@/components/ui/rolling-number'
+import { Tour, TourProvider } from '@/components/tour'
+import { tourSteps } from '@/components/tour-steps'
 
 /* Barra lateral colapsable (como el sidebar "icon" de shadcn): con el botón de abajo o Ctrl+B
    queda solo con los íconos. Se recuerda en esta computadora (localStorage).
@@ -86,7 +88,7 @@ function NavItem({ to, icon: Icon, children, end, count, also }: { to: string; i
   return (
     // El atajo se muestra siempre al pasar el mouse; colapsada, también el nombre y el contador.
     <Hint side="right" label={collapsed ? (count ? `${children} · ${count}` : children) : children} shortcut={navShortcutLabel(shortcuts, to)}>
-      <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} data-nav-active={isActive ? '' : undefined} className={itemClass(isActive)}>
+      <NavLink to={to} end={end} aria-label={collapsed ? String(children) : undefined} data-nav-active={isActive ? '' : undefined} data-tour={`nav:${to}`} className={itemClass(isActive)}>
         <Icon />
         <ItemLabel>{children}</ItemLabel>
         {!!count && (
@@ -117,10 +119,10 @@ const STATS_ITEMS = [
  * Grupo del menú con título (como "Documents" en el sidebar de shadcn). Con la barra
  * colapsada el título se desvanece y queda una rayita que separa los íconos.
  */
-function NavSection({ label, children }: { label: string; children: React.ReactNode }) {
+function NavSection({ label, tour, children }: { label: string; tour?: string; children: React.ReactNode }) {
   const collapsed = React.useContext(SidebarContext)
   return (
-    <div className="flex flex-col gap-1 pt-4">
+    <div className="flex flex-col gap-1 pt-4" data-tour={tour}>
       <div className="relative flex h-6 items-center px-2">
         <span className={cn('text-xs font-medium whitespace-nowrap text-muted-foreground', fade, collapsed && 'opacity-0')}>{label}</span>
         <span className={cn('absolute inset-x-2 top-1/2 h-px bg-border', fade, !collapsed && 'opacity-0')} />
@@ -199,8 +201,21 @@ function sectionTitle(pathname: string, nav: NavEntry[]): string {
 }
 
 export function Layout() {
-  const { settings, dataVersion, resetVersion } = useApp()
+  const { settings, saveSettings, ready, dataVersion, resetVersion } = useApp()
   useSmoothWheel(settings.smoothScroll)
+  // recorrido guiado: solo la primera vez (después, desde Ayuda)
+  const [tourOpen, setTourOpen] = React.useState(false)
+  const startTour = React.useCallback(() => setTourOpen(true), [])
+  const steps = React.useMemo(() => tourSteps(settings.academyName), [settings.academyName])
+  React.useEffect(() => {
+    if (!ready || settings.tourDone) return
+    const t = window.setTimeout(() => setTourOpen(true), 700) // que primero se dibuje la pantalla
+    return () => window.clearTimeout(t)
+  }, [ready, settings.tourDone])
+  const closeTour = React.useCallback(() => {
+    setTourOpen(false)
+    if (!settings.tourDone) void saveSettings({ tourDone: true })
+  }, [settings.tourDone, saveSettings])
   const location = useLocation()
   const [pending, setPending] = React.useState(0)
   const [todo, setTodo] = React.useState(0)
@@ -347,7 +362,7 @@ export function Layout() {
               </NavItem>
             )}
             {statsOn && (
-              <NavSection label="Estadísticas">
+              <NavSection label="Estadísticas" tour="estadisticas">
                 {STATS_ITEMS.map((it) => (
                   <NavItem key={it.to} to={it.to} icon={it.icon}>
                     {it.label}
@@ -369,11 +384,12 @@ export function Layout() {
             </div>
           </aside>
           <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} screens={screens} />
+          <Tour steps={steps} open={tourOpen} onClose={closeTour} />
           {/* panel principal: flota sobre el fondo, con bordes redondeados (sidebar "inset" de shadcn) */}
           <div className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
             <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
               <Hint label={toggleLabel} shortcut={shortcutLabel(shortcuts.toggleMenu) || undefined}>
-                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={toggleLabel} onClick={toggle}>
+                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={toggleLabel} data-tour="menu" onClick={toggle}>
                   <ToggleIcon />
                 </Button>
               </Hint>
@@ -387,7 +403,9 @@ export function Layout() {
             <main ref={mainRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
               <div key={`${location.pathname}#${resetVersion}`} className="animate-enter">
                 <CrumbSlot.Provider value={crumbSlot}>
-                  <Outlet />
+                  <TourProvider start={startTour}>
+                    <Outlet />
+                  </TourProvider>
                 </CrumbSlot.Provider>
               </div>
             </main>
@@ -441,6 +459,7 @@ function TitleBar({ collapsed, name, onSearch }: { collapsed: boolean; name: str
         <button
           type="button"
           onClick={onSearch}
+          data-tour="buscar"
           className="flex h-7 w-full max-w-md items-center gap-2 rounded-md border bg-background/60 px-2.5 text-sm text-muted-foreground shadow-xs transition-colors outline-none [-webkit-app-region:no-drag] hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50"
         >
           <SearchIcon className="size-4 shrink-0" />
