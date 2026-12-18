@@ -1,12 +1,12 @@
 // Reglas puras del servidor (sin base ni red): estado del abono, fechas y códigos.
 
-import { addDays, CODE_ALPHABET, CODE_LENGTH, todayUy, type LicenseStatus } from '../../src/shared/license'
+import { addDays, CODE_ALPHABET, CODE_LENGTH, todayUy, type LicenseStatus, type LicenseStreak, type StreakTier } from '../../src/shared/license'
 
 export { addDays, todayUy }
 import type { AcademyRow, Env } from './types'
 
 /** Valores de fábrica de lo que todavía se puede decidir (se cambian en wrangler.toml, sin tocar código). */
-export const DEFAULTS = { graceDays: 7, maxDevices: 1, offlineDays: 30, currency: 'UYU', price: 1800 }
+export const DEFAULTS = { graceDays: 7, maxDevices: 1, offlineDays: 30, currency: 'UYU', price: 2100, streakTiers: '3:5,6:10,12:15' }
 
 export function config(env: Env) {
   const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d)
@@ -15,8 +15,65 @@ export function config(env: Env) {
     maxDevices: Math.max(1, num(env.DEFAULT_MAX_DEVICES, DEFAULTS.maxDevices)),
     offlineDays: Math.max(1, num(env.OFFLINE_DAYS, DEFAULTS.offlineDays)),
     currency: env.CURRENCY || DEFAULTS.currency,
-    price: num(env.DEFAULT_PRICE, DEFAULTS.price)
+    price: num(env.DEFAULT_PRICE, DEFAULTS.price),
+    streakTiers: parseStreakTiers(env.STREAK_TIERS ?? DEFAULTS.streakTiers)
   }
+}
+
+// ---------------- Racha de suscripción ----------------
+
+/**
+ * "3:5,6:10,12:15" → desde 3 meses seguidos 5 % menos, desde 6 un 10 %, desde 12 un 15 % (tope).
+ * Lo que no se entiende se ignora; "" = sin racha.
+ */
+export function parseStreakTiers(text: string): { months: number; discount: number }[] {
+  const out: { months: number; discount: number }[] = []
+  for (const part of text.split(',')) {
+    const m = /^\s*(\d+)\s*:\s*(\d+(?:\.\d+)?)\s*$/.exec(part)
+    if (!m) continue
+    const months = Number(m[1])
+    const discount = Math.min(100, Number(m[2]))
+    if (months >= 1 && discount > 0) out.push({ months, discount })
+  }
+  return out.sort((a, b) => a.months - b.months)
+}
+
+export interface StreakPayment {
+  payment_date: string
+  months: number
+  paid_until_after: string
+  /** Cuándo se registró (ISO). */
+  at: string
+}
+
+/**
+ * Meses seguidos pagos según los cobros registrados. Un cobro hecho después de la gracia del
+ * anterior (la academia estuvo suspendida) empieza la racha de nuevo. La prueba no cuenta porque
+ * no es un cobro. Los cobros registrados antes de `since` (la racha se reinició a mano) no cuentan.
+ */
+export function streakMonths(payments: StreakPayment[], graceDays: number, since: string | null = null): number {
+  const list = payments.filter((p) => !since || p.at > since).sort((a, b) => (a.payment_date === b.payment_date ? a.at.localeCompare(b.at) : a.payment_date.localeCompare(b.payment_date)))
+  let streak = 0
+  let prevUntil = ''
+  for (const p of list) {
+    if (prevUntil && p.payment_date > addDays(prevUntil, graceDays)) streak = 0
+    streak += Math.max(0, p.months)
+    if (p.paid_until_after > prevUntil) prevUntil = p.paid_until_after
+  }
+  return streak
+}
+
+/** Precio con descuento, redondeado a pesos enteros. */
+export function discounted(base: number, discount: number): number {
+  return Math.round((base * (100 - discount)) / 100)
+}
+
+/** Racha, descuento y precio del abono. `months` ya tiene en cuenta si la racha se perdió. */
+export function streakPricing(base: number, months: number, tiers: { months: number; discount: number }[], currency: string): LicenseStreak {
+  const all: StreakTier[] = [{ months: 0, discount: 0, price: base }, ...tiers.map((t) => ({ ...t, price: discounted(base, t.discount) }))]
+  let current = all[0]
+  for (const t of all) if (t.months <= months) current = t
+  return { months, basePrice: base, discount: current.discount, price: current.price, currency, tiers: all }
 }
 
 /** Suma meses respetando fin de mes (31/01 + 1 mes = 28/02 o 29/02). */

@@ -11,14 +11,22 @@ CREATE TABLE IF NOT EXISTS academies (
   code TEXT NOT NULL UNIQUE,           -- código de activación, ABCD-EFGH-JKMN
   max_devices INTEGER NOT NULL,        -- computadoras que puede activar a la vez (1 por ahora: la base es local)
   billing TEXT NOT NULL DEFAULT 'mercadopago', -- mercadopago | manual (transferencia) | free (sin cargo)
-  price REAL NOT NULL DEFAULT 0,       -- monto del abono mensual (en CURRENCY)
+  price REAL NOT NULL DEFAULT 0,       -- monto del abono mensual sin descuento (en CURRENCY)
+  streak_enabled INTEGER NOT NULL DEFAULT 1, -- 1 = con racha de suscripción; 0 = precio fijo (siempre price)
   paid_until TEXT,                     -- YYYY-MM-DD: hasta qué día está pago
   suspended INTEGER NOT NULL DEFAULT 0, -- suspensión a mano (pisa todo lo demás)
   mp_preapproval_id TEXT,              -- suscripción de Mercado Pago
   mp_status TEXT,                      -- pending | authorized | paused | cancelled
+  mp_amount REAL,                      -- último monto que se le puso a la suscripción (cambia con la racha)
+  streak_from TEXT,                    -- ISO: la racha cuenta los cobros registrados desde acá (se reinicia al suspender a mano)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Si la base ya estaba creada antes de la racha, agregar las columnas una vez:
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN mp_amount REAL"
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN streak_from TEXT"
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN streak_enabled INTEGER NOT NULL DEFAULT 1"
 
 CREATE TABLE IF NOT EXISTS devices (
   academy_id TEXT NOT NULL REFERENCES academies(id) ON DELETE CASCADE,

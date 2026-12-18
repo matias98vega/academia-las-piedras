@@ -9,14 +9,21 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "licencias"
-database_id = "COMPLETAR-al-crear-la-base"   # lo da `npx wrangler d1 create licencias`
+database_id = "6da85628-9f7c-469c-b96d-33f8fa1a3390"   # lo dio `npx wrangler d1 create licencias`
 
 [vars]
 # Dirección pública del servidor (la da Cloudflare al subirlo), sin barra al final.
-PUBLIC_URL = "https://academia-licencias.COMPLETAR.workers.dev"
+PUBLIC_URL = "https://academia-licencias.matias98vega.workers.dev"
 # Lo que falta decidir, con un valor de partida. Se cambia acá y se vuelve a subir; no hay que tocar código.
 GRACE_DAYS = "7"            # días de gracia si falla un cobro, antes de suspender
 DEFAULT_MAX_DEVICES = "1"   # computadoras por academia (1: la base es local; se puede cambiar por academia desde el panel)
 OFFLINE_DAYS = "30"         # días que vale la licencia sin conectarse
 CURRENCY = "UYU"            # moneda del abono en Mercado Pago
-DEFAULT_PRICE = "1800"      # abono mensual si no se indica otro al crear la academia
+DEFAULT_PRICE = "2100"      # abono mensual sin descuento, si no se indica otro al crear la academia
+# Racha de suscripción: "meses seguidos:descuento %". Con 2100: 1995 desde 3 meses, 1890 desde 6, 1785 desde 12 (tope).
+STREAK_TIERS = "3:5,6:10,12:15"
+
+# Todos los días a las 06:00 de Uruguay (09:00 UTC): corrige el monto de las suscripciones de
+# Mercado Pago si una racha se perdió.
+[triggers]
+crons = ["0 9 * * *"]

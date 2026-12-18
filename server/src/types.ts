@@ -40,6 +40,8 @@ export interface Env {
   CURRENCY?: string
   /** Precio del abono si no se indica otro al crear la academia. */
   DEFAULT_PRICE?: string
+  /** Escalones de la racha: "meses:descuento%" separados por coma, ej. "3:5,6:10,12:15". */
+  STREAK_TIERS?: string
 }
 
 export interface AcademyRow {
@@ -57,6 +59,12 @@ export interface AcademyRow {
   suspended: number
   mp_preapproval_id: string | null
   mp_status: string | null
+  /** 1 = con racha de suscripción; 0 = paga siempre `price` (precio fijo). */
+  streak_enabled: number
+  /** Último monto que se le puso a la suscripción de Mercado Pago. */
+  mp_amount: number | null
+  /** Desde cuándo cuenta la racha (ISO); los cobros registrados antes no suman. null = desde siempre. */
+  streak_from: string | null
   created_at: string
   updated_at: string
 }

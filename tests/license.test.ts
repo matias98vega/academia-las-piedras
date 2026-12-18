@@ -5,10 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { computeLicenseView, normalizeCode, splitToken, encodePayload, type LicensePayload } from '../src/shared/license'
-import { academyStatus, addMonths, extendPaidUntil, newCode, todayUy } from '../server/src/rules'
-import { handle } from '../server/src/index'
-import { hmacHex } from '../server/src/mercadopago'
+import { computeLicenseView, normalizeCode, splitToken, encodePayload, streakStep, type LicensePayload } from '../src/shared/license'
+import { academyStatus, addMonths, extendPaidUntil, newCode, parseStreakTiers, streakMonths, streakPricing, todayUy, type StreakPayment } from '../server/src/rules'
+import { handle, syncAllAmounts } from '../server/src/index'
+import { hmacHex, preapprovalReason } from '../server/src/mercadopago'
 import type { Env } from '../server/src/types'
 import { LicenseManager } from '../src/main/license'
 import { fakeD1 } from './helpers/fake-d1'
@@ -64,6 +64,50 @@ describe('estado del abono', () => {
   it('la fecha de hoy es la de Uruguay', () => {
     // 01:00 UTC del 10/12 todavía es 9/12 en Montevideo (UTC−3)
     expect(todayUy(new Date('2026-12-10T01:00:00Z'))).toBe('2026-12-09')
+  })
+})
+
+describe('racha de suscripción', () => {
+  const tiers = parseStreakTiers('3:5,6:10,12:15')
+  // cobros mensuales seguidos desde el 10/01/2027 (cada uno extiende un mes desde el vencimiento)
+  const monthly = (n: number, from = '2027-01-10'): StreakPayment[] =>
+    Array.from({ length: n }, (_, i) => ({ payment_date: addMonths(from, i), months: 1, paid_until_after: addMonths(from, i + 1), at: `${addMonths(from, i)}T12:00:00Z` }))
+
+  it('lee los escalones y descarta lo que no entiende', () => {
+    expect(tiers).toEqual([
+      { months: 3, discount: 5 },
+      { months: 6, discount: 10 },
+      { months: 12, discount: 15 }
+    ])
+    expect(parseStreakTiers('12:15, x, 3:5, 0:50, 6:0')).toEqual([
+      { months: 3, discount: 5 },
+      { months: 12, discount: 15 }
+    ])
+    expect(parseStreakTiers('')).toEqual([])
+  })
+  it('precios con base 2100: 2100, 1995, 1890 y 1785 de tope', () => {
+    const price = (m: number) => streakPricing(2100, m, tiers, 'UYU').price
+    expect([0, 1, 2, 3, 5, 6, 11, 12, 40].map(price)).toEqual([2100, 2100, 2100, 1995, 1995, 1890, 1890, 1785, 1785])
+    const s = streakPricing(2100, 4, tiers, 'UYU')
+    expect(s).toMatchObject({ months: 4, discount: 5, basePrice: 2100 })
+    expect(streakStep(s).next).toEqual({ months: 6, discount: 10, price: 1890 })
+    expect(streakStep(streakPricing(2100, 12, tiers, 'UYU')).next).toBeNull()
+  })
+  it('cuenta los meses seguidos; un pago de varios meses suma todos', () => {
+    expect(streakMonths([], 7)).toBe(0)
+    expect(streakMonths(monthly(5), 7)).toBe(5)
+    const three: StreakPayment = { payment_date: '2027-06-10', months: 3, paid_until_after: '2027-09-10', at: '2027-06-10T12:00:00Z' }
+    expect(streakMonths([...monthly(5), three], 7)).toBe(8)
+  })
+  it('pagar dentro de la gracia conserva la racha; después de la gracia empieza de nuevo', () => {
+    const late = (date: string, until: string): StreakPayment => ({ payment_date: date, months: 1, paid_until_after: until, at: `${date}T12:00:00Z` })
+    // venció el 10/06 y pagó el 17/06 (último día de gracia)
+    expect(streakMonths([...monthly(5), late('2027-06-17', '2027-07-10')], 7)).toBe(6)
+    // pagó el 18/06: estuvo suspendida, arranca de cero con ese pago
+    expect(streakMonths([...monthly(5), late('2027-06-18', '2027-07-18')], 7)).toBe(1)
+  })
+  it('los cobros registrados antes de reiniciarla a mano no cuentan', () => {
+    expect(streakMonths(monthly(5), 7, '2027-03-15T00:00:00Z')).toBe(2)
   })
 })
 
@@ -349,15 +393,55 @@ describe('servidor de licencias con la app', () => {
       expect(await pc.payLink()).toMatch(/^https:\/\/www\.mercadopago/)
       const sent = mpCalls[0].body as Record<string, any>
       expect(sent).toMatchObject({ external_reference: a.id, payer_email: 'centro@example.com', back_url: 'https://lic.test/gracias' })
-      expect(sent.auto_recurring).toMatchObject({ frequency: 1, frequency_type: 'months', transaction_amount: 1800, currency_id: 'UYU' })
+      expect(sent.auto_recurring).toMatchObject({ frequency: 1, frequency_type: 'months', transaction_amount: 2100, currency_id: 'UYU' })
       expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.mp_preapproval_id).toBe('pre123')
     })
 
-    it('sin email no se puede crear la suscripción', async () => {
+    it('el email de Mercado Pago se pide al pagar, no al dar de alta', async () => {
       const a = await newAcademy({ email: '' })
       const pc = app('pc')
       await pc.activate(a.code)
-      await expect(pc.payLink()).rejects.toThrow(/Falta el email/)
+      expect(pc.view()).toMatchObject({ billing: 'mercadopago', payerEmail: null })
+      await expect(pc.payLink()).rejects.toThrow(/Falta el email de tu cuenta de Mercado Pago/)
+      await expect(pc.payLink('no-es-un-email')).rejects.toThrow(/no es válido/)
+      mpResponses['POST /preapproval'] = { id: 'pre1', status: 'pending', init_point: 'https://www.mercadopago.com.uy/1' }
+      expect(await pc.payLink('Centro@Example.com')).toBe('https://www.mercadopago.com.uy/1')
+      expect((mpCalls.at(-1)!.body as any).payer_email).toBe('centro@example.com')
+      // la app se entera del email (para que la próxima vez aparezca cargado)
+      expect((await pc.refresh()).payerEmail).toBe('centro@example.com')
+
+      // vuelve a tocar "Pagar" con el mismo email: la misma suscripción pendiente
+      mpResponses['GET /preapproval/pre1'] = { id: 'pre1', status: 'pending', init_point: 'https://www.mercadopago.com.uy/1', external_reference: a.id }
+      expect(await pc.payLink('centro@example.com')).toBe('https://www.mercadopago.com.uy/1')
+
+      // estaba mal el email: se cancela la pendiente y se arma otra con el nuevo
+      mpResponses['PUT /preapproval/pre1'] = { id: 'pre1', status: 'cancelled' }
+      mpResponses['POST /preapproval'] = { id: 'pre2', status: 'pending', init_point: 'https://www.mercadopago.com.uy/2' }
+      expect(await pc.payLink('otro@example.com')).toBe('https://www.mercadopago.com.uy/2')
+      const put = mpCalls.find((c) => c.method === 'PUT')!
+      expect(put.body).toEqual({ status: 'cancelled' })
+      expect((mpCalls.at(-1)!.body as any).payer_email).toBe('otro@example.com')
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy).toMatchObject({ email: 'otro@example.com', mp_preapproval_id: 'pre2' })
+    })
+
+    it('con la suscripción ya autorizada, cambiar el email no arma otra (solo cambia la tarjeta)', async () => {
+      const a = await newAcademy({ email: 'centro@example.com' })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      mpResponses['POST /preapproval'] = { id: 'pre1', status: 'pending', init_point: 'https://www.mercadopago.com.uy/1' }
+      await pc.payLink()
+      mpResponses['GET /preapproval/pre1'] = { id: 'pre1', status: 'authorized', init_point: 'https://www.mercadopago.com.uy/1', external_reference: a.id }
+      expect(await pc.payLink('otro@example.com')).toBe('https://www.mercadopago.com.uy/1')
+      expect(mpCalls.filter((c) => c.method === 'POST')).toHaveLength(1)
+      expect(mpCalls.filter((c) => c.method === 'PUT')).toHaveLength(0)
+    })
+
+    it('por transferencia no hay link de pago ni se pide email', async () => {
+      const a = await newAcademy({ billing: 'manual' })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      expect(pc.view()).toMatchObject({ billing: 'manual', payerEmail: null })
+      await expect(pc.payLink('x@example.com')).rejects.toThrow(/transferencia/)
     })
 
     async function notify(type: string, id: string, secret = MP_SECRET) {
@@ -417,6 +501,134 @@ describe('servidor de licencias con la app', () => {
       expect((await notify('subscription_authorized_payment', '777', 'otra-clave')).status).toBe(401)
       expect(mpCalls).toHaveLength(0)
       expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2026-12-10')
+    })
+
+    it('la racha baja el abono, cambia el monto en Mercado Pago y se pierde al quedar suspendida', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      expect(pc.view().streak).toMatchObject({ months: 0, price: 2100, discount: 0 })
+
+      mpResponses['POST /preapproval'] = { id: 'pre123', status: 'pending', init_point: 'https://www.mercadopago.com.uy/x' }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      mpResponses['PUT /preapproval/pre123'] = { id: 'pre123', status: 'authorized' }
+      await pc.payLink()
+      // tres cobros mensuales, el día que vence cada mes
+      for (let i = 0; i < 3; i++) {
+        const date = addMonths('2026-12-10', i)
+        now = new Date(`${date}T15:00:00Z`)
+        mpResponses[`GET /authorized_payments/${100 + i}`] = { id: 100 + i, preapproval_id: 'pre123', debit_date: `${date}T10:00:00Z`, payment: { status: 'approved' } }
+        await notify('subscription_authorized_payment', String(100 + i))
+      }
+      const puts = () => mpCalls.filter((c) => c.method === 'PUT').map((c) => (c.body as any).auto_recurring.transaction_amount)
+      // los dos primeros cobros no cambian el monto; al tercero baja a 1995
+      expect(puts()).toEqual([1995])
+      const v = await pc.refresh()
+      expect(v.streak).toMatchObject({ months: 3, price: 1995, discount: 5, basePrice: 2100 })
+      expect(v.paidUntil).toBe('2027-03-10')
+      const detail = await adminCall('GET', `/admin/academies/${a.id}`)
+      expect(detail.data.academy).toMatchObject({ mp_amount: 1995, streak: { months: 3, price: 1995 } })
+      expect(detail.data.events.some((e: { kind: string }) => e.kind === 'mp_amount')).toBe(true)
+
+      // no paga más: durante la gracia la conserva, y al quedar suspendida se pierde
+      now = new Date('2027-03-15T15:00:00Z')
+      await syncAllAmounts(env, deps())
+      expect(puts()).toEqual([1995])
+      expect((await pc.refresh()).streak?.months).toBe(3)
+      now = new Date('2027-03-18T15:00:00Z')
+      await syncAllAmounts(env, deps())
+      expect(puts()).toEqual([1995, 2100])
+      // vuelve a pagar: la racha arranca de nuevo desde 1
+      mpResponses['GET /authorized_payments/200'] = { id: 200, preapproval_id: 'pre123', debit_date: '2027-03-18T10:00:00Z', payment: { status: 'approved' } }
+      await notify('subscription_authorized_payment', '200')
+      expect((await pc.refresh()).streak).toMatchObject({ months: 1, price: 2100 })
+      expect(puts()).toEqual([1995, 2100])
+    })
+
+    it('una academia con precio fijo paga siempre lo mismo, sin racha', async () => {
+      const a = await newAcademy({ trialDays: 0, price: 1200, streak: false })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      expect(pc.view().streak).toBeNull()
+      mpResponses['POST /preapproval'] = { id: 'pre123', status: 'pending', init_point: 'https://www.mercadopago.com.uy/x' }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      mpResponses['PUT /preapproval/pre123'] = { id: 'pre123', status: 'authorized' }
+      await pc.payLink()
+      expect((mpCalls[0].body as any).auto_recurring.transaction_amount).toBe(1200)
+      for (let i = 0; i < 12; i++) {
+        const date = addMonths('2026-12-10', i)
+        now = new Date(`${date}T15:00:00Z`)
+        mpResponses[`GET /authorized_payments/${300 + i}`] = { id: 300 + i, preapproval_id: 'pre123', debit_date: `${date}T10:00:00Z`, payment: { status: 'approved' } }
+        await notify('subscription_authorized_payment', String(300 + i))
+      }
+      // un año seguido pagando y el monto nunca cambió
+      expect(mpCalls.filter((c) => c.method === 'PUT')).toHaveLength(0)
+      const detail = (await adminCall('GET', `/admin/academies/${a.id}`)).data.academy
+      expect(detail).toMatchObject({ streak: null, streak_enabled: false, monthlyPrice: 1200, paid_until: '2027-12-10' })
+      // si después se le activa la racha, el monto pasa al del escalón (12 meses: 15 % menos de 1200)
+      await adminCall('PATCH', `/admin/academies/${a.id}`, { streak: true })
+      expect(mpCalls.filter((c) => c.method === 'PUT').map((c) => (c.body as any).auto_recurring.transaction_amount)).toEqual([1020])
+    })
+
+    it('suspender a mano hace perder la racha; sin cargo no tiene racha', async () => {
+      const a = await newAcademy({ billing: 'manual', trialDays: 0 })
+      for (let i = 0; i < 6; i++) {
+        now = new Date(`${addMonths('2026-12-10', i)}T15:00:00Z`)
+        await adminCall('PATCH', `/admin/academies/${a.id}`, { registerPayment: { months: 1 } })
+      }
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.streak).toMatchObject({ months: 6, price: 1890 })
+      await adminCall('PATCH', `/admin/academies/${a.id}`, { suspended: true })
+      await adminCall('PATCH', `/admin/academies/${a.id}`, { suspended: false })
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.streak).toMatchObject({ months: 0, price: 2100 })
+
+      const free = await newAcademy({ name: 'Academia Libre', billing: 'free' })
+      const pc = app('libre')
+      await pc.activate(free.code)
+      expect(pc.view().streak).toBeNull()
+    })
+
+    it('"processed" sin pago aprobado (se agotaron los reintentos) no cuenta como cobro', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      mpResponses['GET /authorized_payments/779'] = { id: 779, preapproval_id: 'pre123', status: 'processed', retry_attempt: 4, payment: { id: 1, status: 'rejected' } }
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      expect((await notify('subscription_authorized_payment', '779')).status).toBe(200)
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.paid_until).toBe('2026-12-10')
+    })
+
+    it('el motivo de la suscripción no pasa de 60 caracteres', () => {
+      expect(preapprovalReason('Academia del Centro')).toBe('Abono de la app — Academia del Centro')
+      const long = preapprovalReason('Academia de Conductores Profesionales de la Costa de Oro y Canelones')
+      expect(long.length).toBeLessThanOrEqual(60)
+      expect(long.endsWith('…')).toBe(true)
+    })
+
+    it('si el aviso no llega, "verificar" le pregunta a Mercado Pago y registra el cobro (una sola vez)', async () => {
+      const a = await newAcademy({ trialDays: 0 })
+      const pc = app('pc')
+      await pc.activate(a.code)
+      mpResponses['POST /preapproval'] = { id: 'pre123', status: 'pending', init_point: 'https://www.mercadopago.com.uy/x' }
+      await pc.payLink()
+      // pagó, pero Mercado Pago nunca avisó (webhook mal configurado)
+      mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
+      mpResponses['GET /authorized_payments/search?preapproval_id=pre123'] = {
+        paging: { total: 2, offset: 0, limit: 12 },
+        results: [
+          { id: 501, preapproval_id: 'pre123', status: 'processed', debit_date: '2026-12-10T12:00:00Z', payment: { id: 9, status: 'approved' } },
+          { id: 502, preapproval_id: 'pre123', status: 'scheduled', debit_date: '2027-01-10T12:00:00Z' }
+        ]
+      }
+      const v = await pc.refresh()
+      expect(v).toMatchObject({ state: 'active', paidUntil: '2027-01-10' })
+      const detail = (await adminCall('GET', `/admin/academies/${a.id}`)).data
+      expect(detail.academy.mp_status).toBe('authorized')
+      expect(detail.events.some((e: { kind: string }) => e.kind === 'mp_reconcile')).toBe(true)
+      // ya al día: verificar de nuevo no vuelve a preguntar; y el panel no lo cuenta dos veces
+      const calls = mpCalls.length
+      await pc.refresh()
+      expect(mpCalls.length).toBe(calls)
+      const again = await adminCall('POST', `/admin/academies/${a.id}/mercadopago`)
+      expect(again.status).toBe(200)
+      expect(again.data.academy.paid_until).toBe('2027-01-10')
     })
 
     it('un cobro rechazado no extiende el pago', async () => {

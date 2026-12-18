@@ -178,7 +178,8 @@ export interface Api {
   /** Libera esta computadora (para activar la licencia en otra). */
   licenseRelease(): Promise<LicenseView>
   /** Abre Mercado Pago en el navegador para pagar el abono o cambiar la tarjeta. */
-  licensePay(): Promise<void>
+  /** Abre el pago en Mercado Pago. `email`: el de su cuenta de Mercado Pago (se pide la primera vez). */
+  licensePay(email?: string): Promise<void>
 
   /** Deshace el último borrado (si después no hubo otros cambios). */
   undo(): Promise<void>

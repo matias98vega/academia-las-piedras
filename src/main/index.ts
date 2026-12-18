@@ -8,7 +8,7 @@ import { createApi } from './api'
 import { initUpdater } from './updater'
 import { runBackup } from './backup'
 import { LicenseManager } from './license'
-import { LICENSE_PUBLIC_KEY, LICENSE_SERVER_URL } from './license-config'
+import { LICENSE_IN_DEV, LICENSE_PUBLIC_KEY, LICENSE_SERVER_URL } from './license-config'
 import { updatesAllowed } from '@shared/license'
 import os from 'node:os'
 
@@ -100,9 +100,10 @@ app.whenReady().then(async () => {
   }
   const repo = new Repo(store)
   // En desarrollo, licencias apagadas salvo que se configure un servidor de prueba (ver license-config.ts).
+  const licensed = app.isPackaged || LICENSE_IN_DEV
   const license = new LicenseManager({
     file: path.join(dataDir, 'licencia.json'),
-    serverUrl: LICENSE_SERVER_URL,
+    serverUrl: licensed ? LICENSE_SERVER_URL : '',
     publicKey: LICENSE_PUBLIC_KEY,
     appVersion: app.getVersion(),
     deviceName: os.hostname(),

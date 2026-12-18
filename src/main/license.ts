@@ -141,12 +141,14 @@ export class LicenseManager {
   }
 
   /** Link de Mercado Pago para pagar o cambiar la tarjeta. */
-  async payLink(): Promise<string> {
+  async payLink(email?: string): Promise<string> {
     this.requireEnabled()
     const current = this.payload()
     if (!current) throw new LicenseError('Primero activá la licencia.')
-    const res = await this.call('/v1/checkout', { academyId: current.academyId, deviceId: this.data.deviceId })
+    const res = await this.call('/v1/checkout', { academyId: current.academyId, deviceId: this.data.deviceId, ...(email ? { email } : {}) })
     if (typeof res.url !== 'string' || !/^https:\/\//.test(res.url)) throw new LicenseError('El servidor no devolvió un link de pago.')
+    // para que la próxima vez el email ya aparezca cargado
+    if (email && email !== current.payerEmail) void this.refresh()
     return res.url
   }
 
