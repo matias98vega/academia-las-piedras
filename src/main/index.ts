@@ -22,24 +22,53 @@ app.commandLine.appendSwitch('lang', 'es-UY')
 if (!app.isPackaged) app.setPath('userData', `${app.getPath('userData')} (dev)`)
 
 // Hasta la 0.21 la app se llamaba "Academia Las Piedras" y sus datos (la base, los respaldos
-// automáticos, la licencia) estaban en una carpeta con ese nombre. La primera vez que abre con el
-// nombre nuevo, la carpeta se muda entera: así sigue todo igual y no queda nada duplicado.
-// Va antes del bloqueo de instancia, que crea la carpeta nueva.
+// automáticos, la licencia) estaban en una carpeta con ese nombre. Al abrir con el nombre nuevo,
+// se mudan a la carpeta nueva. Va antes del bloqueo de instancia y de abrir la base.
 moveOldDataFolder()
+
+/** Lo que la app guarda en su carpeta (el resto lo crea Chromium y se vuelve a crear solo). */
+const OWN_DATA = ['academia.db', 'licencia.json', 'respaldos']
 
 function moveOldDataFolder(): void {
   const target = app.getPath('userData')
   const old = path.join(app.getPath('appData'), app.isPackaged ? 'Academia Las Piedras' : 'Academia Las Piedras (dev)')
-  if (fs.existsSync(target) || !fs.existsSync(old)) return
+  // ya mudada (o nunca hubo una vieja)
+  if (!fs.existsSync(path.join(old, 'academia.db'))) return
+  // La carpeta nueva puede existir ya (Windows o Chromium la crean al arrancar, y la 0.22.0 llegó a
+  // abrir ahí una base vacía): si no tiene una licencia activada no se pudo usar, así que se reemplaza.
+  if (isActivated(path.join(target, 'licencia.json'))) return
   try {
-    fs.renameSync(old, target)
-  } catch {
-    // si no se puede mover (un archivo en uso), se copia y la vieja queda de respaldo
-    try {
-      fs.cpSync(old, target, { recursive: true })
-    } catch (e) {
-      console.error('No se pudo mudar la carpeta de datos', e)
+    fs.mkdirSync(target, { recursive: true })
+    for (const name of OWN_DATA) {
+      const from = path.join(old, name)
+      if (!fs.existsSync(from)) continue
+      const to = path.join(target, name)
+      fs.rmSync(to, { recursive: true, force: true })
+      try {
+        fs.renameSync(from, to)
+      } catch {
+        // si no se puede mover, se copia; la base vieja queda renombrada para no volver a mudarla
+        fs.cpSync(from, to, { recursive: true })
+        if (name === 'academia.db') fs.renameSync(from, `${from}.mudada`)
+      }
     }
+  } catch (e) {
+    console.error('No se pudo mudar la carpeta de datos', e)
+    return
+  }
+  // lo que queda en la vieja es de Chromium: se borra para no dejar dos carpetas que confundan
+  try {
+    fs.rmSync(old, { recursive: true, force: true })
+  } catch {
+    /* si algo está en uso, queda; ya no tiene datos */
+  }
+}
+
+function isActivated(file: string): boolean {
+  try {
+    return !!JSON.parse(fs.readFileSync(file, 'utf8'))?.token
+  } catch {
+    return false
   }
 }
 
