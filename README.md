@@ -1,6 +1,6 @@
-# Academia Las Piedras · Puntuaciones
+# Gestión de la Academia
 
-App de escritorio para que la coordinadora de Academia Las Piedras (academia de manejo) cargue las puntuaciones de cada clase y se las mande al alumno por WhatsApp a partir de una plantilla.
+App de escritorio para academias de manejo (nació para Academia Las Piedras): la coordinadora carga las puntuaciones de cada clase y se las manda al alumno por WhatsApp a partir de una plantilla.
 
 - Funciona sin servidor y sin internet (salvo para abrir WhatsApp y buscar actualizaciones).
 - Los datos quedan en la notebook, con respaldo diario automático y una carpeta extra opcional (Google Drive, OneDrive).

@@ -1,4 +1,5 @@
 import builtinLogo from '@/assets/logo.png'
+import appIcon from '@/assets/app-icon.png'
 import { useApp } from '@/hooks/app-context'
 import { cn } from '@/lib/utils'
 
@@ -18,10 +19,12 @@ export function academyInitials(name: string): string {
   return letters.slice(0, 2).toUpperCase() || 'A'
 }
 
-/** El logo de la academia, redondo; sin logo, un círculo con sus iniciales. */
+/** El logo de la academia, redondo; sin logo, un círculo con sus iniciales (sin nombre, el ícono del programa). */
 export function AcademyLogo({ className }: { className?: string }) {
   const { settings } = useApp()
   const src = academyLogoSrc(settings.academyLogo)
+  // instalación nueva, sin activar todavía (ni nombre ni logo): el ícono del programa
+  if (!src && !settings.academyName.trim()) return <img src={appIcon} alt="" className={cn('shrink-0 rounded-[22%] object-contain', className)} />
   if (src) return <img src={src} alt="" className={cn('shrink-0 object-contain', settings.academyLogo === 'builtin' ? 'rounded-full' : 'rounded-md', className)} />
   return (
     <div

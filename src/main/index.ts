@@ -11,6 +11,7 @@ import { LicenseManager } from './license'
 import { LICENSE_IN_DEV, LICENSE_PUBLIC_KEY, LICENSE_SERVER_URL } from './license-config'
 import { updatesAllowed } from '@shared/license'
 import os from 'node:os'
+import fs from 'node:fs'
 
 // Fechas y textos del sistema en español (ej. el selector de fecha muestra dd/mm/aaaa).
 app.commandLine.appendSwitch('lang', 'es-UY')
@@ -19,6 +20,28 @@ app.commandLine.appendSwitch('lang', 'es-UY')
 // y las dos pueden estar abiertas a la vez. Va antes del bloqueo de instancia,
 // que depende de esta carpeta.
 if (!app.isPackaged) app.setPath('userData', `${app.getPath('userData')} (dev)`)
+
+// Hasta la 0.21 la app se llamaba "Academia Las Piedras" y sus datos (la base, los respaldos
+// automáticos, la licencia) estaban en una carpeta con ese nombre. La primera vez que abre con el
+// nombre nuevo, la carpeta se muda entera: así sigue todo igual y no queda nada duplicado.
+// Va antes del bloqueo de instancia, que crea la carpeta nueva.
+moveOldDataFolder()
+
+function moveOldDataFolder(): void {
+  const target = app.getPath('userData')
+  const old = path.join(app.getPath('appData'), app.isPackaged ? 'Academia Las Piedras' : 'Academia Las Piedras (dev)')
+  if (fs.existsSync(target) || !fs.existsSync(old)) return
+  try {
+    fs.renameSync(old, target)
+  } catch {
+    // si no se puede mover (un archivo en uso), se copia y la vieja queda de respaldo
+    try {
+      fs.cpSync(old, target, { recursive: true })
+    } catch (e) {
+      console.error('No se pudo mudar la carpeta de datos', e)
+    }
+  }
+}
 
 // Una sola instancia abierta a la vez (evita que dos ventanas escriban la misma base).
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -49,7 +72,7 @@ function createWindow(theme: ThemeMode): void {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    title: 'Academia Las Piedras',
+    title: 'Gestión de la Academia',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

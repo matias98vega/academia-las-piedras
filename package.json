@@ -1,8 +1,8 @@
 {
-  "name": "academia-las-piedras",
-  "productName": "Academia Las Piedras",
+  "name": "gestion-academia",
+  "productName": "Gestión de la Academia",
   "version": "0.21.1",
-  "description": "Academia Las Piedras: puntuaciones por clase y envío al alumno por WhatsApp",
+  "description": "Gestión de la Academia: app para academias de manejo (alumnos, clases, agenda, pagos y WhatsApp)",
   "main": "./out/main/index.js",
   "author": "Academia de manejo",
   "license": "UNLICENSED",
@@ -75,7 +75,7 @@
   },
   "build": {
     "appId": "uy.academialaspiedras.puntuaciones",
-    "productName": "Academia Las Piedras",
+    "productName": "Gestión de la Academia",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -98,7 +98,7 @@
           ]
         }
       ],
-      "artifactName": "Academia-Las-Piedras-Setup-${version}.${ext}"
+      "artifactName": "Gestion-de-la-Academia-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -106,7 +106,7 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Academia Las Piedras",
+      "shortcutName": "Gestión de la Academia",
       "deleteAppDataOnUninstall": false
     },
     "publish": [
