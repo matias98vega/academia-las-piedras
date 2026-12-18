@@ -120,5 +120,10 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/matias98vega/academia-las-piedras.git"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }
