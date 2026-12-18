@@ -1,4 +1,7 @@
-# Arma el instalador de Windows y lo publica como Release en GitHub.
+# Arma el instalador de Windows y lo publica como Release en el repositorio PÚBLICO
+# matias98vega/academia-actualizaciones (solo instaladores, sin código): ahí busca la app
+# instalada sus actualizaciones, así este repositorio (el del código) puede ser privado.
+# Necesita el secreto RELEASES_TOKEN: un token de GitHub que solo puede escribir en ese repositorio.
 # Se dispara cuando cambia package.json en main: si la versión de package.json
 # todavía no tiene una Release completa, la arma y la sube.
 # La app instalada la detecta y muestra el botón "Actualizar".
@@ -25,8 +28,16 @@ jobs:
       run:
         shell: bash
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      RELEASES_REPO: matias98vega/academia-actualizaciones
     steps:
+      - name: ¿Está el token para publicar?
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Falta el secreto RELEASES_TOKEN (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v5
 
       - name: ¿Hay versión nueva?
@@ -35,7 +46,7 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           # La Release está completa si ya tiene latest.yml (lo que lee el actualizador)
-          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | grep -qx latest.yml; then
+          if gh release view "v$VERSION" --repo "$RELEASES_REPO" --json assets -q '.assets[].name' 2>/dev/null | grep -qx latest.yml; then
             echo "v$VERSION ya está publicada; no hay nada que hacer."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
@@ -63,15 +74,32 @@ jobs:
         if: steps.check.outputs.publish == 'true'
         run: npm run release
 
-      - name: Subir a GitHub Releases
+      - name: Subir a las actualizaciones
         if: steps.check.outputs.publish == 'true'
         run: |
           V="${{ steps.check.outputs.version }}"
           FILES=(dist/*.exe dist/*.exe.blockmap dist/latest.yml)
           ls -la "${FILES[@]}"
+          if gh release view "v$V" --repo "$RELEASES_REPO" > /dev/null 2>&1; then
+            gh release upload "v$V" "${FILES[@]}" --clobber --repo "$RELEASES_REPO"
+          else
+            gh release create "v$V" "${FILES[@]}" --repo "$RELEASES_REPO" \
+              --title "$V" --notes "Versión $V de la app de gestión para academias de manejo. Para instalar: descargar el archivo .exe."
+          fi
+
+      # Transición: las instalaciones de antes de 0.21.1 buscan las actualizaciones en ESTE
+      # repositorio. Mientras sea público, se publica acá también; cuando todas tengan 0.21.1 o
+      # más, el repositorio pasa a privado y este paso se puede borrar.
+      - name: Subir también acá (instalaciones viejas)
+        if: steps.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${{ steps.check.outputs.version }}"
+          FILES=(dist/*.exe dist/*.exe.blockmap dist/latest.yml)
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "v$V" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "v$V" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "$V" --notes "Versión $V de la app de Academia Las Piedras. Para instalar: descargar el archivo .exe."
+              --title "$V" --notes "Versión $V. Las actualizaciones ahora se publican en matias98vega/academia-actualizaciones."
           fi
