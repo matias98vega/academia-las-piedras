@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { computeLicenseView, normalizeCode, splitToken, type LicensePayload, type LicenseView } from '@shared/license'
+import { TERMS_VERSION } from '@shared/legal'
 
 /** Cada cuánto se renueva la licencia con el servidor mientras la app está abierta. */
 const REFRESH_EVERY_MS = 12 * 60 * 60 * 1000
@@ -98,12 +99,22 @@ export class LicenseManager {
     return this.blockedCache.blocked
   }
 
-  /** Canjea el código de activación de la academia. */
-  async activate(code: string): Promise<LicenseView> {
+  /** Canjea el código de activación de la academia. `acceptTerms`: marcó que acepta los términos y la privacidad vigentes. */
+  async activate(code: string, acceptTerms = false): Promise<LicenseView> {
     this.requireEnabled()
     const normalized = normalizeCode(code)
     if (!normalized) throw new LicenseError('El código tiene 12 letras y números, como ABCD-EFGH-JKMN. Revisalo.')
-    const res = await this.call('/v1/activate', { code: normalized, deviceId: this.data.deviceId, deviceName: this.o.deviceName, appVersion: this.o.appVersion })
+    const res = await this.call('/v1/activate', { code: normalized, deviceId: this.data.deviceId, deviceName: this.o.deviceName, appVersion: this.o.appVersion, ...(acceptTerms ? { termsVersion: TERMS_VERSION } : {}) })
+    this.accept(res)
+    return this.changed()
+  }
+
+  /** Acepta los términos y la privacidad vigentes (los primeros, o una versión nueva). */
+  async acceptTerms(): Promise<LicenseView> {
+    this.requireEnabled()
+    const current = this.payload()
+    if (!current) throw new LicenseError('Primero activá la licencia.')
+    const res = await this.call('/v1/terms', { academyId: current.academyId, deviceId: this.data.deviceId, version: TERMS_VERSION })
     this.accept(res)
     return this.changed()
   }

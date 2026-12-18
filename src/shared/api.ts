@@ -172,7 +172,11 @@ export interface Api {
   /** Licencia de esta instalación (ver src/shared/license.ts). */
   licenseStatus(): Promise<LicenseView>
   /** Canjea el código de activación de la academia. */
-  licenseActivate(code: string): Promise<LicenseView>
+  licenseActivate(code: string, acceptTerms: boolean): Promise<LicenseView>
+  /** Acepta los términos y la privacidad vigentes (src/shared/legal.ts) y deja constancia en el servidor. */
+  licenseAcceptTerms(): Promise<LicenseView>
+  /** Hoja de consentimiento para que firmen los alumnos (Ley 18.331), en PDF. Devuelve dónde se guardó. */
+  legalConsentPdf(logo: string | null): Promise<string | null>
   /** Pide la licencia actualizada al servidor (sin internet, devuelve la que había). */
   licenseRefresh(): Promise<LicenseView>
   /** Libera esta computadora (para activar la licencia en otra). */
@@ -280,6 +284,8 @@ export const API_METHODS: ApiMethod[] = [
   'licenseRefresh',
   'licenseRelease',
   'licensePay',
+  'licenseAcceptTerms',
+  'legalConsentPdf',
   'undo'
 ]
 
@@ -297,6 +303,7 @@ export const LICENSE_BLOCKED_METHODS: ApiMethod[] = [
   'licenseRefresh',
   'licenseRelease',
   'licensePay',
+  'licenseAcceptTerms',
   'backupExport',
   'openDataFolder'
 ]

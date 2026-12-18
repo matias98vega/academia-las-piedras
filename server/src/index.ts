@@ -28,6 +28,7 @@
 
 import type { LicensePayload, LicenseStreak } from '../../src/shared/license'
 import { normalizeCode } from '../../src/shared/license'
+import { LEGAL_DOCS, legalDocHtml, TERMS_VERSION } from '../../src/shared/legal'
 import { signLicense } from './sign'
 import { academyStatus, addDays, config, extendPaidUntil, isUuid, newCode, safeEqual, streakMonths, streakPricing, todayUy, type StreakPayment } from './rules'
 import {
@@ -84,6 +85,8 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
     if (route === 'POST /v1/refresh') return json(await refresh(env, deps, await body(req)))
     if (route === 'POST /v1/release') return json(await release(env, deps, await body(req)))
     if (route === 'POST /v1/checkout') return json(await checkout(env, deps, await body(req)))
+    if (route === 'POST /v1/terms') return json(await acceptTerms(env, deps, await body(req)))
+    if (route === 'GET /terminos' || route === 'GET /privacidad') return htmlPage(legalDocHtml(LEGAL_DOCS[route === 'GET /terminos' ? 'terminos' : 'privacidad']))
     if (route === 'POST /v1/mercadopago') return json(await mercadoPagoWebhook(req, url, env, deps))
     if (route === 'GET /gracias') return thanksPage()
     if (url.pathname.startsWith('/admin/')) {
@@ -179,6 +182,8 @@ async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Pro
     streak,
     billing: a.billing,
     payerEmail: a.billing === 'mercadopago' && a.email ? a.email : null,
+    termsVersion: a.terms_version ?? null,
+    termsAcceptedAt: a.terms_accepted_at ?? null,
     deviceId,
     issuedAt: now.toISOString(),
     validUntil: new Date(now.getTime() + cfg.offlineDays * 24 * 60 * 60 * 1000).toISOString()
@@ -211,7 +216,25 @@ async function activate(env: Env, deps: Deps, b: Record<string, unknown>) {
       .run()
     await logEvent(env, deps, a.id, 'activate', `${str(b.deviceName, 80)} (${deviceId})`)
   }
+  // la app nueva manda la versión de los términos que se aceptó al activar (las viejas no mandan nada)
+  if (b.termsVersion === TERMS_VERSION) return issue(env, deps, await recordTerms(env, deps, a, deviceId), deviceId)
   return issue(env, deps, a, deviceId)
+}
+
+/** Anota que la academia aceptó los términos y la privacidad vigentes (la prueba: versión, fecha y computadora). */
+async function recordTerms(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Promise<AcademyRow> {
+  if (a.terms_version === TERMS_VERSION) return a
+  const now = deps.now().toISOString()
+  await env.DB.prepare('UPDATE academies SET terms_version = ?, terms_accepted_at = ?, updated_at = ? WHERE id = ?').bind(TERMS_VERSION, now, now, a.id).run()
+  await logEvent(env, deps, a.id, 'terms', `Aceptó los términos y la privacidad ${TERMS_VERSION} (computadora ${deviceId})`)
+  return { ...a, terms_version: TERMS_VERSION, terms_accepted_at: now }
+}
+
+/** La app pide aceptar los términos nuevos (o los primeros, en una instalación que ya estaba activada). */
+async function acceptTerms(env: Env, deps: Deps, b: Record<string, unknown>) {
+  const { a, deviceId } = await known(env, b)
+  if (b.version !== TERMS_VERSION) throw new HttpError(409, 'Los términos cambiaron mientras tanto. Actualizá la app y aceptalos de nuevo.')
+  return issue(env, deps, await recordTerms(env, deps, a, deviceId), deviceId)
 }
 
 /** Academia y computadora que piden algo; si se liberó o no existe, la app tiene que saberlo (revoked). */
@@ -437,6 +460,10 @@ async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) 
     await applyPreapproval(env, deps, pre, approved ? { id: String(pay.id), date } : null)
   }
   return { ok: true }
+}
+
+function htmlPage(html: string): Response {
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
 }
 
 function thanksPage(): Response {

@@ -19,6 +19,7 @@
     "publicar:menor": "node scripts/publicar.mjs minor"
   },
   "dependencies": {
+    "@radix-ui/react-checkbox": "^1.4.6",
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.4",
     "sql.js": "^1.17.0"

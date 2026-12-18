@@ -15,7 +15,7 @@ import { Hint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Kbd } from '@/components/ui/kbd'
 import { CommandPalette, type PaletteScreen } from '@/components/command-palette'
-import { LicenseBanner } from '@/components/license'
+import { LicenseBanner, useLicense } from '@/components/license'
 import { toast } from 'sonner'
 import { AcademyLogo } from '@/components/academy-logo'
 import { TITLEBAR_HEIGHT } from '@shared/api'
@@ -207,11 +207,12 @@ export function Layout() {
   const [tourOpen, setTourOpen] = React.useState(false)
   const startTour = React.useCallback(() => setTourOpen(true), [])
   const steps = React.useMemo(() => tourSteps(settings.academyName), [settings.academyName])
+  const termsPending = useLicense().view.termsPending // primero, aceptar los términos
   React.useEffect(() => {
-    if (!ready || settings.tourDone) return
+    if (!ready || settings.tourDone || termsPending) return
     const t = window.setTimeout(() => setTourOpen(true), 700) // que primero se dibuje la pantalla
     return () => window.clearTimeout(t)
-  }, [ready, settings.tourDone])
+  }, [ready, settings.tourDone, termsPending])
   const closeTour = React.useCallback(() => {
     setTourOpen(false)
     if (!settings.tourDone) void saveSettings({ tourDone: true })

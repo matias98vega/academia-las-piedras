@@ -21,6 +21,7 @@ import { AcademyLogo } from '@/components/academy-logo'
 import { RollingNumber } from '@/components/ui/rolling-number'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { LegalDocButtons, TermsCheckbox, TermsUpdateDialog, useLegalDoc } from '@/components/legal'
 
 const EMPTY: LicenseView = {
   state: 'disabled',
@@ -34,7 +35,10 @@ const EMPTY: LicenseView = {
   lastError: null,
   streak: null,
   billing: null,
-  payerEmail: null
+  payerEmail: null,
+  termsVersion: null,
+  termsAcceptedAt: null,
+  termsPending: false
 }
 
 const monthsLabel = (n: number) => (n === 1 ? '1 mes' : `${n} meses`)
@@ -133,17 +137,19 @@ export function usePayAction(view: LicenseView): { pay: () => void; dialog: Reac
 
 function ActivationForm({ autoFocus, onDone }: { autoFocus?: boolean; onDone?: (v: LicenseView) => void }) {
   const [code, setCode] = React.useState('')
+  const [accepted, setAccepted] = React.useState(false)
+  const legal = useLegalDoc()
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const complete = code.replace(/-/g, '').length === CODE_LENGTH
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!complete || busy) return
+    if (!complete || !accepted || busy) return
     setBusy(true)
     setError(null)
     try {
-      const v = await api.licenseActivate(code)
+      const v = await api.licenseActivate(code, accepted)
       toast.success(v.academyName ? `Licencia activada para ${v.academyName}` : 'Licencia activada')
       onDone?.(v)
     } catch (err) {
@@ -154,23 +160,27 @@ function ActivationForm({ autoFocus, onDone }: { autoFocus?: boolean; onDone?: (
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <div className="flex gap-2">
-        <Input
-          value={code}
-          onChange={(e) => setCode(formatCodeInput(e.target.value))}
-          placeholder="ABCD-EFGH-JKMN"
-          aria-label="Código de activación"
-          autoFocus={autoFocus}
-          spellCheck={false}
-          className="font-mono tracking-wider uppercase"
-        />
-        <Button type="submit" disabled={!complete || busy}>
-          {busy ? <RefreshCwIcon className="animate-spin" /> : <KeyRoundIcon />} Activar
-        </Button>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-    </form>
+    <>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <div className="flex gap-2">
+          <Input
+            value={code}
+            onChange={(e) => setCode(formatCodeInput(e.target.value))}
+            placeholder="ABCD-EFGH-JKMN"
+            aria-label="Código de activación"
+            autoFocus={autoFocus}
+            spellCheck={false}
+            className="font-mono tracking-wider uppercase"
+          />
+          <Button type="submit" disabled={!complete || !accepted || busy}>
+            {busy ? <RefreshCwIcon className="animate-spin" /> : <KeyRoundIcon />} Activar
+          </Button>
+        </div>
+        <TermsCheckbox checked={accepted} onCheckedChange={setAccepted} open={legal.open} />
+        {error && <p className="text-sm text-destructive">{error}</p>}
+      </form>
+      {legal.element}
+    </>
   )
 }
 
@@ -300,7 +310,12 @@ export function LicenseGate({ children }: { children: React.ReactNode }) {
   if (!loaded) return null
   if (view.state === 'needs_activation') return <ActivationScreen view={view} />
   if (view.blocked) return <LockScreen view={view} />
-  return <>{children}</>
+  return (
+    <>
+      {children}
+      <TermsUpdateDialog view={view} />
+    </>
+  )
 }
 
 /** Aviso arriba del panel antes de que la app se bloquee. */
@@ -451,6 +466,7 @@ export function LicenseSection() {
   const { view } = useLicense()
   const [confirm, confirmElement] = useConfirm()
   const payAction = usePayAction(view)
+  const legal = useLegalDoc()
   const [busy, setBusy] = React.useState(false)
   const run = (fn: () => Promise<unknown>, ok?: string) => async () => {
     setBusy(true)
@@ -541,6 +557,8 @@ export function LicenseSection() {
               <dd>{formatDate(view.graceUntil)}</dd>
             </>
           )}
+          <dt className="text-muted-foreground">Términos y privacidad</dt>
+          <dd>{view.termsAcceptedAt && !view.termsPending ? `Aceptados el ${formatDate(view.termsAcceptedAt.slice(0, 10))}` : 'Falta aceptarlos'}</dd>
           <dt className="text-muted-foreground">Última verificación</dt>
           <dd>{formatDateTime(view.lastCheck)}</dd>
           {view.lastError && (
@@ -564,8 +582,12 @@ export function LicenseSection() {
             <UnplugIcon /> Liberar esta computadora
           </Button>
         </div>
+        <div className="flex flex-wrap gap-2 border-t pt-4">
+          <LegalDocButtons open={legal.open} />
+        </div>
       </CardContent>
       {confirmElement}
+      {legal.element}
       {payAction.dialog}
     </Card>
   )

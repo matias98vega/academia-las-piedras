@@ -65,6 +65,8 @@ export interface AcademyRow {
   mp_amount: number | null
   /** Desde cuándo cuenta la racha (ISO); los cobros registrados antes no suman. null = desde siempre. */
   streak_from: string | null
+  terms_version: string | null
+  terms_accepted_at: string | null
   created_at: string
   updated_at: string
 }

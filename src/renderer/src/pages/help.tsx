@@ -1,7 +1,11 @@
 import type { ModuleId } from '@shared/types'
 import * as React from 'react'
-import { LightbulbIcon, RouteIcon } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { FileDownIcon, LightbulbIcon, RouteIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn, errorMessage } from '@/lib/utils'
+import { api } from '@/lib/api'
+import { academyLogoDataUrl } from '@/components/academy-logo'
+import { LegalDocButtons, useLegalDoc } from '@/components/legal'
 import { SHORTCUT_ACTIONS, shortcutLabel } from '@shared/shortcuts'
 import { useShortcuts } from '@/hooks/use-shortcuts'
 import { useApp } from '@/hooks/app-context'
@@ -599,6 +603,11 @@ const SECTIONS: HelpSection[] = [
     )
   },
   {
+    id: 'datos',
+    label: 'Datos personales',
+    body: <PersonalDataHelp />
+  },
+  {
     id: 'actualizaciones',
     label: 'Actualizaciones',
     body: (
@@ -611,6 +620,66 @@ const SECTIONS: HelpSection[] = [
     )
   }
 ]
+
+/**
+ * Lo que tiene que hacer la academia por la Ley 18.331: los datos de los alumnos quedan en su
+ * computadora y la responsable es ella. Con la hoja de consentimiento para imprimir.
+ */
+function PersonalDataHelp() {
+  const { settings } = useApp()
+  const legal = useLegalDoc()
+  const [busy, setBusy] = React.useState(false)
+  const consentPdf = async () => {
+    setBusy(true)
+    try {
+      const file = await api.legalConsentPdf(await academyLogoDataUrl(settings.academyLogo))
+      if (file) toast.success('Hoja de consentimiento guardada', { description: file, action: { label: 'Abrir', onClick: () => void api.openPdf(file) } })
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Section title="Datos personales">
+      <p>
+        Los datos de los alumnos (cédula, celular, clases, notas, pagos) se guardan <b>solo en esta computadora</b> y en los respaldos que elijas: no los recibe nadie más,
+        tampoco quien hace la app. Por eso, según la <b>Ley 18.331 de Protección de Datos Personales</b>, la responsable de esos datos es la academia. Esto es lo que
+        corresponde hacer:
+      </p>
+      <p>
+        <b>1. Inscribir la base de datos.</b> En gub.uy, el trámite “Inscripción de bases de datos” de la Unidad Reguladora y de Control de Datos Personales (URCDP). Se hace en
+        línea con un usuario gub.uy y no tiene costo. La base es la de alumnos; la finalidad, dar los cursos de manejo; y los datos, los que dice la hoja de consentimiento.
+      </p>
+      <p>
+        <b>2. Informar a cada alumno y pedirle su consentimiento.</b> Descargá la hoja, completá a mano el RUT, la dirección y un contacto de la academia, y que la firme cada alumno
+        al inscribirse (si es menor, también el padre, la madre o el tutor). Guardá las hojas firmadas. También incluye el permiso para escribirle por WhatsApp.
+      </p>
+      <div>
+        <Button variant="outline" onClick={consentPdf} disabled={busy}>
+          <FileDownIcon /> Descargar la hoja de consentimiento (PDF)
+        </Button>
+      </div>
+      <p>
+        <b>3. Si un alumno pide sus datos.</b> Tiene derecho a verlos, corregirlos o pedir que se borren, y hay que responderle dentro de los 5 días hábiles. Para darle sus datos:
+        <b> Ficha en PDF</b> (en su ficha, menú “⋯”). Para corregirlos: <b>Editar</b>. Para borrarlo: en su ficha, menú “⋯” → <b>Eliminar alumno</b> (lo que haga falta para la
+        contabilidad, como los pagos ya facturados, se puede guardar por el plazo que pida la ley).
+      </p>
+      <p>
+        <b>4. Cuidar la computadora.</b> Un usuario de Windows con contraseña, el sistema y el antivirus al día, y los respaldos en un lugar seguro. Si la computadora o un
+        respaldo se pierde o lo roban, hay que avisarles a la URCDP y a los alumnos afectados.
+      </p>
+      <Tip>
+        Lo que guarda quien hace la app es solo lo necesario para la licencia y el cobro (el nombre de la academia, un contacto, la forma de pago). Está explicado en la política de
+        privacidad.
+      </Tip>
+      <div className="flex flex-wrap gap-2">
+        <LegalDocButtons open={legal.open} />
+      </div>
+      {legal.element}
+    </Section>
+  )
+}
 
 /** Ayuda: cómo se hace cada cosa, en secciones (como Configuración), con capturas. */
 export function HelpPage() {

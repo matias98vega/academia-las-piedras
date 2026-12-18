@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS academies (
   mp_status TEXT,                      -- pending | authorized | paused | cancelled
   mp_amount REAL,                      -- último monto que se le puso a la suscripción (cambia con la racha)
   streak_from TEXT,                    -- ISO: la racha cuenta los cobros registrados desde acá (se reinicia al suspender a mano)
+  terms_version TEXT,                  -- versión de los términos y la privacidad que aceptó (TERMS_VERSION de src/shared/legal.ts)
+  terms_accepted_at TEXT,              -- ISO: cuándo los aceptó (la prueba de la aceptación)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -27,6 +29,9 @@ CREATE TABLE IF NOT EXISTS academies (
 --   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN mp_amount REAL"
 --   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN streak_from TEXT"
 --   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN streak_enabled INTEGER NOT NULL DEFAULT 1"
+-- Y antes de los términos y condiciones:
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN terms_version TEXT"
+--   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN terms_accepted_at TEXT"
 
 CREATE TABLE IF NOT EXISTS devices (
   academy_id TEXT NOT NULL REFERENCES academies(id) ON DELETE CASCADE,
