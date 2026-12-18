@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { computeLicenseView, normalizeCode, splitToken, encodePayload, streakStep, type LicensePayload } from '../src/shared/license'
 import { academyStatus, addMonths, extendPaidUntil, newCode, parseStreakTiers, streakMonths, streakPricing, todayUy, type StreakPayment } from '../server/src/rules'
 import { handle, syncAllAmounts } from '../server/src/index'
+import { TERMS_VERSION } from '../src/shared/legal'
 import { hmacHex, preapprovalReason } from '../server/src/mercadopago'
 import type { Env } from '../server/src/types'
 import { LicenseManager } from '../src/main/license'
@@ -239,6 +240,36 @@ describe('servidor de licencias con la app', () => {
     expect(v).toMatchObject({ state: 'active', academyName: 'Academia del Centro', paidUntil: '2027-01-09' })
     // queda guardada y se lee de nuevo al abrir la app
     expect(app('notebook').view().state).toBe('active')
+  })
+
+  it('términos: se aceptan al activar y queda la constancia; una instalación vieja los acepta después', async () => {
+    const a = await newAcademy()
+    // activada sin aceptarlos (una app de antes): la app los pide
+    const old = app('vieja')
+    expect((await old.activate(a.code)).termsPending).toBe(true)
+    const v = await old.acceptTerms()
+    expect(v).toMatchObject({ termsPending: false, termsVersion: TERMS_VERSION, termsAcceptedAt: now.toISOString() })
+    const ev = await adminCall('GET', `/admin/academies/${a.id}`)
+    expect(ev.data.academy).toMatchObject({ terms_version: TERMS_VERSION, terms_accepted_at: now.toISOString() })
+    expect(JSON.stringify(ev.data.events)).toMatch(/Aceptó los términos/)
+
+    // la app nueva los acepta al activar
+    const b = await newAcademy({ name: 'Academia Norte', phone: '098 111 222' })
+    const fresh = await app('nueva').activate(b.code, true)
+    expect(fresh).toMatchObject({ termsPending: false, termsVersion: TERMS_VERSION })
+
+    // una versión vieja de los términos no se acepta
+    const res = await server(new Request('https://lic.test/v1/terms', { method: 'POST', body: JSON.stringify({ academyId: a.id, deviceId: old.deviceId, version: '2000-01-01' }) }))
+    expect(res.status).toBe(409)
+  })
+
+  it('publica los términos y la política de privacidad', async () => {
+    for (const [p, title] of [['/terminos', 'Términos y condiciones de uso'], ['/privacidad', 'Política de privacidad']]) {
+      const res = await server(new Request(`https://lic.test${p}`))
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toMatch(/text\/html/)
+      expect(await res.text()).toContain(title)
+    }
   })
 
   it('una prueba por academia: avisa si el celular, el RUT o el nombre ya existen', async () => {

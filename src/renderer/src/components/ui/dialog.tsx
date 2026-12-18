@@ -11,6 +11,8 @@ const DialogClose = DialogPrimitive.Close
 type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> & {
   /** Se puede mover arrastrando el título (por defecto sí). */
   movable?: boolean
+  /** La ✕ de arriba a la derecha (por defecto sí; no, cuando hay que elegir sí o sí un botón). */
+  showCloseButton?: boolean
 }
 
 function DialogContent(props: DialogContentProps) {
@@ -22,7 +24,7 @@ function DialogContent(props: DialogContentProps) {
   )
 }
 
-function DialogBody({ className, children, movable = true, ref, ...props }: DialogContentProps) {
+function DialogBody({ className, children, movable = true, showCloseButton = true, ref, ...props }: DialogContentProps) {
   const { contentRef, handleProps, moved, dragging } = useDialogDrag(movable)
   const setRef = useMergedRef(contentRef, ref)
   return (
@@ -41,10 +43,12 @@ function DialogBody({ className, children, movable = true, ref, ...props }: Dial
           <DragStrip />
           {children}
         </DragHandleProvider>
-        <DialogPrimitive.Close className="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden [&_svg]:size-4">
-          <XIcon />
-          <span className="sr-only">Cerrar</span>
-        </DialogPrimitive.Close>
+        {showCloseButton && (
+          <DialogPrimitive.Close className="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden [&_svg]:size-4">
+            <XIcon />
+            <span className="sr-only">Cerrar</span>
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </>
   )

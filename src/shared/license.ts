@@ -13,6 +13,8 @@
 // así que se bloquea a tiempo aunque no se conecte; y si pasa OFFLINE días sin conectarse, o si
 // la fecha de la computadora se atrasó, también se bloquea hasta verificar.
 
+import { TERMS_VERSION } from './legal'
+
 export type LicenseBilling = 'mercadopago' | 'manual' | 'free'
 
 /** Estado del abono según el servidor. */
@@ -63,6 +65,9 @@ export interface LicensePayload {
   billing?: LicenseBilling
   /** El email de su cuenta de Mercado Pago, si ya lo dio (para no volver a pedirlo). */
   payerEmail?: string | null
+  /** Versión de los términos y la privacidad que aceptó la academia (TERMS_VERSION), y cuándo (ISO). */
+  termsVersion?: string | null
+  termsAcceptedAt?: string | null
   /** La computadora a la que se le dio esta licencia. */
   deviceId: string
   /** Cuándo la firmó el servidor (ISO). */
@@ -103,6 +108,11 @@ export interface LicenseView {
   billing: LicenseBilling | null
   /** Email de su cuenta de Mercado Pago, si ya lo dio. */
   payerEmail: string | null
+  /** Qué versión de los términos aceptó y cuándo (ISO). */
+  termsVersion: string | null
+  termsAcceptedAt: string | null
+  /** Hay que aceptar los términos vigentes (los primeros o una versión nueva) para seguir usándola. */
+  termsPending: boolean
 }
 
 /** El escalón en el que está la racha y el siguiente (null si ya llegó al tope). */
@@ -205,13 +215,16 @@ export function computeLicenseView(i: LicenseViewInput): LicenseView {
     offlineDaysLeft: null,
     streak: null,
     billing: null,
-    payerEmail: null
+    payerEmail: null,
+    termsVersion: null,
+    termsAcceptedAt: null,
+    termsPending: false
   }
   if (!i.enabled) return base
 
   const now = i.now.getTime()
   const p = i.payload
-  const info = p ? { ...base, academyName: p.academyName, plan: p.plan, paidUntil: p.paidUntil, graceUntil: p.graceUntil, streak: p.streak ?? null, billing: p.billing ?? null, payerEmail: p.payerEmail ?? null } : base
+  const info = p ? { ...base, academyName: p.academyName, plan: p.plan, paidUntil: p.paidUntil, graceUntil: p.graceUntil, streak: p.streak ?? null, billing: p.billing ?? null, payerEmail: p.payerEmail ?? null, termsVersion: p.termsVersion ?? null, termsAcceptedAt: p.termsAcceptedAt ?? null, termsPending: p.termsVersion !== TERMS_VERSION } : base
 
   // el reloj de la computadora no puede ir para atrás de lo que ya se vio (ni de cuando se firmó la licencia)
   const seen = Math.max(i.lastSeen ? Date.parse(i.lastSeen) : 0, p ? Date.parse(p.issuedAt) : 0)

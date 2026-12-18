@@ -3,6 +3,7 @@
 import { studentSheetFileName, studentSheetHtml } from '@shared/student-sheet'
 import { accountingSheetFileName, accountingSheetHtml, type AccountingSheet } from '@shared/accounting-sheet'
 import { accountingWorkbook, accountingXlsxFileName } from '@shared/accounting-xlsx'
+import { consentSheetHtml, CONSENT_FILE_NAME } from '@shared/legal'
 import { buildXlsx } from './xlsx'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -431,8 +432,9 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
     async licenseStatus() {
       return license.view()
     },
-    async licenseActivate(code) {
-      const view = await license.activate(code)
+    async licenseActivate(code, acceptTerms) {
+      if (acceptTerms !== true) throw new Error('Para activar la app hay que aceptar los términos y condiciones y la política de privacidad.')
+      const view = await license.activate(code, true)
       // el nombre de la academia sale de la licencia
       const name = license.payload()?.academyName
       if (name && repo.settingsGet().academyName !== name) repo.settingsSet({ academyName: name })
@@ -443,6 +445,16 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
     },
     async licenseRelease() {
       return license.release()
+    },
+    async licenseAcceptTerms() {
+      return license.acceptTerms()
+    },
+    async legalConsentPdf(logo) {
+      const html = consentSheetHtml({ academyName: repo.settingsGet().academyName, logo: logo && /^data:image\/(png|jpeg);base64,/.test(logo) ? logo : null })
+      const file = await askSavePath('Guardar el consentimiento en PDF', CONSENT_FILE_NAME, { name: 'PDF', extensions: ['pdf'] })
+      if (!file) return null
+      fs.writeFileSync(file, await htmlToPdf(html))
+      return file
     },
     async licensePay(email?: string) {
       await shell.openExternal(await license.payLink(typeof email === 'string' ? email : undefined))

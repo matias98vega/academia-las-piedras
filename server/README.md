@@ -101,6 +101,25 @@ Hace falta una cuenta gratuita de Cloudflare. Desde esta carpeta (`server/`):
 8. **En la app:** completar `src/main/license-config.ts` con la dirección y la clave pública, y
    publicar una versión.
 
+## Términos y condiciones y privacidad
+
+Los textos están en `src/shared/legal.ts` (los usan la app y el servidor). El servidor los publica en
+`/terminos` y `/privacidad`, y guarda qué versión aceptó cada academia y cuándo (`terms_version`,
+`terms_accepted_at` y un evento `terms` en el historial): es la constancia de la aceptación.
+
+- Al activar, la app manda la versión aceptada (`termsVersion` en `/v1/activate`).
+- Una instalación que ya estaba activada (o una versión nueva de los términos) los acepta con `POST /v1/terms`.
+- Si se cambia algo de fondo, subir `TERMS_VERSION`: todas las academias tienen que aceptarlos de nuevo.
+
+**Orden para publicar:** primero agregar las columnas y desplegar el servidor, después publicar la app.
+Si la app nueva habla con un servidor viejo, pide aceptar los términos y no puede registrarlo.
+
+```bash
+npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN terms_version TEXT"
+npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN terms_accepted_at TEXT"
+npx wrangler deploy
+```
+
 ## Panel (por ahora, con curl)
 
 Todas las llamadas llevan `-H "Authorization: Bearer $ADMIN_TOKEN"`.
