@@ -1,6 +1,8 @@
 // Implementación de la API que usa la interfaz (ver src/shared/api.ts).
 
 import { studentSheetFileName, studentSheetHtml } from '@shared/student-sheet'
+import { applyWindowIcon, desktopSupported, removeDesktopIcons, saveDesktopIcon, syncShortcuts } from './desktop'
+import { cleanAppName } from '@shared/desktop'
 import { accountingSheetFileName, accountingSheetHtml, type AccountingSheet } from '@shared/accounting-sheet'
 import { accountingWorkbook, accountingXlsxFileName } from '@shared/accounting-xlsx'
 import { consentSheetHtml, CONSENT_FILE_NAME } from '@shared/legal'
@@ -429,6 +431,26 @@ export function createApi({ store, repo, wasmPath, backupDir, license }: ApiDeps
       installUpdate()
     },
 
+    async desktopApply(input) {
+      const dataDir = path.dirname(store.file)
+      const icon = input?.icon === 'academy' ? 'academy' : 'app'
+      let iconFile: string | null = null
+      if (icon === 'academy') {
+        const pngs = (Array.isArray(input.pngs) ? input.pngs : []).map((u) => {
+          if (typeof u !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(u) || u.length > 2_000_000) throw new Error('El ícono no es válido.')
+          return Buffer.from(u.slice(u.indexOf(',') + 1), 'base64')
+        })
+        iconFile = saveDesktopIcon(dataDir, pngs)
+      }
+      const name = cleanAppName(String(input?.name ?? ''))
+      if (desktopSupported()) {
+        syncShortcuts({ name, icon: iconFile, createDesktop: true, strict: true })
+        applyWindowIcon(iconFile)
+      }
+      // con el ícono del programa, el .ico del logo ya no hace falta
+      if (icon === 'app') removeDesktopIcons(dataDir)
+      return { settings: repo.settingsSet({ desktopName: name, desktopIcon: icon }), applied: desktopSupported() }
+    },
     async pinCheck(pin) {
       return repo.pinCheck(pin)
     },

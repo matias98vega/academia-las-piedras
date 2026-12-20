@@ -603,6 +603,28 @@ const SECTIONS: HelpSection[] = [
     )
   },
   {
+    id: 'escritorio',
+    label: 'Nombre e ícono',
+    body: (
+      <Section title="Nombre e ícono del programa">
+        <p>
+          El acceso directo del escritorio y del menú Inicio se puede llamar como quieran (por ejemplo, “Gestión Academia del Sur”) y llevar el logo de la academia en lugar del
+          volante.
+        </p>
+        <Steps>
+          <li>
+            Andá a <b>Configuración → Nombre e ícono</b>.
+          </li>
+          <li>Escribí el nombre (vacío queda “Gestión de la Academia”) y elegí el ícono. A la derecha se ve cómo va a quedar.</li>
+          <li>
+            Tocá <b>Aplicar</b>. Si la app está anclada a la barra de tareas, ahí cambia el ícono. Windows puede tardar un rato en mostrar el ícono nuevo.
+          </li>
+        </Steps>
+        <p>Al actualizarse, la app vuelve a dejar el nombre y el ícono elegidos.</p>
+      </Section>
+    )
+  },
+  {
     id: 'seguridad',
     label: 'Seguridad (PIN)',
     body: (
