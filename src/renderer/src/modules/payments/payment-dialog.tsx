@@ -3,8 +3,9 @@ import { toast } from 'sonner'
 import { methodHasVoucher, type Course, type Payment, type StudentSummary } from '@shared/types'
 import { StudentPicker } from '@/components/agenda/student-picker'
 import { MethodPicker, methodPickerHasSelect, usePaymentMethods, type MethodChoice } from '@/components/method-select'
-import { parseNumber, todayIso } from '@shared/format'
+import { parseNumber, sanitizeNumberInput, todayIso } from '@shared/format'
 import { formatMoney } from '@shared/message'
+import { discountedAmount, formatPercent, validDiscountPercent } from '@shared/discount'
 import { api } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { useApp } from '@/hooks/app-context'
@@ -12,6 +13,7 @@ import { useSticky } from '@/hooks/use-sticky'
 import { Field } from '@/components/field'
 import { DatePicker } from '@/components/date-picker'
 import { NumberInput } from '@/components/inputs'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -35,6 +37,9 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
   const [note, setNote] = React.useState('')
   const [voucher, setVoucher] = React.useState('')
   const [invoice, setInvoice] = React.useState('')
+  // 'none', uno de la lista ('10') u 'other' (se escribe en customPercent)
+  const [discount, setDiscount] = React.useState('none')
+  const [customPercent, setCustomPercent] = React.useState('')
   const [categoryId, setCategoryId] = React.useState('')
   const [courses, setCourses] = React.useState<Course[]>([])
   const [mainCategory, setMainCategory] = React.useState<number | null>(null)
@@ -50,7 +55,11 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
     if (!target) return
     const p = target.payment
     setDate(p?.date ?? todayIso())
-    setAmount(p ? String(p.amount).replace('.', ',') : target.balance > 0 ? String(target.balance).replace('.', ',') : '')
+    setAmount(p ? String(p.baseAmount ?? p.amount).replace('.', ',') : target.balance > 0 ? String(target.balance).replace('.', ',') : '')
+    const pct = p?.discountPercent ?? null
+    const listed = pct !== null && settings.discountPercents.includes(pct)
+    setDiscount(pct === null ? 'none' : listed ? String(pct) : 'other')
+    setCustomPercent(pct !== null && !listed ? String(pct).replace('.', ',') : '')
     setMethod(p ? methods.choice(p.method, p.methodKind) : methods.initial())
     setNote(p?.note ?? '')
     setVoucher(p?.voucher ?? '')
@@ -98,7 +107,12 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
     if (student && student.charged - student.paid > 0) setAmount(String(student.charged - student.paid).replace('.', ','))
   }, [student])
 
-  const value = parseNumber(amount)
+  const base = parseNumber(amount)
+  const percent = discount === 'none' ? null : discount === 'other' ? parseNumber(customPercent) : Number(discount)
+  const percentOk = percent === null || validDiscountPercent(percent)
+  const withDiscount = percent !== null && percentOk
+  const value = withDiscount ? discountedAmount(base, percent) : base
+  const discountOptions = settings.discountPercents
 
   async function save() {
     if (!target) return
@@ -108,6 +122,8 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
         studentCi: ci,
         date,
         amount: value,
+        baseAmount: withDiscount ? base : null,
+        discountPercent: withDiscount ? percent : null,
         method: method.method,
         methodKind: method.kind || undefined,
         note,
@@ -141,12 +157,60 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
               <StudentPicker value={student} onChange={setStudent} autoFocus />
             </Field>
           )}
-          <Field label={`Monto (${settings.currency})`} htmlFor="pay-amount">
+          <Field label={`Monto base (${settings.currency})`} htmlFor="pay-amount">
             <NumberInput id="pay-amount" decimals autoFocus={!pickStudent} value={amount} onValueChange={(v) => setAmount(v.slice(0, 10))} />
           </Field>
           <Field label="Fecha">
             <DatePicker value={date} onChange={setDate} />
           </Field>
+          <Field label="Descuento" className="col-span-2">
+            <ToggleGroup type="single" variant="outline" className="flex w-full" value={discount} onValueChange={(v) => v && setDiscount(v)}>
+              <ToggleGroupItem value="none" className={cn('flex-1', TOGGLE_ON_PRIMARY)}>
+                Sin descuento
+              </ToggleGroupItem>
+              {discountOptions.map((d) => (
+                <ToggleGroupItem key={d} value={String(d)} className={cn('flex-1', TOGGLE_ON_PRIMARY)}>
+                  {formatPercent(d)}
+                </ToggleGroupItem>
+              ))}
+              <ToggleGroupItem value="other" className={cn('flex-1', TOGGLE_ON_PRIMARY)}>
+                Otro
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </Field>
+          {discount !== 'none' && (
+            <div className="col-span-2 flex min-h-14 animate-fade items-center justify-between gap-3 rounded-md bg-muted/60 px-4 py-2 text-sm">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                {discount === 'other' && (
+                  <InputGroup className="w-24 bg-background text-foreground">
+                    <InputGroupInput
+                      aria-label="Porcentaje de descuento"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      autoFocus
+                      placeholder="Ej.: 20"
+                      value={customPercent}
+                      onChange={(e) => setCustomPercent(sanitizeNumberInput(e.target.value, true).slice(0, 5))}
+                      aria-invalid={customPercent !== '' && !percentOk}
+                    />
+                    <InputGroupAddon align="inline-end">%</InputGroupAddon>
+                  </InputGroup>
+                )}
+                {withDiscount && base > 0 ? (
+                  <span>
+                    {discount === 'other' ? '' : `${formatPercent(percent)} de ${formatMoney(base, settings.currency)}: `}descuento de {formatMoney(base - value, settings.currency)}
+                  </span>
+                ) : (
+                  <span>{!(base > 0) ? 'Escribí el monto base.' : discount === 'other' ? 'Mayor a 0 y menor a 100.' : ''}</span>
+                )}
+              </div>
+              {withDiscount && base > 0 && (
+                <span className="shrink-0">
+                  Queda en <span className="text-lg font-semibold">{formatMoney(value, settings.currency)}</span>
+                </span>
+              )}
+            </div>
+          )}
           {options.length > 1 && (
             <Field label="Curso" className="col-span-2">
               <ToggleGroup type="single" variant="outline" className="flex w-full" value={categoryId} onValueChange={(v) => v && setCategoryId(v)}>
@@ -175,7 +239,7 @@ export function PaymentDialog({ target, onOpenChange, onSaved }: { target: Payme
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={save} disabled={!(value > 0) || !date || !ci || !method.method}>
+          <Button onClick={save} disabled={!(value > 0) || !percentOk || !date || !ci || !method.method}>
             Guardar
           </Button>
         </DialogFooter>

@@ -168,6 +168,8 @@ export interface Settings {
   desktopName: string
   /** Ícono del acceso directo y de la barra de tareas: el del programa o el logo de la academia. */
   desktopIcon: 'app' | 'academy'
+  /** Descuentos que se ofrecen al registrar un pago (porcentajes). Ver src/shared/discount.ts. */
+  discountPercents: number[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -213,7 +215,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pinAreas: { todo: false, students: false, agenda: false, permits: false, payments: true, accounting: true, sends: false, stats: true, settings: true },
   pinRelockMinutes: 5,
   desktopName: '',
-  desktopIcon: 'app'
+  desktopIcon: 'app',
+  discountPercents: [10, 15]
 }
 
 /** El orden guardado, sin repetidos ni secciones que ya no existen, y con las nuevas al final. */
@@ -383,6 +386,9 @@ export interface Payment {
   voucher: string
   /** Nº de la factura, si se hizo. */
   invoice: string
+  /** Con descuento: el monto antes del descuento y el porcentaje (`amount` es lo cobrado). Sin descuento, null. */
+  baseAmount: number | null
+  discountPercent: number | null
 }
 
 export interface PaymentInput {
@@ -397,6 +403,9 @@ export interface PaymentInput {
   categoryId?: number | null
   voucher?: string
   invoice?: string
+  /** Con descuento: el monto base y el porcentaje; `amount` se recalcula con ellos. */
+  baseAmount?: number | null
+  discountPercent?: number | null
 }
 
 export interface Permit {

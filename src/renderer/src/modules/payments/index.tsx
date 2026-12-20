@@ -10,6 +10,7 @@ import type { AppModule } from '../types'
 import { PaymentsPage } from './page'
 import { PaymentsSection } from './student-section'
 import { PackagesEditor } from './packages-editor'
+import { DiscountsCard } from './discounts-card'
 import { PaymentMethodsCard } from '@/components/method-select'
 
 function PaymentSettings() {
@@ -30,6 +31,7 @@ function PaymentSettings() {
           <PackagesEditor />
         </CardContent>
       </Card>
+      <DiscountsCard />
       <PaymentMethodsCard />
       <Card>
         <CardHeader>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatCi, isValidUyCi, normalizePhone, scoreOptions, formatScore, sanitizeCiInput, sanitizePhoneInput, sanitizeNumberInput, validatePhone, formatPhone } from '../src/shared/format'
 import { renderTemplate } from '../src/shared/message'
+import { discountedAmount, formatPercent, paymentCredit } from '../src/shared/discount'
 import { appDisplayName, buildIco, cleanAppName, DEFAULT_APP_NAME } from '../src/shared/desktop'
 
 describe('format', () => {
@@ -67,5 +68,16 @@ describe('nombre e ícono del escritorio', () => {
     expect(dv.getUint32(22 + 12, true)).toBe(6 + 32 + 40)
     expect(ico.length).toBe(6 + 32 + 80)
     expect(() => buildIco([new Uint8Array(30)])).toThrow('PNG')
+  })
+})
+
+describe('descuentos', () => {
+  it('calcula lo que queda y formatea el porcentaje', () => {
+    expect(discountedAmount(1200, 10)).toBe(1080)
+    expect(discountedAmount(1200, 15)).toBe(1020)
+    expect(discountedAmount(999, 33.33)).toBe(666.03)
+    expect(formatPercent(12.5)).toBe('12,5 %')
+    expect(paymentCredit({ amount: 1080, baseAmount: 1200 })).toBe(1200)
+    expect(paymentCredit({ amount: 500, baseAmount: null })).toBe(500)
   })
 })

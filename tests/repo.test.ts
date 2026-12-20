@@ -564,6 +564,33 @@ describe('pagos y permisos', () => {
     expect(() => repo.paymentSave({ studentCi: '45123370', date: '2026-11-25', amount: 0, method: '', note: '' })).toThrow(/mayor a 0/)
   })
 
+  it('pagos con descuento: cobra lo que queda y el descuento salda la deuda', () => {
+    repo.studentSave({ ci: '4.512.337-0', firstName: 'Lucía', lastName: 'Fernández', categoryId: 1, phone: '', email: '', notes: '', active: true, initialClasses: 10, initialPrice: 1200 })
+    // el monto que llega se ignora: sale del monto base y el porcentaje
+    repo.paymentSave({ studentCi: '45123370', date: '2026-12-01', amount: 1, baseAmount: 1200, discountPercent: 10, method: 'Efectivo', note: '' })
+    let [p] = repo.paymentsList('45123370')
+    expect([p.amount, p.baseAmount, p.discountPercent]).toEqual([1080, 1200, 10])
+    expect(repo.studentsList({})[0].paid).toBe(1200)
+    expect(repo.debts()).toHaveLength(0)
+    expect(repo.accountingReport('2026-12-01', '2026-12-31').payments.map((x) => x.amount)).toEqual([1080])
+    // editarlo sin descuento lo deja como un pago común
+    repo.paymentSave({ id: p.id, studentCi: '45123370', date: '2026-12-01', amount: 1000, discountPercent: null, method: 'Efectivo', note: '' })
+    ;[p] = repo.paymentsList('45123370')
+    expect([p.amount, p.baseAmount, p.discountPercent]).toEqual([1000, null, null])
+    expect(repo.debts()[0].balance).toBe(200)
+    // porcentaje personalizado con decimales
+    repo.paymentSave({ id: p.id, studentCi: '45123370', date: '2026-12-01', amount: 0, baseAmount: 1234, discountPercent: 12.5, method: 'Efectivo', note: '' })
+    expect(repo.paymentsList('45123370')[0].amount).toBe(1079.75)
+    expect(() => repo.paymentSave({ studentCi: '45123370', date: '2026-12-01', amount: 0, baseAmount: 1000, discountPercent: 100, method: 'Efectivo', note: '' })).toThrow(/menor a 100/)
+    expect(() => repo.paymentSave({ studentCi: '45123370', date: '2026-12-01', amount: 0, discountPercent: 10, method: 'Efectivo', note: '' })).toThrow(/monto base/)
+  })
+
+  it('la lista de descuentos de la configuración', () => {
+    expect(repo.settingsGet().discountPercents).toEqual([10, 15])
+    expect(repo.settingsSet({ discountPercents: [20, 5, 10, 10, 0, 100, 12.345] }).discountPercents).toEqual([5, 10, 12.35, 20])
+    expect(repo.settingsSet({ discountPercents: [] }).discountPercents).toEqual([])
+  })
+
   it('calcula el vencimiento del permiso y avisa', () => {
     repo.studentSave({ ci: '4.512.337-0', firstName: 'Lucía', lastName: 'Fernández', categoryId: 1, phone: '', email: '', notes: '', active: true, initialClasses: 10, certDate: '2026-06-10' })
     const p = repo.permitsList('45123370')[0]

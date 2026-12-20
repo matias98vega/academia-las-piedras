@@ -2,6 +2,7 @@
 
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { cleanAppName } from '@shared/desktop'
+import { cleanDiscountPercents, discountedAmount, paymentCredit, roundPercent, validDiscountPercent } from '@shared/discount'
 import { METHOD_KINDS, parseMethodKinds, type ExamMode, type InstructorAbsence, type PinCheckResult, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
@@ -145,7 +146,7 @@ export class Repo {
   settingsSet(patch: Partial<Settings>): Settings {
     this.s.transaction(() => {
       for (const [key, raw] of Object.entries(patch)) {
-        const value = key === 'desktopName' ? cleanAppName(String(raw ?? '')) : raw
+        const value = key === 'desktopName' ? cleanAppName(String(raw ?? '')) : key === 'discountPercents' ? cleanDiscountPercents(raw) : raw
         if (!(key in DEFAULT_SETTINGS) || value === undefined || key === 'pinEnabled') continue
         if (key === 'desktopIcon' && value !== 'app' && value !== 'academy') continue
         if (key === 'pinRelockMinutes' && !(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 240)) continue
@@ -365,7 +366,7 @@ export class Repo {
         (SELECT COUNT(*) FROM lessons l WHERE l.student_ci = s.ci AND NOT EXISTS (SELECT 1 FROM sends x WHERE x.lesson_id = l.id)) AS pending,
         (SELECT MAX(x.sent_at) FROM sends x JOIN lessons l ON l.id = x.lesson_id WHERE l.student_ci = s.ci) AS last_send,
         (SELECT COALESCE(SUM(price), 0) FROM class_packages p WHERE p.student_ci = s.ci) AS charged,
-        (SELECT COALESCE(SUM(amount), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid,
+        (SELECT COALESCE(SUM(COALESCE(base_amount, amount)), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid,
         (SELECT COUNT(*) FROM appointments a WHERE a.student_ci = s.ci AND a.status = 'no_show') AS no_shows
       FROM students s LEFT JOIN categories c ON c.id = s.category_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -1398,7 +1399,9 @@ export class Repo {
         categoryId: r.category_id === null || r.category_id === undefined ? null : Number(r.category_id),
         categoryName: (r.category_name as string) ?? null,
         voucher: String(r.voucher ?? ''),
-        invoice: String(r.invoice ?? '')
+        invoice: String(r.invoice ?? ''),
+        baseAmount: r.base_amount === null || r.base_amount === undefined ? null : Number(r.base_amount),
+        discountPercent: r.discount_percent === null || r.discount_percent === undefined ? null : Number(r.discount_percent)
       }))
   }
 
@@ -1424,6 +1427,16 @@ export class Repo {
   }
 
   paymentSave(p: PaymentInput): void {
+    // con descuento, lo cobrado sale del monto base y el porcentaje
+    let base: number | null = null
+    let percent: number | null = null
+    if (p.discountPercent !== undefined && p.discountPercent !== null) {
+      if (!validDiscountPercent(p.discountPercent)) throw new Error('El descuento tiene que ser mayor a 0 % y menor a 100 %.')
+      if (!(typeof p.baseAmount === 'number' && p.baseAmount > 0)) throw new Error('Falta el monto base.')
+      base = p.baseAmount
+      percent = roundPercent(p.discountPercent)
+      p = { ...p, amount: discountedAmount(base, percent) }
+    }
     if (!(p.amount > 0)) throw new Error('El monto tiene que ser mayor a 0.')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) throw new Error('Falta la fecha.')
     const ci = normalizeCi(p.studentCi)
@@ -1437,9 +1450,11 @@ export class Repo {
         const category = p.categoryId === undefined ? (before?.c ?? null) : p.categoryId
         // sin tipo y con el mismo medio, se conserva el que tenía
         const kind = p.methodKind === undefined && before?.m === p.method ? parseMethodKinds(before.k)[0] : this.methodKindFor(p.method, p.methodKind)
-        this.s.run('UPDATE payments SET date = ?, amount = ?, method = ?, method_kind = ?, note = ?, category_id = ?, voucher = ?, invoice = ? WHERE id = ?', [
+        this.s.run('UPDATE payments SET date = ?, amount = ?, base_amount = ?, discount_percent = ?, method = ?, method_kind = ?, note = ?, category_id = ?, voucher = ?, invoice = ? WHERE id = ?', [
           p.date,
           p.amount,
+          base,
+          percent,
           p.method,
           kind,
           p.note.trim(),
@@ -1450,10 +1465,12 @@ export class Repo {
         ])
       } else {
         const category = p.categoryId ?? this.defaultPaymentCategory(ci)
-        this.s.run('INSERT INTO payments (student_ci, date, amount, method, method_kind, note, created_at, category_id, voucher, invoice) VALUES (?,?,?,?,?,?,?,?,?,?)', [
+        this.s.run('INSERT INTO payments (student_ci, date, amount, base_amount, discount_percent, method, method_kind, note, created_at, category_id, voucher, invoice) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
           ci,
           p.date,
           p.amount,
+          base,
+          percent,
           p.method,
           this.methodKindFor(p.method, p.methodKind),
           p.note.trim(),
@@ -1654,7 +1671,7 @@ export class Repo {
       .all<Row>(
         `SELECT s.ci, s.first_name, s.last_name, s.phone,
            (SELECT COALESCE(SUM(price), 0) FROM class_packages p WHERE p.student_ci = s.ci) AS charged,
-           (SELECT COALESCE(SUM(amount), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid,
+           (SELECT COALESCE(SUM(COALESCE(base_amount, amount)), 0) FROM payments y WHERE y.student_ci = s.ci) AS paid,
            (SELECT MAX(date) FROM payments y WHERE y.student_ci = s.ci) AS last_payment,
            (SELECT MAX(sent_at) FROM student_messages m WHERE m.student_ci = s.ci AND m.kind = 'payment') AS last_notice
          FROM students s`
@@ -1812,7 +1829,7 @@ export class Repo {
     let ctx: Record<string, string>
     if (kind === 'payment') {
       const charged = d.packages.reduce((a, p) => a + (p.price ?? 0), 0)
-      const paid = this.paymentsList(ci).reduce((a, p) => a + p.amount, 0)
+      const paid = this.paymentsList(ci).reduce((a, p) => a + paymentCredit(p), 0)
       ctx = { ...base, saldo: formatMoney(charged - paid, settings.currency), total: formatMoney(charged, settings.currency), pagado: formatMoney(paid, settings.currency) }
     } else if (kind === 'exam_passed') {
       // ref = id del turno de la prueba

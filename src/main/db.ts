@@ -435,6 +435,12 @@ export const MIGRATIONS: ((db: Database) => void)[] = [
         db.run(`UPDATE ${table} SET method_kind = ? WHERE lower(method) = lower(?)`, [String(kinds).split(',')[0], String(name)])
       }
     }
+  },
+  // 16: descuentos en los pagos (monto antes del descuento y porcentaje; sin descuento quedan vacíos)
+  (db) => {
+    const columns = (db.exec('PRAGMA table_info(payments)')[0]?.values ?? []).map((r) => String(r[1]))
+    if (!columns.includes('base_amount')) db.run('ALTER TABLE payments ADD COLUMN base_amount REAL')
+    if (!columns.includes('discount_percent')) db.run('ALTER TABLE payments ADD COLUMN discount_percent REAL')
   }
 ]
 

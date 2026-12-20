@@ -2,6 +2,7 @@ import * as React from 'react'
 import { METHOD_KIND_LABELS } from '@shared/types'
 import { BellIcon, PencilIcon, PlusIcon, Trash2Icon, WalletIcon } from 'lucide-react'
 import { formatDate } from '@shared/format'
+import { paymentCredit, formatPercent } from '@shared/discount'
 import { formatMoney } from '@shared/message'
 import { api } from '@/lib/api'
 import { notifyDeleted } from '@/lib/undo'
@@ -29,7 +30,9 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
   const multiCourse = detail.courses.filter((c) => c.categoryId).length > 1
 
   const charged = detail.packages.reduce((a, p) => a + (p.price ?? 0), 0)
-  const paid = payments.reduce((a, p) => a + p.amount, 0)
+  // el descuento también salda la deuda
+  const paid = payments.reduce((a, p) => a + paymentCredit(p), 0)
+  const discounts = payments.reduce((a, p) => a + paymentCredit(p) - p.amount, 0)
   const balance = charged - paid
   const money = (n: number) => formatMoney(n, settings.currency)
   const unpriced = detail.packages.filter((p) => p.price === null).length
@@ -60,6 +63,7 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
           <div className="rounded-md bg-muted/60 px-4 py-3">
             <div className="text-xs text-muted-foreground">Pagado</div>
             <div className="text-lg font-semibold">{money(paid)}</div>
+            {discounts > 0 && <div className="text-xs text-muted-foreground">con {money(discounts)} de descuento</div>}
           </div>
           <div className={cn('rounded-md px-4 py-3', balance > 0 ? 'bg-warning/10' : 'bg-success/10')}>
             <div className="text-xs text-muted-foreground">{balance > 0 ? 'Debe' : balance < 0 ? 'A favor' : 'Saldo'}</div>
@@ -82,7 +86,7 @@ export function PaymentsSection({ detail, reload: reloadDetail }: StudentSection
               </span>
               {multiCourse && <span className="w-12 text-muted-foreground">{p.categoryName ?? '—'}</span>}
               <span className="flex-1 truncate text-muted-foreground">
-                {[p.voucher && `Comprobante ${p.voucher}`, p.invoice && `Factura ${p.invoice}`, p.note].filter(Boolean).join(' · ')}
+                {[p.discountPercent !== null && p.baseAmount !== null && `${formatPercent(p.discountPercent)} de descuento sobre ${money(p.baseAmount)}`, p.voucher && `Comprobante ${p.voucher}`, p.invoice && `Factura ${p.invoice}`, p.note].filter(Boolean).join(' · ')}
               </span>
               <Hint label="Editar pago">
                 <Button variant="ghost" size="icon" className="size-7" aria-label="Editar pago" onClick={() => setTarget({ ci, name, balance, payment: p })}>

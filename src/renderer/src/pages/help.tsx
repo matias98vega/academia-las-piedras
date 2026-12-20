@@ -436,6 +436,11 @@ const SECTIONS: HelpSection[] = [
             qué curso va. Con tarjeta se anota el Nº de comprobante del POS; el Nº de factura es opcional.
           </li>
           <li>
+            <b>Descuentos</b>: al registrar un pago se escribe el <b>monto base</b> y se elige el descuento (de fábrica 10 % y 15 %, u “Otro” para escribir
+            cualquier porcentaje). Abajo se ve en cuánto queda, que es lo que se cobra y lo que suma la contabilidad. El descuento también salda la deuda: si debía
+            $ 1.200 y paga $ 1.080 con el 10 %, queda al día. La lista de descuentos se cambia en <b>Configuración → Pagos y paquetes → Descuentos</b>.
+          </li>
+          <li>
             La pantalla <b>Pagos</b> muestra quiénes deben y cuánto, con <b>Recordar</b> para mandarle el recordatorio por WhatsApp.
           </li>
         </Points>
