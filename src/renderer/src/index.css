@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* las clases salen de acá (la demo web compila desde otra carpeta y si no, no las encuentra) */
+@source ".";
 @import "@fontsource-variable/inter";
 @import "tw-animate-css";
 

@@ -11,12 +11,14 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.demo.json",
     "test": "vitest run",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish never",
     "publicar:parche": "node scripts/publicar.mjs patch",
-    "publicar:menor": "node scripts/publicar.mjs minor"
+    "publicar:menor": "node scripts/publicar.mjs minor",
+    "build:demo": "vite build --config demo/vite.config.mts",
+    "demo:portfolio": "node scripts/demo-portfolio.mjs"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.4.6",

@@ -1,0 +1,28 @@
+# Demo web
+
+La app entera corriendo en el navegador, para que cualquiera la pruebe desde la web del portfolio
+(`/demo/academia/index.html`, botón "Probala en el navegador" en la página del proyecto).
+
+- **Misma interfaz y misma lógica**: el renderer de siempre y el `Repo` de `src/main`, sobre sql.js en el navegador.
+  `runtime.ts` arma el `window.bridge` que en la app pone el preload: atiende cada método de la API llamando al `Repo`
+  (con el mismo "Deshacer" de `UNDOABLE_METHODS`) y resuelve aparte lo que en la app hace Electron.
+- **Datos**: arranca con los datos de prueba (`loadDemoData`) y la academia "Academia Demo". Lo que se carga queda en el
+  navegador de cada visitante (IndexedDB) y vuelve a empezar después de 3 días o con "Reiniciar" (arriba a la derecha).
+  No hay servidor ni datos compartidos.
+- **Sin licencia**: la demo no usa el servidor de licencias ni ningún código de activación (cualquier código que esté en la
+  página lo podría leer cualquiera y usarlo en la app instalada). Configuración → Licencia muestra "Academia Demo", sin cargo.
+- **Lo que cambia respecto de la app**: WhatsApp no se abre (un aviso muestra el mensaje y se marca como enviado); los PDF
+  abren el diálogo de imprimir del navegador; el Excel y el respaldo se descargan; restaurar un respaldo pide el archivo.
+  Respaldos automáticos, carpetas, actualizaciones, pagar el abono y liberar la licencia avisan que no están en la demo.
+- **Shims** (`shims/`): `node:fs`, `node:path` y `node:crypto` (el PIN usa un hash simple: en la demo no protege nada real)
+  y un `Buffer` mínimo que solo ven `src/main/repo.ts` y `src/main/db.ts` (un `Buffer` global rompe recharts).
+
+## Publicarla
+
+```
+npm run demo:portfolio                         # arma out-demo/ y lo copia a ../portfolio/public/demo/academia
+PORTFOLIO_DIR=C:\ruta\al\portfolio npm run demo:portfolio
+```
+
+Después, commit y push en el portfolio (Vercel la publica). Conviene hacerlo con cada versión nueva de la app.
+Solo armarla: `npm run build:demo` (sale en `out-demo/`). Se revisa con `npm run typecheck` (`tsconfig.demo.json`).
