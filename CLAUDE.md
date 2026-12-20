@@ -112,7 +112,7 @@ No se usan tags pusheados a mano (el proxy de las sesiones en la nube los bloque
 
 En modo desarrollo la versión se muestra como "vX.Y.Z · desarrollo" (abajo del menú) para no confundirla con la instalada.
 
-`npm audit` avisa de 6 vulnerabilidades moderadas en `minimatch`, pero están todas dentro de `electron-builder` (solo arma el instalador en GitHub). `npm audit --omit=dev` (lo que va dentro de la app) da 0. El arreglo automático baja `electron-builder` a la v24 y rompe más de lo que arregla: no aplicarlo.
+`npm audit` avisa de vulnerabilidades (en diciembre 2026: moderadas y una alta en `tar`), pero están todas dentro de `electron-builder` (solo arma el instalador en GitHub). `npm audit --omit=dev` (lo que va dentro de la app) da 0. `npm audit fix` sin `--force` se puede aplicar (no cambia versiones mayores); el `--force` baja `electron-builder` a la v24 y rompe más de lo que arregla: no aplicarlo.
 
 ## Historial de versiones relevantes
 
