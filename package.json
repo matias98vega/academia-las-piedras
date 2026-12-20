@@ -1,7 +1,7 @@
 {
   "name": "gestion-academia",
   "productName": "Gestión de la Academia",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "Gestión de la Academia: app para academias de manejo (alumnos, clases, agenda, pagos y WhatsApp)",
   "main": "./out/main/index.js",
   "author": "Academia de manejo",
