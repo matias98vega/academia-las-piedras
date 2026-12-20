@@ -1,0 +1,81 @@
+# Actualiza la demo web de la app en la web del portfolio (matias98vega/portfolio,
+# public/demo/academia) cada vez que termina bien "Publicar versión". Vercel la publica sola.
+# Si la demo no cambió, no hace commit (el build da los mismos archivos).
+# Necesita el secreto PORTFOLIO_TOKEN: un token fine-grained que solo accede al repositorio
+# portfolio con permiso "Contents: Read and write". Sin el secreto, se saltea sin error.
+# También se puede lanzar a mano desde Actions → "Demo del portfolio" → Run workflow.
+name: Demo del portfolio
+
+on:
+  workflow_run:
+    workflows: ['Publicar versión']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-portfolio
+  cancel-in-progress: false
+
+jobs:
+  demo:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      PORTFOLIO_TOKEN: ${{ secrets.PORTFOLIO_TOKEN }}
+    steps:
+      - name: ¿Está el token del portfolio?
+        id: token
+        run: |
+          if [ -z "$PORTFOLIO_TOKEN" ]; then
+            echo "::notice::Falta el secreto PORTFOLIO_TOKEN; la demo del portfolio no se actualiza."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.token.outputs.ok == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v5
+        if: steps.token.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Armar la demo
+        if: steps.token.outputs.ok == 'true'
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm ci
+          npm run build:demo
+
+      - uses: actions/checkout@v5
+        if: steps.token.outputs.ok == 'true'
+        with:
+          repository: matias98vega/portfolio
+          token: ${{ secrets.PORTFOLIO_TOKEN }}
+          path: portfolio
+
+      - name: Copiar y subir al portfolio
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          rm -rf portfolio/public/demo/academia
+          cp -r out-demo portfolio/public/demo/academia
+          cd portfolio
+          git add -A public/demo/academia
+          if git diff --cached --quiet; then
+            echo "La demo no cambió; no hay nada que subir."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Demo de la academia: versión $VERSION"
+          git push
+          echo "::notice::Demo del portfolio actualizada a la versión $VERSION."

@@ -24,5 +24,7 @@ npm run demo:portfolio                         # arma out-demo/ y lo copia a ../
 PORTFOLIO_DIR=C:\ruta\al\portfolio npm run demo:portfolio
 ```
 
-Después, commit y push en el portfolio (Vercel la publica). Conviene hacerlo con cada versión nueva de la app.
+Después, commit y push en el portfolio (Vercel la publica).
+
+**Automático**: el workflow "Demo del portfolio" (`.github/workflows/demo-portfolio.yml`) lo hace solo cada vez que termina bien "Publicar versión" (o a mano desde Actions). Necesita el secreto `PORTFOLIO_TOKEN` en este repositorio: un token fine-grained que solo accede a `matias98vega/portfolio`, con "Contents: Read and write". Sin el secreto se saltea sin error; si la demo no cambió, no hace commit.
 Solo armarla: `npm run build:demo` (sale en `out-demo/`). Se revisa con `npm run typecheck` (`tsconfig.demo.json`).
