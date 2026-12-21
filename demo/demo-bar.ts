@@ -2,7 +2,18 @@
 // con "Reiniciar" y "Volver", y un aviso en pantallas chicas.
 import { resetDemo } from './runtime'
 
-const BACK = new URLSearchParams(location.search).get('volver') ?? (document.referrer && new URL(document.referrer).origin === location.origin ? document.referrer : '/')
+/** A dónde vuelve "Salir": ?volver=…, o la página del mismo sitio de la que se vino (nunca la demo misma), o el inicio. */
+function backUrl(): string {
+  const param = new URLSearchParams(location.search).get('volver')
+  if (param && param.startsWith('/') && !param.startsWith('//')) return param
+  try {
+    const ref = document.referrer ? new URL(document.referrer) : null
+    if (ref && ref.origin === location.origin && !ref.pathname.startsWith('/demo/')) return ref.href
+  } catch {
+    /* referrer raro: al inicio */
+  }
+  return '/'
+}
 
 function bar(): void {
   const el = document.createElement('div')
@@ -10,10 +21,10 @@ function bar(): void {
   el.innerHTML = `
     <span class="demo-tag">Demo</span>
     <button type="button" data-act="reset" title="Vuelve a los datos de prueba del principio">Reiniciar</button>
-    <a href="${BACK.replace(/"/g, '&quot;')}" title="Volver al sitio">Salir</a>`
+    <button type="button" data-act="exit" title="Volver al sitio">Salir</button>`
   const style = document.createElement('style')
   style.textContent = `
-    #demo-bar{position:fixed;top:6px;right:10px;z-index:60;display:flex;align-items:center;gap:4px;font:500 12px/1 'Inter Variable',system-ui,sans-serif;
+    #demo-bar{position:fixed;top:6px;right:10px;z-index:2147482000;display:flex;align-items:center;gap:4px;font:500 12px/1 'Inter Variable',system-ui,sans-serif;
       padding:3px;border-radius:999px;background:var(--sidebar,#171717);border:1px solid var(--border,#2a2a2a);color:var(--muted-foreground,#a3a3a3)}
     #demo-bar .demo-tag{padding:4px 8px;border-radius:999px;background:var(--brand-orange,#dc712d);color:#fff;font-weight:600;letter-spacing:.02em}
     #demo-bar button,#demo-bar a{all:unset;cursor:pointer;padding:4px 8px;border-radius:999px;color:var(--foreground,#fafafa)}
@@ -24,6 +35,7 @@ function bar(): void {
     #demo-small button{all:unset;cursor:pointer;margin-top:18px;padding:10px 18px;border-radius:8px;background:#fafafa;color:#0a0a0a;font-weight:600}`
   document.head.appendChild(style)
   document.body.appendChild(el)
+  el.querySelector('[data-act="exit"]')!.addEventListener('click', () => location.assign(backUrl()))
   el.querySelector('[data-act="reset"]')!.addEventListener('click', async () => {
     await resetDemo()
     location.reload()
