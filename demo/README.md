@@ -4,9 +4,15 @@ La app entera corriendo en el navegador, para que cualquiera la pruebe desde la 
 (`/demo/academia/index.html`, botón "Probala en el navegador" en la página del proyecto).
 
 - **Misma interfaz y misma lógica**: el renderer de siempre y el `Repo` de `src/main`, sobre sql.js en el navegador.
-  `runtime.ts` arma el `window.bridge` que en la app pone el preload: atiende cada método de la API llamando al `Repo`
-  (con el mismo "Deshacer" de `UNDOABLE_METHODS`) y resuelve aparte lo que en la app hace Electron.
-- **Datos**: arranca con los datos de prueba (`loadDemoData`) y la academia "Academia Demo". Lo que se carga queda en el
+  El `Repo` corre en un Web Worker (`worker.ts`), como el proceso main de Electron: así las consultas no frenan la
+  pantalla (en el hilo de la página, `todoList` solo tardaba ~40 ms y trababa las animaciones). Atiende cada método de
+  la API llamando al `Repo` (con el mismo "Deshacer" de `UNDOABLE_METHODS`) y resuelve aparte lo que en la app hace
+  Electron; lo que necesita la página (avisos, imprimir, descargar) lo devuelve como "efectos". `runtime.ts` arma el
+  `window.bridge` que en la app pone el preload, le pasa los pedidos al worker y hace esos efectos (y elige el archivo
+  al restaurar un respaldo).
+- **Datos**: arranca con los datos de prueba (`loadDemoData`), más unos 14 meses de historia (`history.ts`: ~70
+  alumnos, clases, faltas, pruebas, pagos con y sin descuento, gastos, depósitos y retiros) para que las estadísticas
+  y la contabilidad se vean llenas, con instructores, vehículos y socios inventados, y la academia "Academia Demo". Lo que se carga queda en el
   navegador de cada visitante (IndexedDB) y vuelve a empezar después de 3 días o con "Reiniciar" (arriba a la derecha).
   No hay servidor ni datos compartidos.
 - **Sin licencia**: la demo no usa el servidor de licencias ni ningún código de activación (cualquier código que esté en la

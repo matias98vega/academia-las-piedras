@@ -14,7 +14,7 @@ function bar(): void {
   const style = document.createElement('style')
   style.textContent = `
     #demo-bar{position:fixed;top:6px;right:10px;z-index:60;display:flex;align-items:center;gap:4px;font:500 12px/1 'Inter Variable',system-ui,sans-serif;
-      padding:3px;border-radius:999px;background:color-mix(in oklab,var(--sidebar,#171717) 80%,transparent);border:1px solid var(--border,#2a2a2a);color:var(--muted-foreground,#a3a3a3);backdrop-filter:blur(6px)}
+      padding:3px;border-radius:999px;background:var(--sidebar,#171717);border:1px solid var(--border,#2a2a2a);color:var(--muted-foreground,#a3a3a3)}
     #demo-bar .demo-tag{padding:4px 8px;border-radius:999px;background:var(--brand-orange,#dc712d);color:#fff;font-weight:600;letter-spacing:.02em}
     #demo-bar button,#demo-bar a{all:unset;cursor:pointer;padding:4px 8px;border-radius:999px;color:var(--foreground,#fafafa)}
     #demo-bar button:hover,#demo-bar a:hover{background:var(--accent,#262626)}
