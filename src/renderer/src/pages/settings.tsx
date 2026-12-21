@@ -316,7 +316,7 @@ const SAMPLE = buildContext({
   number: 5,
   date: '2026-11-28',
   classType: 'Normal',
-  instructor: 'Enzo',
+  instructor: 'Gonzalo',
   hours: 1,
   comment: 'Mejoró el control en arranque. Seguir practicando cambio de frente.',
   lessonsDone: 5,
@@ -336,7 +336,7 @@ const SAMPLE_PERMIT = { nombre: 'Lucía', apellido: 'Fernández', categoria: 'A'
 const SAMPLE_PASSED = { nombre: 'Lucía', apellido: 'Fernández', categoria: 'A', fecha: '28/11/2026' }
 
 const SAMPLE_APPOINTMENT = buildAppointmentContext(
-  { date: '2026-11-29', start: '10:00', duration: 60, instructorName: 'Enzo', vehicleName: 'Auto', classTypeName: 'Normal', categoryName: 'A', notes: '', firstName: 'Lucía', lastName: 'Fernández' },
+  { date: '2026-11-29', start: '10:00', duration: 60, instructorName: 'Gonzalo', vehicleName: 'Auto', classTypeName: 'Normal', categoryName: 'A', notes: '', firstName: 'Lucía', lastName: 'Fernández' },
   '',
   '2026-11-28'
 )

@@ -53,7 +53,7 @@ export function AbsencesSettings() {
                 <CalendarOffIcon />
               </EmptyMedia>
               <EmptyTitle>No hay ausencias cargadas</EmptyTitle>
-              <EmptyDescription>Por ejemplo: vacaciones de Enzo del 15 al 31, o Mauro no trabaja los sábados.</EmptyDescription>
+              <EmptyDescription>Por ejemplo: vacaciones de Gonzalo del 15 al 31, o Natalia no trabaja los sábados.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}

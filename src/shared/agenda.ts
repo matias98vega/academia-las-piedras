@@ -164,7 +164,7 @@ export function absenceWhen(a: Pick<InstructorAbsence, 'from' | 'to' | 'weekdays
 }
 const weekdayLabelShort = (iso: string) => `${WEEKDAYS[weekdayIndex(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
-/** Mensaje de choque: "Enzo no está disponible: vacaciones (todo el día)." */
+/** Mensaje de choque: "Gonzalo no está disponible: vacaciones (todo el día)." */
 export function absenceMessage(a: InstructorAbsence): string {
   return `${a.instructorName} no está disponible${a.reason.trim() ? `: ${a.reason.trim()}` : ''} (${absenceHours(a)}).`
 }
