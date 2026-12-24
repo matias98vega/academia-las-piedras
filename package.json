@@ -17,6 +17,7 @@
     "release": "electron-vite build && electron-builder --win --publish never",
     "publicar:parche": "node scripts/publicar.mjs patch",
     "publicar:menor": "node scripts/publicar.mjs minor",
+    "publicar:prueba": "node scripts/publicar.mjs beta",
     "build:demo": "vite build --config demo/vite.config.mts",
     "demo:portfolio": "node scripts/demo-portfolio.mjs"
   },
@@ -76,6 +77,7 @@
     "vitest": "^5.1.2"
   },
   "build": {
+    "detectUpdateChannel": false,
     "appId": "uy.academialaspiedras.puntuaciones",
     "productName": "Gestión de la Academia",
     "directories": {

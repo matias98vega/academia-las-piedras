@@ -5,7 +5,7 @@ import type { ThemeMode } from '@shared/types'
 import { Store } from './db'
 import { Repo } from './repo'
 import { createApi } from './api'
-import { initUpdater } from './updater'
+import { initUpdater, syncUpdaterPolicy } from './updater'
 import { applyWindowIcon, desktopIconFile, desktopSupported, syncShortcuts } from './desktop'
 import { runBackup } from './backup'
 import { LicenseManager } from './license'
@@ -161,9 +161,12 @@ app.whenReady().then(async () => {
     appVersion: app.getVersion(),
     deviceName: os.hostname(),
     onChange: (view) => {
+      repo.setLicensedModules(view.modules)
+      syncUpdaterPolicy()
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_LICENSE_EVENT, view)
     }
   })
+  repo.setLicensedModules(license.view().modules)
   const api = createApi({ store, repo, wasmPath: wasmPath(), backupDir, license })
 
   ipcMain.handle(IPC_INVOKE, async (_e, method: keyof Api, args: unknown[]) => {
@@ -209,7 +212,10 @@ app.whenReady().then(async () => {
       }
     }
   }
-  initUpdater(() => updatesAllowed(license.view()))
+  initUpdater(() => {
+    const view = license.view()
+    return { allowed: updatesAllowed(view), paused: view.updates.paused, beta: view.updates.channel === 'beta' }
+  })
   license.start()
 })
 

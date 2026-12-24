@@ -14,8 +14,30 @@
 // la fecha de la computadora se atrasó, también se bloquea hasta verificar.
 
 import { TERMS_VERSION } from './legal'
+import { MODULE_IDS, type ModuleId } from './types'
 
 export type LicenseBilling = 'mercadopago' | 'manual' | 'free'
+
+/**
+ * Módulos que la academia tiene habilitados (se eligen en el panel). Uno en false no se puede
+ * prender desde la app; los demás los prende y apaga la academia en Configuración → Módulos.
+ */
+export type LicenseModules = Record<ModuleId, boolean>
+
+/** De qué versiones se entera la app: las publicadas, o también las de prueba. */
+export type UpdateChannel = 'stable' | 'beta'
+
+export interface LicenseUpdates {
+  /** No buscar ni instalar versiones nuevas (se pausa en el panel). */
+  paused: boolean
+  channel: UpdateChannel
+}
+
+/** Completa los módulos: lo que no se dice (o no se entiende) queda habilitado. */
+export function licenseModules(v: unknown): LicenseModules {
+  const given = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  return Object.fromEntries(MODULE_IDS.map((id) => [id, given[id] !== false])) as LicenseModules
+}
 
 /** Estado del abono según el servidor. */
 export type LicenseStatus = 'active' | 'payment_issue' | 'suspended'
@@ -68,6 +90,10 @@ export interface LicensePayload {
   /** Versión de los términos y la privacidad que aceptó la academia (TERMS_VERSION), y cuándo (ISO). */
   termsVersion?: string | null
   termsAcceptedAt?: string | null
+  /** Módulos habilitados (las licencias viejas no lo traen: todos). */
+  modules?: LicenseModules
+  /** Cómo se actualiza (las licencias viejas no lo traen: normal). */
+  updates?: LicenseUpdates
   /** La computadora a la que se le dio esta licencia. */
   deviceId: string
   /** Cuándo la firmó el servidor (ISO). */
@@ -111,6 +137,9 @@ export interface LicenseView {
   /** Qué versión de los términos aceptó y cuándo (ISO). */
   termsVersion: string | null
   termsAcceptedAt: string | null
+  /** Módulos habilitados por la licencia (null = todos). */
+  modules: LicenseModules | null
+  updates: LicenseUpdates
   /** Hay que aceptar los términos vigentes (los primeros o una versión nueva) para seguir usándola. */
   termsPending: boolean
 }
@@ -218,13 +247,15 @@ export function computeLicenseView(i: LicenseViewInput): LicenseView {
     payerEmail: null,
     termsVersion: null,
     termsAcceptedAt: null,
+    modules: null,
+    updates: { paused: false, channel: 'stable' },
     termsPending: false
   }
   if (!i.enabled) return base
 
   const now = i.now.getTime()
   const p = i.payload
-  const info = p ? { ...base, academyName: p.academyName, plan: p.plan, paidUntil: p.paidUntil, graceUntil: p.graceUntil, streak: p.streak ?? null, billing: p.billing ?? null, payerEmail: p.payerEmail ?? null, termsVersion: p.termsVersion ?? null, termsAcceptedAt: p.termsAcceptedAt ?? null, termsPending: p.termsVersion !== TERMS_VERSION } : base
+  const info = p ? { ...base, academyName: p.academyName, plan: p.plan, paidUntil: p.paidUntil, graceUntil: p.graceUntil, streak: p.streak ?? null, billing: p.billing ?? null, payerEmail: p.payerEmail ?? null, termsVersion: p.termsVersion ?? null, termsAcceptedAt: p.termsAcceptedAt ?? null, modules: p.modules ? licenseModules(p.modules) : null, updates: { paused: p.updates?.paused === true, channel: p.updates?.channel === 'beta' ? ('beta' as const) : ('stable' as const) }, termsPending: p.termsVersion !== TERMS_VERSION } : base
 
   // el reloj de la computadora no puede ir para atrás de lo que ya se vio (ni de cuando se firmó la licencia)
   const seen = Math.max(i.lastSeen ? Date.parse(i.lastSeen) : 0, p ? Date.parse(p.issuedAt) : 0)
@@ -255,5 +286,5 @@ export function computeLicenseView(i: LicenseViewInput): LicenseView {
 
 /** Si la app tiene que buscar actualizaciones con esta licencia. */
 export function updatesAllowed(view: LicenseView): boolean {
-  return !view.blocked
+  return !view.blocked && !view.updates.paused
 }

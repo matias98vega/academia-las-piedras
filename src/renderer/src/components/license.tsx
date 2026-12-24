@@ -38,6 +38,8 @@ const EMPTY: LicenseView = {
   payerEmail: null,
   termsVersion: null,
   termsAcceptedAt: null,
+  modules: null,
+  updates: { paused: false, channel: 'stable' },
   termsPending: false
 }
 

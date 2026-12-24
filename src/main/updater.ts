@@ -21,17 +21,36 @@ export function getUpdaterStatus(): UpdaterStatus {
   return status
 }
 
-/** Si se pueden buscar actualizaciones (la licencia suspendida las pausa). */
-let allowed: () => boolean = () => true
+/** Lo que dice la licencia de las actualizaciones. */
+export interface UpdatePolicy {
+  /** Se pueden buscar e instalar (no con el abono suspendido, ni si se pausaron desde el panel). */
+  allowed: boolean
+  paused: boolean
+  /** También las versiones de prueba. */
+  beta: boolean
+}
 
-export function initUpdater(canUpdate?: () => boolean): void {
-  if (canUpdate) allowed = canUpdate
+let policy: () => UpdatePolicy = () => ({ allowed: true, paused: false, beta: false })
+
+/** Acomoda el actualizador a la licencia: al arrancar, antes de cada búsqueda y cuando la licencia cambia. */
+export function syncUpdaterPolicy(): UpdatePolicy {
+  const p = policy()
+  if (app.isPackaged) {
+    autoUpdater.allowPrerelease = p.beta
+    // si ya había una descargada, tampoco se instala al cerrar
+    autoUpdater.autoInstallOnAppQuit = p.allowed
+  }
+  return p
+}
+
+export function initUpdater(fromLicense?: () => UpdatePolicy): void {
+  if (fromLicense) policy = fromLicense
   if (!app.isPackaged) {
     status = { state: 'disabled', message: 'Las actualizaciones solo funcionan en la app instalada.' }
     return
   }
   autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  syncUpdaterPolicy()
 
   autoUpdater.on('checking-for-update', () => {
     // si ya hay algo descargado o disponible, no se pisa ese estado
@@ -47,27 +66,28 @@ export function initUpdater(canUpdate?: () => boolean): void {
     emit({ state: 'error', message: offline ? 'Sin conexión a internet.' : String(err?.message ?? err) })
   })
 
-  const check = () => (allowed() ? autoUpdater.checkForUpdates().catch(() => undefined) : undefined)
+  const check = () => (syncUpdaterPolicy().allowed ? autoUpdater.checkForUpdates().catch(() => undefined) : undefined)
   setTimeout(check, 5_000)
   setInterval(check, 4 * 60 * 60 * 1000)
 }
 
 export async function checkForUpdates(): Promise<void> {
   if (!app.isPackaged) return
-  if (!allowed()) {
-    emit({ state: 'error', message: 'Las actualizaciones están pausadas porque el abono está suspendido.' })
+  const p = syncUpdaterPolicy()
+  if (!p.allowed) {
+    emit({ state: 'error', message: p.paused ? 'Las actualizaciones están en pausa para esta academia.' : 'Las actualizaciones están pausadas porque el abono está suspendido.' })
     return
   }
   await autoUpdater.checkForUpdates().catch(() => undefined)
 }
 
 export async function downloadUpdate(): Promise<void> {
-  if (!app.isPackaged) return
+  if (!app.isPackaged || !syncUpdaterPolicy().allowed) return
   emit({ state: 'downloading', percent: 0 })
   await autoUpdater.downloadUpdate().catch((e) => emit({ state: 'error', message: String(e?.message ?? e) }))
 }
 
 export function installUpdate(): void {
   // isSilent = true: sin pantallas de instalación; isForceRunAfter = true: vuelve a abrir la app sola
-  if (status.state === 'downloaded') autoUpdater.quitAndInstall(true, true)
+  if (status.state === 'downloaded' && syncUpdaterPolicy().allowed) autoUpdater.quitAndInstall(true, true)
 }

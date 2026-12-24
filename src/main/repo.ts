@@ -3,7 +3,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { cleanAppName } from '@shared/desktop'
 import { cleanDiscountPercents, discountedAmount, paymentCredit, roundPercent, validDiscountPercent } from '@shared/discount'
-import { METHOD_KINDS, parseMethodKinds, type ExamMode, type InstructorAbsence, type PinCheckResult, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
+import { METHOD_KINDS, MODULE_IDS, parseMethodKinds, type ExamMode, type ModuleId, type InstructorAbsence, type PinCheckResult, type InstructorAbsenceInput, type MethodKind, type PaymentInput } from '@shared/types'
 import type { StudentSheet } from '@shared/student-sheet'
 import type { StudentQuery } from '@shared/api'
 import {
@@ -140,13 +140,34 @@ export class Repo {
     }
     // el PIN se guarda aparte (`pinHash`, fuera de Settings); sin él no hay PIN que pedir
     if (out.pinEnabled && !this.pinHash()) out.pinEnabled = false
+    // un módulo que la licencia no incluye se ve apagado, aunque la academia lo tenga prendido
+    if (this.licensed) for (const id of MODULE_IDS) if (this.licensed[id] === false) out.modules = { ...out.modules, [id]: false }
+    return out
+  }
+
+  /** Módulos que incluye la licencia (null = todos). No se guarda en la base: viene con la licencia. */
+  private licensed: Partial<Record<ModuleId, boolean>> | null = null
+
+  setLicensedModules(modules: Partial<Record<ModuleId, boolean>> | null): void {
+    this.licensed = modules
+  }
+
+  /** Lo que eligió la academia; en un módulo que la licencia no incluye se conserva lo que tenía, para cuando vuelva. */
+  private modulesToSave(next: Settings['modules']): Settings['modules'] {
+    const limits = this.licensed
+    if (!limits) return next
+    this.licensed = null
+    const own = this.settingsGet().modules
+    this.licensed = limits
+    const out = { ...next }
+    for (const id of MODULE_IDS) if (limits[id] === false) out[id] = own[id]
     return out
   }
 
   settingsSet(patch: Partial<Settings>): Settings {
     this.s.transaction(() => {
       for (const [key, raw] of Object.entries(patch)) {
-        const value = key === 'desktopName' ? cleanAppName(String(raw ?? '')) : key === 'discountPercents' ? cleanDiscountPercents(raw) : raw
+        const value = key === 'desktopName' ? cleanAppName(String(raw ?? '')) : key === 'discountPercents' ? cleanDiscountPercents(raw) : key === 'modules' && raw ? this.modulesToSave(raw as Settings['modules']) : raw
         if (!(key in DEFAULT_SETTINGS) || value === undefined || key === 'pinEnabled') continue
         if (key === 'desktopIcon' && value !== 'app' && value !== 'academy') continue
         if (key === 'pinRelockMinutes' && !(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 240)) continue

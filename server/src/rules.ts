@@ -105,14 +105,14 @@ export function laterDate(a: string | null, b: string | null): string | null {
 
 /**
  * Estado del abono:
- * - suspendida a mano → suspendida;
+ * - suspendida a mano o dada de baja → suspendida;
  * - sin cargo → al día, sin vencimiento;
  * - pagada hasta hoy o después → al día;
  * - venció hace menos de los días de gracia → falló el cobro (sigue todo, con aviso);
  * - venció hace más → suspendida (la app sigue funcionando, sin actualizaciones).
  */
-export function academyStatus(a: Pick<AcademyRow, 'billing' | 'paid_until' | 'suspended'>, today: string, graceDays: number): { status: LicenseStatus; paidUntil: string | null; graceUntil: string | null } {
-  if (a.suspended) return { status: 'suspended', paidUntil: a.paid_until, graceUntil: null }
+export function academyStatus(a: Pick<AcademyRow, 'billing' | 'paid_until' | 'suspended'> & { archived_at?: string | null }, today: string, graceDays: number): { status: LicenseStatus; paidUntil: string | null; graceUntil: string | null } {
+  if (a.suspended || a.archived_at) return { status: 'suspended', paidUntil: a.paid_until, graceUntil: null }
   if (a.billing === 'free') return { status: 'active', paidUntil: null, graceUntil: null }
   if (a.paid_until && today <= a.paid_until) return { status: 'active', paidUntil: a.paid_until, graceUntil: null }
   const from = a.paid_until ?? today

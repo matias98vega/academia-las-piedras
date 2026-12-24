@@ -26,6 +26,8 @@ export interface AuthorizedPayment {
   status?: string
   /** Fecha en que se intenta (o intentó) el cobro. */
   debit_date?: string
+  /** Monto del cobro. */
+  transaction_amount?: number | string
   /** El pago del cobro: status 'approved' = aprobado y acreditado (también rejected, pending, refunded…). */
   payment?: { id?: number; status?: string; status_detail?: string }
 }

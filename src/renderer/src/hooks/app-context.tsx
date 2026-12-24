@@ -59,6 +59,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })
   }, [load])
 
+  // si la licencia cambia los módulos habilitados, el menú se acomoda sin reabrir la app
+  React.useEffect(() => window.bridge.onLicenseStatus?.(() => void api.settingsGet().then(setSettings).catch(() => undefined)), [])
+
   React.useEffect(() => {
     applyTheme(settings.theme)
     void api.setNativeTheme(settings.theme)

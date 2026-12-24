@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { computeLicenseView, normalizeCode, splitToken, encodePayload, streakStep, type LicensePayload } from '../src/shared/license'
+import { computeLicenseView, normalizeCode, splitToken, encodePayload, streakStep, updatesAllowed, type LicensePayload } from '../src/shared/license'
 import { academyStatus, addMonths, extendPaidUntil, newCode, parseStreakTiers, streakMonths, streakPricing, todayUy, type StreakPayment } from '../server/src/rules'
 import { handle, syncAllAmounts } from '../server/src/index'
 import { TERMS_VERSION } from '../src/shared/legal'
@@ -415,6 +415,134 @@ describe('servidor de licencias con la app', () => {
     await expect(app('otra').activate(a.code)).rejects.toThrow(/no corresponde/)
   })
 
+  describe('panel', () => {
+    const patch = (id: string, body: unknown) => adminCall('PATCH', `/admin/academies/${id}`, body)
+
+    it('todas las rutas nuevas piden la clave', async () => {
+      for (const r of ['config', 'modules', 'payments', 'events', 'summary']) expect((await server(new Request(`https://lic.test/admin/${r}`))).status).toBe(401)
+    })
+
+    it('configuración y módulos', async () => {
+      expect((await adminCall('GET', '/admin/config')).data).toMatchObject({ graceDays: 7, defaultPrice: 2100, currency: 'UYU', mercadoPagoReady: true, streakTiers: [{ months: 3, discount: 5 }, { months: 6, discount: 10 }, { months: 12, discount: 15 }] })
+      expect((await adminCall('GET', '/admin/modules')).data.modules.map((m: { id: string }) => m.id)).toEqual(['agenda', 'permits', 'payments', 'accounting', 'sends', 'stats'])
+    })
+
+    it('los pagos guardan el monto, se listan por páginas con el total y no se duplican con requestId', async () => {
+      const a = await newAcademy({ billing: 'manual', trialDays: 0 })
+      const b = await newAcademy({ name: 'Otra', billing: 'manual', trialDays: 0 })
+      const requestId = crypto.randomUUID()
+      const pay = { registerPayment: { date: '2026-12-10', amount: 2100, requestId } }
+      expect((await patch(a.id, pay)).data.academy.paid_until).toBe('2027-01-10')
+      expect((await patch(a.id, pay)).data.academy.paid_until).toBe('2027-01-10')
+      await patch(b.id, { registerPayment: { date: '2026-12-09', amount: 1200 } })
+      await patch(b.id, { registerPayment: { date: '2026-12-10' } }) // sin monto: no se inventa
+      const p1 = (await adminCall('GET', '/admin/payments?limit=2')).data
+      expect(p1.totals).toEqual({ count: 3, amount: 3300, withoutAmount: 1, currency: 'UYU' })
+      const p2 = (await adminCall('GET', `/admin/payments?limit=2&cursor=${p1.nextCursor}`)).data
+      expect([...p1.payments, ...p2.payments].map((p: any) => [p.academy_name, p.amount])).toEqual([['Otra', null], ['Academia del Centro', 2100], ['Otra', 1200]])
+      expect(p2.nextCursor).toBeNull()
+      expect((await adminCall('GET', '/admin/payments?from=2026-12-10&source=manual')).data.totals.count).toBe(2)
+      expect((await adminCall('GET', `/admin/academies/${a.id}/payments`)).data.payments).toHaveLength(1)
+      expect((await adminCall('GET', '/admin/payments?from=ayer')).status).toBe(400)
+    })
+
+    it('un pago mal cargado no cambia nada', async () => {
+      const a = await newAcademy({ billing: 'manual', trialDays: 0 })
+      for (const p of [{ months: 0 }, { date: '2026-02-30' }, { amount: -5 }, { requestId: 'x' }]) expect((await patch(a.id, { name: 'Cambiado', registerPayment: p })).status).toBe(400)
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy).toMatchObject({ name: 'Academia del Centro', paid_until: '2026-12-10' })
+    })
+
+    it('anular un pago a mano deja el vencimiento como estaba; si no es el último, pide la fecha', async () => {
+      const a = await newAcademy({ billing: 'manual', trialDays: 0 })
+      await patch(a.id, { registerPayment: { amount: 2100 } })
+      await patch(a.id, { registerPayment: { months: 2, amount: 4200 } })
+      const list = async () => (await adminCall('GET', `/admin/academies/${a.id}/payments`)).data.payments as { id: string; months: number }[]
+      const [last, first] = await list()
+      const del = (id: string, q = '') => adminCall('DELETE', `/admin/academies/${a.id}/payments/${id}${q}`)
+      expect(await del(first.id)).toMatchObject({ status: 409, data: { needsPaidUntil: true } })
+      expect((await del(last.id)).data.academy).toMatchObject({ paid_until: '2027-01-10', streak: { months: 1 } })
+      expect((await del(first.id, '?paidUntil=2026-12-20')).data.academy.paid_until).toBe('2026-12-20')
+      expect(await list()).toHaveLength(0)
+      expect((await del(first.id)).status).toBe(404)
+      expect((await adminCall('GET', '/admin/events?kind=payment_void')).data.events).toHaveLength(2)
+    })
+
+    it('los módulos y las actualizaciones viajan en la licencia', async () => {
+      const a = await newAcademy()
+      const pc = app('pc')
+      expect((await pc.activate(a.code)).modules).toMatchObject({ accounting: true, stats: true })
+      const r = await patch(a.id, { modules: { accounting: false }, updates: { paused: true, channel: 'beta' }, notes: ' Paga en efectivo ' })
+      expect(r.data.academy).toMatchObject({ modules: { accounting: false, agenda: true }, updates: { paused: true, channel: 'beta' }, notes: 'Paga en efectivo' })
+      const v = await pc.refresh()
+      expect(v).toMatchObject({ state: 'active', modules: { accounting: false, agenda: true }, updates: { paused: true, channel: 'beta' } })
+      expect(updatesAllowed(v)).toBe(false)
+      // se cambia solo lo que viene
+      await patch(a.id, { modules: { stats: false }, updates: { paused: false } })
+      expect(await pc.refresh()).toMatchObject({ modules: { accounting: false, stats: false }, updates: { paused: false, channel: 'beta' } })
+      expect((await patch(a.id, { modules: null })).data.academy.modules.accounting).toBe(true)
+      expect((await patch(a.id, { modules: { inventado: false } })).status).toBe(400)
+      expect((await patch(a.id, { updates: { channel: 'nightly' } })).status).toBe(400)
+    })
+
+    it('dar de baja: sale de la lista, se bloquea y se puede volver atrás', async () => {
+      const a = await newAcademy()
+      const pc = app('pc')
+      await pc.activate(a.code)
+      expect((await patch(a.id, { archived: true })).data.academy).toMatchObject({ archived: true, status: 'suspended' })
+      expect(await pc.refresh()).toMatchObject({ state: 'suspended', blocked: true })
+      await expect(pc.payLink()).rejects.toThrow(/dada de baja/)
+      await expect(app('otra').activate(a.code)).rejects.toThrow(/dada de baja/)
+      const names = async (q = '') => (await adminCall('GET', `/admin/academies${q}`)).data.academies.length
+      expect([await names(), await names('?archived=only'), await names('?archived=all')]).toEqual([0, 1, 1])
+      await patch(a.id, { archived: false })
+      expect((await pc.refresh()).state).toBe('active')
+    })
+
+    it('cancela la suscripción; si Mercado Pago falla, no la da por cancelada', async () => {
+      const a = await newAcademy()
+      const pc = app('pc')
+      await pc.activate(a.code)
+      const cancel = () => adminCall('POST', `/admin/academies/${a.id}/mercadopago/cancel`)
+      expect((await cancel()).status).toBe(409)
+      mpResponses['POST /preapproval'] = { id: 'pre9', status: 'pending', init_point: 'https://www.mercadopago.com.uy/9' }
+      await pc.payLink()
+      expect((await patch(a.id, { archived: true })).status).toBe(409)
+      // pasarla a transferencia no la cancela: el resumen lo avisa
+      expect((await patch(a.id, { billing: 'manual' })).data.academy.mpActive).toBe(true)
+      expect((await adminCall('GET', '/admin/summary')).data.mpLeftover).toHaveLength(1)
+      expect((await cancel()).status).toBe(502)
+      expect((await adminCall('GET', `/admin/academies/${a.id}`)).data.academy.mpActive).toBe(true)
+      mpResponses['PUT /preapproval/pre9'] = { id: 'pre9', status: 'cancelled' }
+      expect((await cancel()).data.academy).toMatchObject({ mpActive: false, mp_status: 'cancelled' })
+      expect((await adminCall('GET', '/admin/summary')).data.mpLeftover).toHaveLength(0)
+    })
+
+    it('resumen: estados, ingreso esperado y lo que vence', async () => {
+      await newAcademy({ name: 'De prueba' })
+      await newAcademy({ name: 'Sin cargo', billing: 'free' })
+      const paid = await newAcademy({ name: 'Paga', billing: 'manual', trialDays: 0, price: 1200, streak: false })
+      await patch(paid.id, { registerPayment: { amount: 1200 } })
+      await newAcademy({ name: 'Vencida', billing: 'manual', trialDays: 0 })
+      now = new Date('2026-12-12T15:00:00Z')
+      const s = (await adminCall('GET', '/admin/summary?days=30')).data
+      expect(s.counts).toEqual({ total: 4, active: 3, paymentIssue: 1, suspended: 0, trial: 1, free: 1, archived: 0 })
+      expect(s.expectedMonthly).toEqual({ paying: 1200 + 2100, trial: 2100 })
+      expect(s.collectedThisMonth).toEqual({ count: 1, amount: 1200, withoutAmount: 0 })
+      expect(s.upcoming.map((x: { name: string }) => x.name)).toEqual(['De prueba', 'Paga'])
+      expect(s.inGrace.map((x: { name: string }) => x.name)).toEqual(['Vencida'])
+    })
+
+    it('la actividad se pagina y se filtra por academia', async () => {
+      const a = await newAcademy()
+      await newAcademy({ name: 'Otra' })
+      await patch(a.id, { notes: 'x' })
+      const e1 = (await adminCall('GET', '/admin/events?limit=2')).data
+      expect(e1.events.map((e: any) => [e.kind, e.academy_name])).toEqual([['update', 'Academia del Centro'], ['create', 'Otra']])
+      expect((await adminCall('GET', `/admin/events?limit=2&cursor=${e1.nextCursor}`)).data).toMatchObject({ events: [{ kind: 'create' }], nextCursor: null })
+      expect((await adminCall('GET', `/admin/events?academy=${a.id}&kind=create,payment`)).data.events).toHaveLength(1)
+    })
+  })
+
   describe('Mercado Pago', () => {
     it('crea la suscripción con el monto y la moneda, y guarda su id', async () => {
       const a = await newAcademy()
@@ -495,9 +623,10 @@ describe('servidor de licencias con la app', () => {
       now = new Date('2026-12-15T15:00:00Z')
       expect((await pc.refresh()).state).toBe('payment_issue')
 
-      mpResponses['GET /authorized_payments/777'] = { id: 777, preapproval_id: 'pre123', debit_date: '2026-12-15T10:00:00Z', payment: { status: 'approved' } }
+      mpResponses['GET /authorized_payments/777'] = { id: 777, preapproval_id: 'pre123', debit_date: '2026-12-15T10:00:00Z', transaction_amount: 2100, payment: { status: 'approved' } }
       mpResponses['GET /preapproval/pre123'] = { id: 'pre123', status: 'authorized', external_reference: a.id }
       expect((await notify('subscription_authorized_payment', '777')).status).toBe(200)
+      expect((await adminCall('GET', '/admin/payments')).data.payments[0].amount).toBe(2100)
 
       const v = await pc.refresh()
       // venció el 10/12 y pagó el 15/12: el mes va del 10/12 al 10/01 (los 5 días de gracia se descuentan)

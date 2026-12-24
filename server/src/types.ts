@@ -67,8 +67,28 @@ export interface AcademyRow {
   streak_from: string | null
   terms_version: string | null
   terms_accepted_at: string | null
+  /** JSON con los módulos deshabilitados, ej. {"accounting":false}; null = todos habilitados. */
+  modules: string | null
+  updates_paused: number
+  update_channel: string
+  notes: string
+  archived_at: string | null
   created_at: string
   updated_at: string
+}
+
+export interface PaymentRow {
+  id: string
+  academy_id: string
+  source: 'mercadopago' | 'manual'
+  months: number
+  payment_date: string
+  paid_until_after: string
+  paid_until_before: string | null
+  /** null = no se sabe (cobros de antes de guardar el monto). */
+  amount: number | null
+  note: string
+  at: string
 }
 
 export interface DeviceRow {

@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   demo:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # una versión de prueba (0.26.0-beta.0) no cambia la demo pública
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && !contains(github.event.workflow_run.head_commit.message, '-beta.'))
     runs-on: ubuntu-latest
     env:
       PORTFOLIO_TOKEN: ${{ secrets.PORTFOLIO_TOKEN }}

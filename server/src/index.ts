@@ -10,12 +10,20 @@
 //   POST /v1/mercadopago   notificaciones (webhook)
 //   GET  /gracias          adonde vuelve la academia después de pagar
 // Panel (encabezado Authorization: Bearer <ADMIN_TOKEN>):
-//   GET    /admin/academies
+//   GET    /admin/academies            (sin las dadas de baja; ?archived=only | all)
 //   POST   /admin/academies            { name, phone?, rut?, email?, plan?, price?, streak? (false = precio fijo, sin racha), maxDevices?, billing?, trialDays?, force? }
 //                                        (si ya hay una con el mismo celular, RUT o nombre, responde 409: ¿ya tuvo la prueba?)
 //   GET    /admin/academies/:id
 //   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, streak?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
-//                                        resetStreak?, registerPayment?: { months?, date?, note? } }  (pago por transferencia)
+//                                        resetStreak?, registerPayment?: { months?, date?, amount?, note?, requestId? },  (pago por transferencia)
+//                                        modules?: { accounting: false, … } | null, updates?: { paused?, channel? }, notes?, archived? }
+//   GET    /admin/academies/:id/payments
+//   DELETE /admin/academies/:id/payments/:paymentId   anula un pago cargado a mano (?paidUntil=YYYY-MM-DD para decir cómo queda)
+//   POST   /admin/academies/:id/mercadopago/cancel    cancela la suscripción (no tiene vuelta atrás)
+//   GET    /admin/payments             ?from= &to= &source= &academy= &limit= &cursor=
+//   GET    /admin/events               ?kind= &academy= &limit= &cursor=
+//   GET    /admin/summary              ?days= (vencimientos próximos)
+//   GET    /admin/config | /admin/modules
 //   DELETE /admin/academies/:id/devices/:deviceId
 //   POST   /admin/academies/:id/mercadopago   consulta a Mercado Pago la suscripción y sus cobros, y registra los que falten
 // Todos los días (cron de wrangler.toml): registra cobros que no llegaron por aviso y pone al día
@@ -27,7 +35,8 @@
 // Los errores van con { error: "mensaje en español" } para que la app los muestre tal cual.
 
 import type { LicensePayload, LicenseStreak } from '../../src/shared/license'
-import { normalizeCode } from '../../src/shared/license'
+import { licenseModules, normalizeCode } from '../../src/shared/license'
+import { MODULE_IDS } from '../../src/shared/types'
 import { LEGAL_DOCS, legalDocHtml, TERMS_VERSION } from '../../src/shared/legal'
 import { signLicense } from './sign'
 import { academyStatus, addDays, config, extendPaidUntil, isUuid, newCode, safeEqual, streakMonths, streakPricing, todayUy, type StreakPayment } from './rules'
@@ -44,7 +53,9 @@ import {
   type MpFetch,
   type Preapproval
 } from './mercadopago'
-import type { AcademyRow, DeviceRow, Env } from './types'
+import { configView, listEvents, listPayments, modulesView, summary } from './panel'
+import { HttpError } from './http'
+import type { AcademyRow, DeviceRow, Env, PaymentRow } from './types'
 
 export interface Deps {
   now: () => Date
@@ -61,16 +72,6 @@ export default {
   /** Cron diario: si una racha se perdió (o subió de escalón sin aviso), corrige el monto en Mercado Pago. */
   async scheduled(_event: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
     ctx.waitUntil(dailyJob(env, realDeps()))
-  }
-}
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly extra: Record<string, unknown> = {}
-  ) {
-    super(message)
   }
 }
 
@@ -165,6 +166,20 @@ async function academyPrice(env: Env, deps: Deps, a: AcademyRow): Promise<number
   return (await academyStreak(env, deps, a))?.price ?? (a.price || config(env).price)
 }
 
+/** Módulos habilitados de una academia, completos. */
+function academyModules(a: AcademyRow) {
+  try {
+    return licenseModules(a.modules ? JSON.parse(a.modules) : null)
+  } catch {
+    return licenseModules(null)
+  }
+}
+
+const academyUpdates = (a: AcademyRow) => ({ paused: Boolean(a.updates_paused), channel: a.update_channel === 'beta' ? ('beta' as const) : ('stable' as const) })
+
+/** Tiene una suscripción de Mercado Pago que todavía puede cobrar. */
+const mpAlive = (a: AcademyRow) => Boolean(a.mp_preapproval_id && a.mp_status !== 'cancelled')
+
 async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Promise<{ token: string }> {
   const cfg = config(env)
   const now = deps.now()
@@ -184,6 +199,8 @@ async function issue(env: Env, deps: Deps, a: AcademyRow, deviceId: string): Pro
     payerEmail: a.billing === 'mercadopago' && a.email ? a.email : null,
     termsVersion: a.terms_version ?? null,
     termsAcceptedAt: a.terms_accepted_at ?? null,
+    modules: academyModules(a),
+    updates: academyUpdates(a),
     deviceId,
     issuedAt: now.toISOString(),
     validUntil: new Date(now.getTime() + cfg.offlineDays * 24 * 60 * 60 * 1000).toISOString()
@@ -197,6 +214,7 @@ async function activate(env: Env, deps: Deps, b: Record<string, unknown>) {
   if (!code || !isUuid(deviceId)) throw new HttpError(400, 'El código no es válido. Revisalo: tiene 12 letras y números.')
   const a = await env.DB.prepare('SELECT * FROM academies WHERE code = ?').bind(code).first<AcademyRow>()
   if (!a) throw new HttpError(404, 'Ese código no corresponde a ninguna academia. Revisalo o pedí uno nuevo.')
+  if (a.archived_at) throw new HttpError(403, 'Esta academia está dada de baja. Escribinos para volver a activarla.')
 
   const now = deps.now().toISOString()
   const existing = await getDevice(env, a.id, deviceId)
@@ -280,6 +298,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  */
 async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
   const { a } = await known(env, b)
+  if (a.archived_at) throw new HttpError(409, 'Esta academia está dada de baja. Escribinos para volver a activarla.')
   if (a.billing !== 'mercadopago') throw new HttpError(409, a.billing === 'free' ? 'Esta academia no paga abono.' : 'Esta academia paga por transferencia, no por Mercado Pago.')
   if (!env.MP_ACCESS_TOKEN) throw new HttpError(503, 'El cobro por Mercado Pago todavía no está configurado.')
 
@@ -327,26 +346,32 @@ async function checkout(env: Env, deps: Deps, b: Record<string, unknown>) {
  * Registra un cobro y extiende el pago (ver extendPaidUntil: los días de gracia usados se
  * descuentan). Si ese cobro ya estaba registrado (Mercado Pago a veces avisa dos veces), no hace nada.
  */
-async function registerPayment(env: Env, deps: Deps, a: AcademyRow, p: { id: string; source: 'mercadopago' | 'manual'; months: number; date: string; note?: string }): Promise<boolean> {
-  const exists = await env.DB.prepare('SELECT id FROM payments WHERE id = ?').bind(p.id).first()
-  if (exists) return false
+async function registerPayment(env: Env, deps: Deps, a: AcademyRow, p: { id: string; source: 'mercadopago' | 'manual'; months: number; date: string; amount: number | null; note?: string }): Promise<boolean> {
+  const exists = await env.DB.prepare('SELECT id, amount FROM payments WHERE id = ?').bind(p.id).first<Pick<PaymentRow, 'id' | 'amount'>>()
+  if (exists) {
+    // los cobros de antes de guardar el monto lo completan cuando Mercado Pago lo vuelve a informar
+    if (exists.amount === null && p.amount !== null) await env.DB.prepare('UPDATE payments SET amount = ? WHERE id = ?').bind(p.amount, p.id).run()
+    return false
+  }
   const cfg = config(env)
   const paidUntil = extendPaidUntil(a.paid_until, p.date, cfg.graceDays, p.months)
   const now = deps.now().toISOString()
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO payments (id, academy_id, source, months, payment_date, paid_until_after, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(
+    env.DB.prepare('INSERT INTO payments (id, academy_id, source, months, payment_date, paid_until_after, paid_until_before, amount, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(
       p.id,
       a.id,
       p.source,
       p.months,
       p.date,
       paidUntil,
+      a.paid_until,
+      p.amount,
       p.note ?? '',
       now
     ),
     env.DB.prepare('UPDATE academies SET paid_until = ?, updated_at = ? WHERE id = ?').bind(paidUntil, now, a.id)
   ])
-  await logEvent(env, deps, a.id, 'payment', `${p.source} ${p.date} · ${p.months} mes(es) · pago hasta ${paidUntil}`)
+  await logEvent(env, deps, a.id, 'payment', `${p.source} ${p.date} · ${p.months} mes(es)${p.amount === null ? '' : ` · $ ${p.amount}`} · pago hasta ${paidUntil}`)
   return true
 }
 
@@ -387,15 +412,21 @@ export async function dailyJob(env: Env, deps: Deps): Promise<void> {
 }
 
 /** Aplica lo que dice Mercado Pago de una suscripción (y de un cobro, si lo hubo) a su academia. */
-async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment: { id: string; date: string } | null) {
+async function applyPreapproval(env: Env, deps: Deps, pre: Preapproval, payment: { id: string; date: string; amount: number | null } | null) {
   const academyId = pre.external_reference
   if (!academyId) return
   const a = await getAcademy(env, academyId)
   if (!a) return
   await env.DB.prepare('UPDATE academies SET mp_preapproval_id = ?, mp_status = ?, updated_at = ? WHERE id = ?').bind(pre.id, pre.status, deps.now().toISOString(), a.id).run()
   if (payment) {
-    if (await registerPayment(env, deps, a, { id: `mp-${payment.id}`, source: 'mercadopago', months: 1, date: payment.date.slice(0, 10) })) await syncMpAmount(env, deps, a.id)
+    if (await registerPayment(env, deps, a, { id: `mp-${payment.id}`, source: 'mercadopago', months: 1, date: payment.date.slice(0, 10), amount: payment.amount })) await syncMpAmount(env, deps, a.id)
   } else if (pre.status !== a.mp_status) await logEvent(env, deps, a.id, 'mp_status', pre.status)
+}
+
+/** Lo que se cobró, si Mercado Pago lo dice (no se estima con el precio del abono). */
+function mpAmount(p: AuthorizedPayment): number | null {
+  const n = Number(p.transaction_amount ?? NaN)
+  return Number.isFinite(n) && n > 0 ? n : null
 }
 
 /** El día (en Uruguay) de un cobro de Mercado Pago. */
@@ -428,7 +459,7 @@ async function reconcileMp(env: Env, deps: Deps, academyId: string): Promise<voi
   let added = 0
   for (const p of approved) {
     const current = (await getAcademy(env, a.id))!
-    if (await registerPayment(env, deps, current, { id: `mp-${p.id}`, source: 'mercadopago', months: 1, date: debitDay(deps, p.debit_date) })) added++
+    if (await registerPayment(env, deps, current, { id: `mp-${p.id}`, source: 'mercadopago', months: 1, date: debitDay(deps, p.debit_date), amount: mpAmount(p) })) added++
   }
   if (added) await logEvent(env, deps, a.id, 'mp_reconcile', `${added} cobro(s) que no habían llegado por aviso`)
   await syncMpAmount(env, deps, a.id)
@@ -457,7 +488,7 @@ async function mercadoPagoWebhook(req: Request, url: URL, env: Env, deps: Deps) 
     // solo payment.status dice si se cobró ("processed" también es "excedió los reintentos")
     const approved = pay.payment?.status === 'approved'
     const date = debitDay(deps, pay.debit_date)
-    await applyPreapproval(env, deps, pre, approved ? { id: String(pay.id), date } : null)
+    await applyPreapproval(env, deps, pre, approved ? { id: String(pay.id), date, amount: mpAmount(pay) } : null)
   }
   return { ok: true }
 }
@@ -481,22 +512,101 @@ function requireAdmin(req: Request, env: Env) {
   if (!env.ADMIN_TOKEN || !got || !safeEqual(got, env.ADMIN_TOKEN)) throw new HttpError(401, 'No autorizado.')
 }
 
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v
+
+/** Módulos nuevos de una academia: se cambian solo los que vienen; null los habilita todos. */
+function modulesPatch(a: AcademyRow, v: unknown): string | null {
+  if (v === null) return null
+  if (typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Los módulos van como { "accounting": false }.')
+  const next = academyModules(a)
+  for (const [id, on] of Object.entries(v as Record<string, unknown>)) {
+    if (!(MODULE_IDS as readonly string[]).includes(id)) throw new HttpError(400, `No existe el módulo "${id}".`)
+    if (typeof on !== 'boolean') throw new HttpError(400, `El módulo "${id}" tiene que ser true o false.`)
+    next[id as keyof typeof next] = on
+  }
+  // se guardan solo los apagados: un módulo que se agregue a la app más adelante arranca habilitado
+  const off = Object.fromEntries(Object.entries(next).filter(([, on]) => !on))
+  return Object.keys(off).length ? JSON.stringify(off) : null
+}
+
+function updatesPatch(v: unknown): Partial<Pick<AcademyRow, 'updates_paused' | 'update_channel'>> {
+  if (!v || typeof v !== 'object') throw new HttpError(400, 'Las actualizaciones van como { "paused": false, "channel": "stable" }.')
+  const u = v as { paused?: unknown; channel?: unknown }
+  if (u.paused !== undefined && typeof u.paused !== 'boolean') throw new HttpError(400, '"paused" tiene que ser true o false.')
+  if (u.channel !== undefined && u.channel !== 'stable' && u.channel !== 'beta') throw new HttpError(400, 'El canal es "stable" o "beta".')
+  return { ...(u.paused === undefined ? {} : { updates_paused: u.paused ? 1 : 0 }), ...(u.channel === undefined ? {} : { update_channel: u.channel }) }
+}
+
+/** Un pago cargado a mano, revisado antes de tocar nada. Con `requestId` (uuid), repetir el pedido no lo registra dos veces. */
+function manualPayment(v: unknown, today: string) {
+  if (typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'El pago no es válido.')
+  const p = v as Record<string, unknown>
+  if (p.months !== undefined && !(Number.isInteger(p.months) && (p.months as number) >= 1 && (p.months as number) <= 36)) throw new HttpError(400, 'Los meses del pago van de 1 a 36.')
+  if (p.date !== undefined && !isDate(p.date)) throw new HttpError(400, 'La fecha del pago no es válida.')
+  if (p.amount !== undefined && p.amount !== null && !(typeof p.amount === 'number' && Number.isFinite(p.amount) && p.amount > 0)) throw new HttpError(400, 'El monto del pago tiene que ser mayor que 0.')
+  if (p.requestId !== undefined && !isUuid(p.requestId)) throw new HttpError(400, '"requestId" tiene que ser un uuid.')
+  return {
+    id: `manual-${p.requestId ?? crypto.randomUUID()}`,
+    source: 'manual' as const,
+    months: (p.months as number | undefined) ?? 1,
+    date: (p.date as string | undefined) ?? today,
+    amount: (p.amount as number | null | undefined) ?? null,
+    note: str(p.note)
+  }
+}
+
+/**
+ * Anula un pago cargado a mano por error y deja el vencimiento como estaba antes. Eso solo se sabe
+ * si es el último cobro y nadie corrigió la fecha después; si no, hay que decir cómo queda (paidUntil).
+ */
+async function voidPayment(env: Env, deps: Deps, a: AcademyRow, paymentId: string, paidUntil: string | null): Promise<void> {
+  const p = await env.DB.prepare('SELECT * FROM payments WHERE id = ? AND academy_id = ?').bind(paymentId, a.id).first<PaymentRow>()
+  if (!p) throw new HttpError(404, 'No existe ese pago.')
+  if (p.source !== 'manual') throw new HttpError(409, 'Los cobros de Mercado Pago no se anulan desde acá: se devuelven en Mercado Pago.')
+  if (paidUntil !== null && !isDate(paidUntil)) throw new HttpError(400, 'La fecha de vencimiento no es válida.')
+  const last = await env.DB.prepare('SELECT id FROM payments WHERE academy_id = ? ORDER BY at DESC, rowid DESC LIMIT 1').bind(a.id).first<{ id: string }>()
+  if (!paidUntil && (last?.id !== p.id || a.paid_until !== p.paid_until_after || !p.paid_until_before)) {
+    throw new HttpError(409, 'No se puede calcular solo cómo queda el vencimiento (hay cobros o cambios posteriores). Indicá hasta qué fecha queda paga.', { needsPaidUntil: true })
+  }
+  const until = paidUntil ?? p.paid_until_before
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM payments WHERE id = ?').bind(p.id),
+    env.DB.prepare('UPDATE academies SET paid_until = ?, updated_at = ? WHERE id = ?').bind(until, deps.now().toISOString(), a.id)
+  ])
+  // queda en el historial todo lo que decía
+  await logEvent(env, deps, a.id, 'payment_void', `${p.payment_date} · ${p.months} mes(es)${p.amount === null ? '' : ` · $ ${p.amount}`}${p.note ? ` · ${p.note}` : ''} · pago hasta ${until} (${p.id})`)
+}
+
 async function academyView(env: Env, deps: Deps, a: AcademyRow) {
   const cfg = config(env)
   const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
   const devices = (await env.DB.prepare('SELECT * FROM devices WHERE academy_id = ? ORDER BY activated_at').bind(a.id).all<DeviceRow>()).results
-  return { ...a, suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak_enabled: Boolean(a.streak_enabled), monthlyPrice: a.billing === 'free' ? 0 : await academyPrice(env, deps, a), streak: await academyStreak(env, deps, a), devices }
+  const { updates_paused, update_channel, ...row } = a
+  return { ...row, modules: academyModules(a), updates: academyUpdates(a), archived: Boolean(a.archived_at), mpActive: mpAlive(a), suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak_enabled: Boolean(a.streak_enabled), monthlyPrice: a.billing === 'free' ? 0 : await academyPrice(env, deps, a), streak: await academyStreak(env, deps, a), devices }
 }
 
 async function admin(req: Request, url: URL, env: Env, deps: Deps) {
   const parts = url.pathname.split('/').filter(Boolean) // ['admin', 'academies', id?, 'devices'?, deviceId?]
+  if (parts.length === 2 && req.method === 'GET') {
+    const today = todayUy(deps.now())
+    if (parts[1] === 'config') return configView(env)
+    if (parts[1] === 'modules') return modulesView()
+    if (parts[1] === 'payments') return listPayments(env, url.searchParams)
+    if (parts[1] === 'events') return listEvents(env, url.searchParams)
+    if (parts[1] === 'summary') {
+      const rows = (await env.DB.prepare('SELECT * FROM academies ORDER BY name').all<AcademyRow>()).results
+      return summary(env, deps.now(), today, await Promise.all(rows.map((a) => academyView(env, deps, a))), url.searchParams)
+    }
+  }
   if (parts[1] !== 'academies') throw new HttpError(404, 'No existe.')
   const id = parts[2]
   const now = deps.now().toISOString()
   const cfg = config(env)
 
   if (!id && req.method === 'GET') {
-    const rows = (await env.DB.prepare('SELECT * FROM academies ORDER BY name').all<AcademyRow>()).results
+    const which = url.searchParams.get('archived')
+    const where = which === 'all' ? '' : which === 'only' ? 'WHERE archived_at IS NOT NULL' : 'WHERE archived_at IS NULL'
+    const rows = (await env.DB.prepare(`SELECT * FROM academies ${where} ORDER BY name`).all<AcademyRow>()).results
     return { academies: await Promise.all(rows.map((a) => academyView(env, deps, a))) }
   }
 
@@ -575,18 +685,28 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     // suspenderla a mano le hace perder la racha, igual que quedar suspendida por no pagar
     if ((next.suspended && !a.suspended) || b.resetStreak === true) next.streak_from = now
     if (b.newCode === true) next.code = newCode()
-    const pay = b.registerPayment as { months?: unknown; date?: unknown; note?: unknown } | undefined
+    if (b.modules !== undefined) next.modules = modulesPatch(a, b.modules)
+    if (b.updates !== undefined) Object.assign(next, updatesPatch(b.updates))
+    if (b.notes !== undefined) {
+      if (typeof b.notes !== 'string' || b.notes.length > 5000) throw new HttpError(400, 'Las notas tienen que ser un texto de hasta 5.000 letras.')
+      next.notes = b.notes.trim()
+    }
+    if (b.archived !== undefined) {
+      if (typeof b.archived !== 'boolean') throw new HttpError(400, '"archived" tiene que ser true o false.')
+      if (b.archived && !a.archived_at) {
+        if (mpAlive(a)) throw new HttpError(409, 'Tiene una suscripción de Mercado Pago que puede seguir cobrando. Cancelala antes de darla de baja.', { mpActive: true })
+        next.archived_at = now
+        next.streak_from = now
+      } else if (!b.archived) next.archived_at = null
+    }
+    const pay = b.registerPayment === undefined || b.registerPayment === null ? null : manualPayment(b.registerPayment, todayUy(deps.now()))
     await env.DB.prepare(
-      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, streak_enabled = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, updated_at = ? WHERE id = ?'
+      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, streak_enabled = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, modules = ?, updates_paused = ?, update_channel = ?, notes = ?, archived_at = ?, updated_at = ? WHERE id = ?'
     )
-      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.streak_enabled, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, now, a.id)
+      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.streak_enabled, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, next.modules, next.updates_paused, next.update_channel, next.notes, next.archived_at, now, a.id)
       .run()
     await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
-    if (pay && typeof pay === 'object') {
-      const months = typeof pay.months === 'number' && pay.months >= 1 ? Math.floor(pay.months) : 1
-      const date = typeof pay.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pay.date) ? pay.date : todayUy(deps.now())
-      await registerPayment(env, deps, (await getAcademy(env, a.id))!, { id: `manual-${crypto.randomUUID()}`, source: 'manual', months, date, note: typeof pay.note === 'string' ? pay.note.slice(0, 200) : '' })
-    }
+    if (pay) await registerPayment(env, deps, (await getAcademy(env, a.id))!, pay)
     // el precio, la suspensión o un pago pueden cambiar el monto de la suscripción
     await syncMpAmount(env, deps, a.id)
     return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
@@ -600,6 +720,32 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     }
     const events = (await env.DB.prepare('SELECT kind, detail, at FROM events WHERE academy_id = ? ORDER BY id DESC LIMIT 20').bind(a.id).all()).results
     return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!), events }
+  }
+
+  if (parts.length === 5 && parts[3] === 'mercadopago' && parts[4] === 'cancel' && req.method === 'POST') {
+    if (!a.mp_preapproval_id || a.mp_status === 'cancelled') throw new HttpError(409, 'Esta academia no tiene una suscripción de Mercado Pago para cancelar.')
+    if (!env.MP_ACCESS_TOKEN) throw new HttpError(503, 'Mercado Pago no está configurado.')
+    try {
+      const pre = await cancelPreapproval(deps.fetch, env.MP_ACCESS_TOKEN, a.mp_preapproval_id)
+      if (pre.status !== 'cancelled') throw new Error(`la suscripción quedó "${pre.status}"`)
+    } catch (e) {
+      throw new HttpError(502, `No se pudo cancelar. Mercado Pago: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    await env.DB.prepare("UPDATE academies SET mp_status = 'cancelled', updated_at = ? WHERE id = ?").bind(now, a.id).run()
+    await logEvent(env, deps, a.id, 'mp_cancel', `${a.mp_preapproval_id} (desde el panel)`)
+    return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
+  }
+
+  if (parts.length === 4 && parts[3] === 'payments' && req.method === 'GET') {
+    const q = new URLSearchParams(url.searchParams)
+    q.set('academy', a.id)
+    return listPayments(env, q)
+  }
+
+  if (parts.length === 5 && parts[3] === 'payments' && req.method === 'DELETE') {
+    await voidPayment(env, deps, a, decodeURIComponent(parts[4]), url.searchParams.get('paidUntil'))
+    await syncMpAmount(env, deps, a.id)
+    return { academy: await academyView(env, deps, (await getAcademy(env, a.id))!) }
   }
 
   if (parts.length === 5 && parts[3] === 'devices' && req.method === 'DELETE') {

@@ -7,7 +7,7 @@ import type { TemplateKind, WorkDay } from '@shared/types'
 import { WEEKDAYS, toMinutes } from '@shared/agenda'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useModules, useTemplateKinds } from '@/modules'
-import { MODULE_IDS, MODULE_INFO } from '@shared/types'
+import { MODULE_IDS, MODULE_INFO, type ModuleId } from '@shared/types'
 import { parseNumber } from '@shared/format'
 import { api } from '@/lib/api'
 import { notifyDeleted } from '@/lib/undo'
@@ -70,6 +70,8 @@ const CATALOG_SECTIONS = ['eval_items', 'instructors', 'class_types', 'categorie
 
 function ModulesSection() {
   const { settings, saveSettings } = useApp()
+  const { view } = useLicense()
+  const included = (id: ModuleId) => view.modules?.[id] !== false
   return (
     <Card>
       <CardHeader>
@@ -81,6 +83,7 @@ function ModulesSection() {
           <label key={id} className="flex items-center gap-4 border-b py-3.5 last:border-0">
             <Switch
               checked={settings.modules[id] !== false}
+              disabled={!included(id)}
               onCheckedChange={async (v) => {
                 await saveSettings({ modules: { ...settings.modules, [id]: v } })
                 toast.success(`${MODULE_INFO[id].name}: ${v ? 'activado' : 'desactivado'}`)
@@ -89,6 +92,7 @@ function ModulesSection() {
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium">{MODULE_INFO[id].name}</span>
               <span className="text-sm text-muted-foreground">{MODULE_INFO[id].description}</span>
+              {!included(id) && <span className="text-sm text-muted-foreground">No está incluido en tu licencia. Los datos que ya tenías se conservan.</span>}
             </span>
           </label>
         ))}

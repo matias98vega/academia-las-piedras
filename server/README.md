@@ -120,6 +120,16 @@ npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD 
 npx wrangler deploy
 ```
 
+## Actualizar una base que ya existe (panel de administración)
+
+Una sola vez, y **antes** de desplegar (el servidor anterior sigue andando con las columnas nuevas; el
+nuevo sin ellas no puede registrar pagos):
+
+```bash
+npx wrangler d1 execute licencias --remote --file=migrations/2026-12-panel.sql
+npx wrangler deploy
+```
+
 ## Panel (por ahora, con curl)
 
 Todas las llamadas llevan `-H "Authorization: Bearer $ADMIN_TOKEN"`.
@@ -145,7 +155,8 @@ curl -s $S/admin/academies/<id> -H "$A"
 
 # Registrar un pago por transferencia (1 mes por defecto; la fecha por defecto es hoy)
 curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
-  -d '{"registerPayment":{"months":1,"date":"2027-01-12","note":"transferencia BROU"}}'
+  -d '{"registerPayment":{"months":1,"date":"2027-01-12","amount":2100,"note":"transferencia BROU"}}'
+# "requestId" (un uuid): si el pedido se repite, no lo registra dos veces
 
 # Cambiar el plan, suspender, dar un código nuevo o corregir la fecha a mano
 curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
@@ -157,6 +168,26 @@ curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/j
 # Si un cobro de Mercado Pago no aparece (el aviso no llegó): preguntarle a Mercado Pago y registrar lo que falte
 curl -s -X POST $S/admin/academies/<id>/mercadopago -H "$A"
 # (también lo hace solo el cron diario, y la app al tocar "Verificar" cuando no figura al día)
+
+# Cancelar la suscripción de Mercado Pago (no tiene vuelta atrás). Pasar "billing" a "manual" o "free"
+# NO la cancela: mientras "mpActive" sea true puede seguir cobrando.
+curl -s -X POST $S/admin/academies/<id>/mercadopago/cancel -H "$A"
+
+# Pagos (de una academia, o de todas con filtros y totales) y anular uno cargado a mano por error
+curl -s $S/admin/academies/<id>/payments -H "$A"
+curl -s "$S/admin/payments?from=2026-12-01&to=2026-12-31&source=manual&limit=50" -H "$A"
+curl -s -X DELETE "$S/admin/academies/<id>/payments/<paymentId>" -H "$A"
+#   si no es el último cobro, o la fecha se corrigió después, pide ?paidUntil=YYYY-MM-DD
+
+# Módulos habilitados, actualizaciones, notas internas y dar de baja (sin borrar nada)
+curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
+  -d '{"modules":{"accounting":false},"updates":{"paused":false,"channel":"beta"},"notes":"…","archived":false}'
+
+# Resumen, actividad, configuración y lista de módulos
+curl -s $S/admin/summary -H "$A"
+curl -s "$S/admin/events?kind=payment,payment_void&limit=50" -H "$A"
+curl -s $S/admin/config -H "$A"
+curl -s $S/admin/modules -H "$A"
 
 # Liberar una computadora (por ejemplo, si se rompió la notebook)
 curl -s -X DELETE $S/admin/academies/<id>/devices/<deviceId> -H "$A"

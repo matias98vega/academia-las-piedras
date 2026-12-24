@@ -609,6 +609,17 @@ describe('pagos y permisos', () => {
     expect(repo.studentsList({})[0].permitExpires).toBe('2027-01-15')
   })
 
+  it('un módulo que la licencia no incluye se ve apagado y conserva lo que eligió la academia', () => {
+    const all = repo.settingsGet().modules
+    repo.setLicensedModules({ accounting: false })
+    expect(repo.settingsGet().modules).toEqual({ ...all, accounting: false })
+    // cambiar otro módulo (o insistir con ese) no pisa lo guardado
+    expect(repo.settingsSet({ modules: { ...repo.settingsGet().modules, permits: false } }).modules).toMatchObject({ accounting: false, permits: false })
+    expect(repo.settingsSet({ modules: { ...all, permits: false, accounting: true } }).modules.accounting).toBe(false)
+    repo.setLicensedModules(null)
+    expect(repo.settingsGet().modules).toEqual({ ...all, permits: false })
+  })
+
   it('los módulos nuevos vienen prendidos y se pueden apagar', () => {
     expect(repo.settingsGet().modules).toEqual({ agenda: true, permits: true, payments: true, accounting: true, sends: true, stats: true })
     repo.settingsSet({ modules: { agenda: true, permits: false, payments: true, accounting: true, sends: true, stats: true } })

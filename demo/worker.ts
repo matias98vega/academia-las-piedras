@@ -118,6 +118,8 @@ async function start(): Promise<(method: string, args: unknown[]) => Promise<unk
     payerEmail: null,
     termsVersion: TERMS_VERSION,
     termsAcceptedAt: new Date().toISOString(),
+    modules: null,
+    updates: { paused: false, channel: 'stable' },
     termsPending: false
   }
   const dataReset = () => {

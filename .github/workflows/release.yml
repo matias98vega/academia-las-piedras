@@ -79,11 +79,14 @@ jobs:
         run: |
           V="${{ steps.check.outputs.version }}"
           FILES=(dist/*.exe dist/*.exe.blockmap dist/latest.yml)
+          # las de prueba (0.26.0-beta.0) van como "pre-release": si no, las recibirían todas las academias
+          PRE=()
+          if [[ "$V" == *-* ]]; then PRE=(--prerelease --latest=false); fi
           ls -la "${FILES[@]}"
           if gh release view "v$V" --repo "$RELEASES_REPO" > /dev/null 2>&1; then
             gh release upload "v$V" "${FILES[@]}" --clobber --repo "$RELEASES_REPO"
           else
-            gh release create "v$V" "${FILES[@]}" --repo "$RELEASES_REPO" \
+            gh release create "v$V" "${FILES[@]}" "${PRE[@]}" --repo "$RELEASES_REPO" \
               --title "$V" --notes "Versión $V de la app de gestión para academias de manejo. Para instalar: descargar el archivo .exe."
           fi
 
@@ -97,9 +100,12 @@ jobs:
         run: |
           V="${{ steps.check.outputs.version }}"
           FILES=(dist/*.exe dist/*.exe.blockmap dist/latest.yml)
+          # las de prueba (0.26.0-beta.0) van como "pre-release": si no, las recibirían todas las academias
+          PRE=()
+          if [[ "$V" == *-* ]]; then PRE=(--prerelease --latest=false); fi
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "v$V" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "v$V" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            gh release create "v$V" "${FILES[@]}" "${PRE[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "$V" --notes "Versión $V. Las actualizaciones ahora se publican en matias98vega/academia-actualizaciones."
           fi
