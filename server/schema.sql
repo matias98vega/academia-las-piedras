@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS academies (
   updates_paused INTEGER NOT NULL DEFAULT 0, -- 1 = la app no busca versiones nuevas
   update_channel TEXT NOT NULL DEFAULT 'stable', -- stable | beta (también las versiones de prueba)
   notes TEXT NOT NULL DEFAULT '',      -- notas internas del panel (la academia no las ve)
+  is_test INTEGER NOT NULL DEFAULT 0,  -- 1 = academia de prueba: no cuenta en el resumen, los pagos ni la actividad del panel
   archived_at TEXT,                    -- ISO: dada de baja (sale de la lista y queda suspendida; no se borra nada)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS academies (
 --   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN terms_version TEXT"
 --   npx wrangler d1 execute licencias --remote --command="ALTER TABLE academies ADD COLUMN terms_accepted_at TEXT"
 
--- Y antes del panel de administración: migrations/2026-12-panel.sql
+-- Y antes del panel de administración: migrations/2026-12-panel.sql y migrations/2026-12-pruebas.sql
 
 CREATE TABLE IF NOT EXISTS devices (
   academy_id TEXT NOT NULL REFERENCES academies(id) ON DELETE CASCADE,

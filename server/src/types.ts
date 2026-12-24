@@ -72,6 +72,8 @@ export interface AcademyRow {
   updates_paused: number
   update_channel: string
   notes: string
+  /** 1 = de prueba: funciona igual, pero no cuenta en el resumen, los pagos ni la actividad del panel. */
+  is_test: number
   archived_at: string | null
   created_at: string
   updated_at: string

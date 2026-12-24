@@ -16,7 +16,8 @@
 //   GET    /admin/academies/:id
 //   PATCH  /admin/academies/:id        { name?, phone?, rut?, email?, plan?, price?, streak?, maxDevices?, billing?, paidUntil?, suspended?, newCode?,
 //                                        resetStreak?, registerPayment?: { months?, date?, amount?, note?, requestId? },  (pago por transferencia)
-//                                        modules?: { accounting: false, … } | null, updates?: { paused?, channel? }, notes?, archived? }
+//                                        modules?: { accounting: false, … } | null, updates?: { paused?, channel? }, notes?, archived?, test? }
+//                                        (test: de prueba; no cuenta en summary, payments ni events, salvo con ?test=include o ?academy=)
 //   GET    /admin/academies/:id/payments
 //   DELETE /admin/academies/:id/payments/:paymentId   anula un pago cargado a mano (?paidUntil=YYYY-MM-DD para decir cómo queda)
 //   POST   /admin/academies/:id/mercadopago/cancel    cancela la suscripción (no tiene vuelta atrás)
@@ -581,8 +582,8 @@ async function academyView(env: Env, deps: Deps, a: AcademyRow) {
   const cfg = config(env)
   const st = academyStatus(a, todayUy(deps.now()), cfg.graceDays)
   const devices = (await env.DB.prepare('SELECT * FROM devices WHERE academy_id = ? ORDER BY activated_at').bind(a.id).all<DeviceRow>()).results
-  const { updates_paused, update_channel, ...row } = a
-  return { ...row, modules: academyModules(a), updates: academyUpdates(a), archived: Boolean(a.archived_at), mpActive: mpAlive(a), suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak_enabled: Boolean(a.streak_enabled), monthlyPrice: a.billing === 'free' ? 0 : await academyPrice(env, deps, a), streak: await academyStreak(env, deps, a), devices }
+  const { updates_paused, update_channel, is_test, ...row } = a
+  return { ...row, test: Boolean(is_test), modules: academyModules(a), updates: academyUpdates(a), archived: Boolean(a.archived_at), mpActive: mpAlive(a), suspended: Boolean(a.suspended), status: st.status, graceUntil: st.graceUntil, streak_enabled: Boolean(a.streak_enabled), monthlyPrice: a.billing === 'free' ? 0 : await academyPrice(env, deps, a), streak: await academyStreak(env, deps, a), devices }
 }
 
 async function admin(req: Request, url: URL, env: Env, deps: Deps) {
@@ -637,7 +638,7 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
       paid_until: billing === 'free' ? null : addDays(todayUy(deps.now()), trialDays)
     }
     await env.DB.prepare(
-      'INSERT INTO academies (id, name, phone, rut, email, plan, code, max_devices, billing, price, streak_enabled, paid_until, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+      'INSERT INTO academies (id, name, phone, rut, email, plan, code, max_devices, billing, price, streak_enabled, paid_until, is_test, suspended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
     )
       .bind(
         academy.id,
@@ -652,6 +653,7 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
         typeof b.price === 'number' && b.price >= 0 ? b.price : cfg.price,
         b.streak === false ? 0 : 1,
         academy.paid_until,
+        b.test === true ? 1 : 0,
         now,
         now
       )
@@ -691,6 +693,10 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
       if (typeof b.notes !== 'string' || b.notes.length > 5000) throw new HttpError(400, 'Las notas tienen que ser un texto de hasta 5.000 letras.')
       next.notes = b.notes.trim()
     }
+    if (b.test !== undefined) {
+      if (typeof b.test !== 'boolean') throw new HttpError(400, '"test" tiene que ser true o false.')
+      next.is_test = b.test ? 1 : 0
+    }
     if (b.archived !== undefined) {
       if (typeof b.archived !== 'boolean') throw new HttpError(400, '"archived" tiene que ser true o false.')
       if (b.archived && !a.archived_at) {
@@ -701,9 +707,9 @@ async function admin(req: Request, url: URL, env: Env, deps: Deps) {
     }
     const pay = b.registerPayment === undefined || b.registerPayment === null ? null : manualPayment(b.registerPayment, todayUy(deps.now()))
     await env.DB.prepare(
-      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, streak_enabled = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, modules = ?, updates_paused = ?, update_channel = ?, notes = ?, archived_at = ?, updated_at = ? WHERE id = ?'
+      'UPDATE academies SET name = ?, phone = ?, rut = ?, email = ?, plan = ?, price = ?, streak_enabled = ?, max_devices = ?, billing = ?, paid_until = ?, suspended = ?, code = ?, streak_from = ?, modules = ?, updates_paused = ?, update_channel = ?, notes = ?, is_test = ?, archived_at = ?, updated_at = ? WHERE id = ?'
     )
-      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.streak_enabled, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, next.modules, next.updates_paused, next.update_channel, next.notes, next.archived_at, now, a.id)
+      .bind(next.name, next.phone, next.rut, next.email, next.plan, next.price, next.streak_enabled, next.max_devices, next.billing, next.paid_until, next.suspended, next.code, next.streak_from, next.modules, next.updates_paused, next.update_channel, next.notes, next.is_test, next.archived_at, now, a.id)
       .run()
     await logEvent(env, deps, a.id, 'update', JSON.stringify(b).slice(0, 500))
     if (pay) await registerPayment(env, deps, (await getAcademy(env, a.id))!, pay)

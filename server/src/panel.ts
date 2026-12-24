@@ -17,6 +17,9 @@ function pageSize(q: URLSearchParams): number {
   return n
 }
 
+/** Las academias de prueba no cuentan, salvo que se pidan (?test=include). */
+const withTests = (q: URLSearchParams) => q.get('test') === 'include'
+
 export function configView(env: Env) {
   const c = config(env)
   return {
@@ -57,9 +60,9 @@ export async function listPayments(env: Env, q: URLSearchParams) {
   if (academy) {
     where.push('p.academy_id = ?')
     args.push(academy)
-  }
+  } else if (!withTests(q)) where.push('a.is_test = 0')
   const sql = (extra: string[] = []) => ([...where, ...extra].length ? `WHERE ${[...where, ...extra].join(' AND ')}` : '')
-  const totals = (await env.DB.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(p.amount), 0) AS amount, COUNT(*) - COUNT(p.amount) AS withoutAmount FROM payments p ${sql()}`)
+  const totals = (await env.DB.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(p.amount), 0) AS amount, COUNT(*) - COUNT(p.amount) AS withoutAmount FROM payments p JOIN academies a ON a.id = p.academy_id ${sql()}`)
     .bind(...args)
     .first<{ count: number; amount: number; withoutAmount: number }>())!
 
@@ -103,7 +106,7 @@ export async function listEvents(env: Env, q: URLSearchParams) {
   if (academy) {
     where.push('e.academy_id = ?')
     args.push(academy)
-  }
+  } else if (!withTests(q)) where.push('COALESCE(a.is_test, 0) = 0')
   const cursor = q.get('cursor')
   if (cursor) {
     if (!/^\d+$/.test(cursor)) throw new HttpError(400, 'El cursor no es válido.')
@@ -133,11 +136,14 @@ interface SummaryAcademy {
   graceUntil: string | null
   monthlyPrice: number
   archived: boolean
+  test: boolean
   mpActive: boolean
 }
 
 /** Inicio del panel: cuántas hay en cada estado, lo que entra por mes y lo que hay que mirar. */
-export async function summary(env: Env, now: Date, today: string, all: SummaryAcademy[], q: URLSearchParams) {
+export async function summary(env: Env, now: Date, today: string, every: SummaryAcademy[], q: URLSearchParams) {
+  const all = withTests(q) ? every : every.filter((a) => !a.test)
+  const noTests = withTests(q) ? '' : 'AND COALESCE(a.is_test, 0) = 0'
   const days = q.get('days') === null ? 7 : Number(q.get('days'))
   if (!Number.isInteger(days) || days < 1 || days > 90) throw new HttpError(400, '"days" va de 1 a 90.')
   const live = all.filter((a) => !a.archived)
@@ -151,13 +157,15 @@ export async function summary(env: Env, now: Date, today: string, all: SummaryAc
   const byDate = (x: SummaryAcademy, y: SummaryAcademy) => String(x.paid_until).localeCompare(String(y.paid_until))
 
   const month = today.slice(0, 7)
-  const collected = (await env.DB.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS amount, COUNT(*) - COUNT(amount) AS withoutAmount FROM payments WHERE payment_date >= ? AND payment_date <= ?')
+  const collected = (await env.DB.prepare(
+    `SELECT COUNT(*) AS count, COALESCE(SUM(p.amount), 0) AS amount, COUNT(*) - COUNT(p.amount) AS withoutAmount FROM payments p JOIN academies a ON a.id = p.academy_id WHERE p.payment_date >= ? AND p.payment_date <= ? ${noTests}`
+  )
     .bind(`${month}-01`, `${month}-31`)
     .first<{ count: number; amount: number; withoutAmount: number }>())!
   const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
   const mpErrors = (
     await env.DB.prepare(
-      "SELECT e.id, e.academy_id, a.name AS academy_name, e.kind, e.detail, e.at FROM events e LEFT JOIN academies a ON a.id = e.academy_id WHERE e.kind IN ('mp_amount_error', 'mp_reconcile_error') AND e.at >= ? ORDER BY e.id DESC LIMIT 20"
+      `SELECT e.id, e.academy_id, a.name AS academy_name, e.kind, e.detail, e.at FROM events e LEFT JOIN academies a ON a.id = e.academy_id WHERE e.kind IN ('mp_amount_error', 'mp_reconcile_error') AND e.at >= ? ${noTests} ORDER BY e.id DESC LIMIT 20`
     )
       .bind(since)
       .all()
@@ -173,7 +181,8 @@ export async function summary(env: Env, now: Date, today: string, all: SummaryAc
       suspended: live.filter((a) => a.status === 'suspended').length,
       trial: trial.length,
       free: live.filter((a) => a.billing === 'free').length,
-      archived: all.length - live.length
+      archived: all.length - live.length,
+      test: every.filter((a) => a.test).length
     },
     // "paying": las que ya pagaron alguna vez o están en gracia; "trial": lo que sumarían las de prueba si siguen
     expectedMonthly: { paying: sum(paying), trial: sum(trial) },

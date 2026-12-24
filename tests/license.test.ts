@@ -525,11 +525,29 @@ describe('servidor de licencias con la app', () => {
       await newAcademy({ name: 'Vencida', billing: 'manual', trialDays: 0 })
       now = new Date('2026-12-12T15:00:00Z')
       const s = (await adminCall('GET', '/admin/summary?days=30')).data
-      expect(s.counts).toEqual({ total: 4, active: 3, paymentIssue: 1, suspended: 0, trial: 1, free: 1, archived: 0 })
+      expect(s.counts).toEqual({ total: 4, active: 3, paymentIssue: 1, suspended: 0, trial: 1, free: 1, archived: 0, test: 0 })
       expect(s.expectedMonthly).toEqual({ paying: 1200 + 2100, trial: 2100 })
       expect(s.collectedThisMonth).toEqual({ count: 1, amount: 1200, withoutAmount: 0 })
       expect(s.upcoming.map((x: { name: string }) => x.name)).toEqual(['De prueba', 'Paga'])
       expect(s.inGrace.map((x: { name: string }) => x.name)).toEqual(['Vencida'])
+    })
+
+    it('las academias de prueba no cuentan en el resumen, los pagos ni la actividad', async () => {
+      const a = await newAcademy({ name: 'Real', billing: 'manual', trialDays: 0 })
+      const t = await newAcademy({ name: 'De prueba', billing: 'manual', trialDays: 0, test: true })
+      for (const x of [a, t]) await patch(x.id, { registerPayment: { amount: 2100 } })
+      const get = async (q: string) => (await adminCall('GET', q)).data
+      expect((await get('/admin/academies')).academies.map((x: any) => [x.name, x.test])).toEqual([['De prueba', true], ['Real', false]])
+      expect(await get('/admin/summary')).toMatchObject({ counts: { total: 1, active: 1, test: 1 }, expectedMonthly: { paying: 2100 }, collectedThisMonth: { count: 1, amount: 2100 } })
+      expect((await get('/admin/summary?test=include')).counts.total).toBe(2)
+      expect((await get('/admin/payments')).totals.count).toBe(1)
+      expect((await get('/admin/payments?test=include')).totals.count).toBe(2)
+      // en su ficha se ve todo
+      expect((await get(`/admin/academies/${t.id}/payments`)).totals.count).toBe(1)
+      expect((await get('/admin/events')).events.every((e: any) => e.academy_name === 'Real')).toBe(true)
+      expect((await patch(t.id, { test: 'sí' })).status).toBe(400)
+      expect((await patch(t.id, { test: false })).data.academy.test).toBe(false)
+      expect((await get('/admin/summary')).counts).toMatchObject({ total: 2, test: 0 })
     })
 
     it('la actividad se pagina y se filtra por academia', async () => {

@@ -127,6 +127,7 @@ nuevo sin ellas no puede registrar pagos):
 
 ```bash
 npx wrangler d1 execute licencias --remote --file=migrations/2026-12-panel.sql
+npx wrangler d1 execute licencias --remote --file=migrations/2026-12-pruebas.sql
 npx wrangler deploy
 ```
 
@@ -182,6 +183,10 @@ curl -s -X DELETE "$S/admin/academies/<id>/payments/<paymentId>" -H "$A"
 # Módulos habilitados, actualizaciones, notas internas y dar de baja (sin borrar nada)
 curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' \
   -d '{"modules":{"accounting":false},"updates":{"paused":false,"channel":"beta"},"notes":"…","archived":false}'
+
+# Academia de prueba: funciona igual, pero no cuenta en el resumen, los pagos ni la actividad
+# (en el alta también: "test":true). Para incluirlas: ?test=include
+curl -s -X PATCH $S/admin/academies/<id> -H "$A" -H 'content-type: application/json' -d '{"test":true}'
 
 # Resumen, actividad, configuración y lista de módulos
 curl -s $S/admin/summary -H "$A"
